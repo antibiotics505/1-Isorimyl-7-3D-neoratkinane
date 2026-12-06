@@ -71,7 +71,7 @@ internal static class EmoteComposite
         var isoLabel=isoLabelType==null?null:AccessTools.Method(isoLabelType,"DrawLabel",new[]{
             typeof(Pawn),typeof(Vector2),typeof(float),typeof(float),typeof(Dictionary<string,string>),
             typeof(GameFont),typeof(bool)});
-        if(isoLabel!=null)
+        if(UniqueRect(isoLabel)!=null)
             h.Patch(isoLabel,
                 prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(EnterIsoNameplate)),
                 finalizer:new HarmonyMethod(typeof(EmoteComposite),nameof(LeaveIsoNameplate)),
@@ -97,21 +97,30 @@ internal static class EmoteComposite
         var draw=AccessTools.Method(bubble,"Draw",new[]{typeof(Vector2),typeof(bool),typeof(float)});
         var active=bubble.Assembly.GetType("Bubbles.Settings")?.GetField("Activated",
             BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic);
-        if(draw?.ReturnType!=typeof(bool)||active?.FieldType!=typeof(bool))return;
+        if(draw?.ReturnType!=typeof(bool)||active?.FieldType!=typeof(bool)||UniqueRect(draw)==null)return;
         h.Patch(draw,
             postfix:new HarmonyMethod(typeof(EmoteComposite),nameof(RecordExternalBubble)),
             transpiler:new HarmonyMethod(typeof(EmoteComposite),nameof(AdjustExternalBubbleRect)));
         externalBubbleEnabled=active;
-        externalBubblePawn=bubble.GetFields(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic)
-            .SingleOrDefault(field=>field.FieldType==typeof(Pawn));
+        var speakers=bubble.GetFields(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic)
+            .Where(field=>field.FieldType==typeof(Pawn)).Take(2).ToArray();
+        externalBubblePawn=speakers.Length==1?speakers[0]:null;
+    }
+
+    static LocalVariableInfo UniqueRect(MethodBase method)
+    {
+        var locals=method?.GetMethodBody()?.LocalVariables;
+        if(locals==null)return null;
+        var matches=locals.Where(v=>v.LocalType==typeof(Rect)).Take(2).ToArray();
+        return matches.Length==1&&matches[0].LocalIndex<=byte.MaxValue?matches[0]:null;
     }
 
     static IEnumerable<CodeInstruction> AdjustExternalBubbleRect(IEnumerable<CodeInstruction> instructions,MethodBase __originalMethod)
     {
         var code=new List<CodeInstruction>(instructions);
-        var rect=__originalMethod.GetMethodBody().LocalVariables.SingleOrDefault(v=>v.LocalType==typeof(Rect));
+        var rect=UniqueRect(__originalMethod);
         var shift=AccessTools.Method(typeof(EmoteComposite),nameof(ShiftExternalBubble));
-        if(rect==null||rect.LocalIndex>byte.MaxValue)return code;
+        if(rect==null)return code;
         for(int i=0;i+1<code.Count;i++){
             if(code[i].operand is not MethodInfo round||round.Name!="RoundedCeil"||round.ReturnType!=typeof(Rect))continue;
             var store=code[i+1];
@@ -371,9 +380,9 @@ internal static class EmoteComposite
         var rectType=typeof(Rect);
         var constructor=AccessTools.Constructor(rectType,new[]{typeof(float),typeof(float),typeof(float),typeof(float)});
         var shift=AccessTools.Method(typeof(EmoteComposite),nameof(ShiftIsoNameplate));
-        var local=__originalMethod.GetMethodBody().LocalVariables.SingleOrDefault(v=>v.LocalType==rectType);
+        var local=UniqueRect(__originalMethod);
         var code=new List<CodeInstruction>(instructions);
-        if(local==null||local.LocalIndex>byte.MaxValue)return code;
+        if(local==null)return code;
         for(int i=0;i<code.Count;i++){
             if(code[i].opcode!=OpCodes.Call||!Equals(code[i].operand,constructor))continue;
             code.InsertRange(i+1,new[]{
