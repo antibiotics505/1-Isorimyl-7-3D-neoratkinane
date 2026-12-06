@@ -76,6 +76,8 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     readonly Channel<byte[]> incomingSettings=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(8){SingleReader=true,SingleWriter=true});
     int lastReviewRevision;
     readonly TaskCompletionSource connected=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly System.Collections.Generic.HashSet<KeyCode> heldGuestKeys=new();
+    bool pointerReleaseOutside;
     Rect paintedRect;bool hasPaintedRect,pointerDown,probePointer;
     sealed class SurfaceEpoch {
         internal readonly int Revision,Width,Height; internal readonly float Scale;
@@ -344,7 +346,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         if(disposed||!ownedChromium||!hasPaintedRect||RetainForLiveViewport())return true;
         if(Volatile.Read(ref browserClose)!=0){HandleSettingsRequests(closing:true);return true;}
         // The authored page knows whether its number field or its details card owns Escape.
-        Send(new{type="keyDown",key="Escape",vk=27,mods=0,text=""});
+        if(Send(new{type="keyDown",key="Escape",vk=27,mods=0,text=""}))heldGuestKeys.Add(KeyCode.Escape);
         return false;
     }
     public bool Draw(Rect rect){
@@ -555,6 +557,8 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             if(!reported&&lastFault!=null)File.WriteAllText(Path.Combine(output,"html-failure.txt"),lastFault);
         }
         if(ownedChromium){
+            if(hasPaintedRect&&(viewportChanging||hostSettling)&&e.type is EventType.MouseUp or EventType.KeyUp)
+                return ConsumeResizeInput(e);
             if(settingsV107&&hasPaintedRect&&(viewportChanging||hostSettling)&&e.type==EventType.ScrollWheel)
                 e.Use();
             if(hasPaintedRect&&!viewportChanging&&!hostSettling&&(!probePointer||e.type!=EventType.Repaint)){
@@ -678,16 +682,25 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
 
     bool ConsumeResizeInput(Event e){
         bool close=e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape;
-        if(e.type==EventType.MouseUp&&e.button==0)pointerDown=false;
+        if(e.type==EventType.MouseUp&&e.button==0&&pointerDown)ReleasePointerOutside();
+        if(e.type==EventType.KeyUp&&heldGuestKeys.Contains(e.keyCode))RouteChromiumInput(e,paintedRect);
         if(e.type is EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.MouseMove
             or EventType.ScrollWheel or EventType.KeyDown or EventType.KeyUp)e.Use();
         return close;
+    }
+
+    void ReleasePointerOutside(){
+        // The press belongs to the guest, but the old hit and directory no longer do.
+        Send(new{type="mouseUp",x=-12,y=-12,directory=0});
+        pointerDown=false;
+        pointerReleaseOutside=false;
     }
 
     bool RetainForLiveViewport(){
         if(!settingsV107||firstPresent==0||displayEpoch==null||ShowResizeProbe)return false;
         if(!retainingViewport&&!ViewportMatches(displayEpoch,UI.screenWidth,UI.screenHeight,Math.Clamp(Prefs.UIScale,.5f,3f))){
             retainingViewport=true;
+            pointerReleaseOutside=pointerDown;
             nativePhoto?.Hide();
             lastPointer=new(float.NaN,float.NaN);
         }
@@ -737,7 +750,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         byte[] encoded=System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(frame)+"\n");
         Volatile.Write(ref inFlight,request);
         if(!outgoing.Writer.TryWrite(encoded)){Volatile.Write(ref inFlight,null);return false;}
-        viewportChanging=true;pointerDown=false;lastPointer=new(float.NaN,float.NaN);return true;
+        viewportChanging=true;pointerReleaseOutside=pointerDown;lastPointer=new(float.NaN,float.NaN);return true;
     }
     internal void ProbeResize(int physicalWidth,int physicalHeight){
         if(Environment.GetEnvironmentVariable("RATKIN_WGC_RESIZE_QA")!="1")throw new InvalidOperationException("Not a resize fixture");
@@ -863,12 +876,14 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         if(e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape){e.Use();Cancel();return;}
         bool hit=local.Contains(e.mousePosition);
         if(e.type==EventType.MouseDown&&e.button==0&&hit){
-            pointerDown=true;Click("mouseDown");e.Use();return;
+            pointerDown=Click("mouseDown");pointerReleaseOutside=false;e.Use();return;
         }
         if(e.type==EventType.MouseUp&&e.button==0&&pointerDown){
-            pointerDown=false;Click("mouseUp");e.Use();return;
+            if(pointerReleaseOutside)ReleasePointerOutside();
+            else{Click("mouseUp");pointerDown=false;}
+            e.Use();return;
         }
-        if(e.type==EventType.MouseDrag&&pointerDown){Click("mouseMove");e.Use();return;}
+        if(e.type==EventType.MouseDrag&&pointerDown){if(!pointerReleaseOutside)Click("mouseMove");e.Use();return;}
         if(e.type==EventType.ScrollWheel&&hit){
             Send(new{type="mouseWheel",x=e.mousePosition.x-local.x,y=e.mousePosition.y-local.y,dx=e.delta.x*29,dy=e.delta.y*29});
             e.Use();return;
@@ -885,10 +900,15 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 "ArrowLeft"=>37,"ArrowRight"=>39,"Home"=>36,"End"=>35,"PageUp"=>33,"PageDown"=>34,_=>code};
             int mods=(e.alt?1:0)|(e.control?2:0)|(e.command?4:0)|(e.shift?8:0);
             string typed=e.type==EventType.KeyDown&&!(e.control||e.command)&&!char.IsControl(e.character)?e.character.ToString():"";
-            if(key.Length>0||typed.Length>0)Send(new{type=e.type==EventType.KeyDown?"keyDown":"keyUp",key,vk,mods,text=typed});
+            if(e.type==EventType.KeyDown){
+                if((key.Length>0||typed.Length>0)&&Send(new{type="keyDown",key,vk,mods,text=typed})&&key.Length>0)
+                    heldGuestKeys.Add(e.keyCode);
+            }else if(heldGuestKeys.Remove(e.keyCode)){
+                Send(new{type="keyUp",key,vk,mods,text=typed});
+            }
             e.Use();
         }
-        void Click(string type)=>Send(new{type,x=e.mousePosition.x-local.x,y=e.mousePosition.y-local.y,directory=paintedDirectoryFrame});
+        bool Click(string type)=>Send(new{type,x=e.mousePosition.x-local.x,y=e.mousePosition.y-local.y,directory=paintedDirectoryFrame});
     }
 
     async Task WriteInput(){
@@ -899,11 +919,14 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 await pipe.WriteAsync(entry,ct).ConfigureAwait(false);
         }catch(Exception e){if(!ct.IsCancellationRequested)Interlocked.Exchange(ref lastFault,e.Message);}
     }
-    void Send(object value){
-        if(!pipe.IsConnected)return;
+    bool Send(object value){
+        if(!pipe.IsConnected)return false;
         var bytes=System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(value)+"\n");
-        if(ownedChromium){if(!outgoing.Writer.TryWrite(bytes))Interlocked.Exchange(ref lastFault,"Chromium input mailbox full");}
-        else try{pipe.Write(bytes);}catch(IOException){}
+        if(ownedChromium){
+            if(outgoing.Writer.TryWrite(bytes))return true;
+            Interlocked.Exchange(ref lastFault,"Chromium input mailbox full");return false;
+        }
+        try{pipe.Write(bytes);return true;}catch(IOException){return false;}
     }
     public void DiscardUnappliedAndDispose()=>DisposeSession(writeDiagnostics:true);
     void DisposeSession(bool writeDiagnostics){

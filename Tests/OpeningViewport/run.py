@@ -40,6 +40,12 @@ with TemporaryDirectory() as folder:
     guard_end = draw.index("if(openingClaimed&&e.type==EventType.Repaint",guard_start)
     methods += [method(session, "public bool Cancel()"), method(session, "public bool TryReadWindowBounds("),
                 method(session, "void ObserveHostViewport(")]
+    # Observe the packets enqueued by the selected checkout's sender.
+    route = method(session, "void RouteChromiumInput(")
+    methods.append(route.replace("Rect local){", "Rect local){if(e.type!=EventType.Repaint)Routed.Add(e.type);", 1))
+    send = "bool Send(object value)" if "bool Send(object value)" in session else "void Send(object value)"
+    methods.extend(method(session, signature) for signature in (send, "bool RequestViewport("))
+    methods.extend(row for row in session.splitlines() if "HashSet<KeyCode> heldGuestKeys=" in row or "bool pointerReleaseOutside;" in row)
     extent = session.index("internal static float RequiredViewportExtent(")
     methods.append(session[extent:session.index(";",extent)+1])
     methods.append(method(session, "void DrawLastPoster(") if "void DrawLastPoster(" in session else
@@ -82,7 +88,7 @@ with TemporaryDirectory() as folder:
     (target / "Viewport.cs").write_text(source, encoding="utf-8")
     for name in ("SettingsEntryRoute.cs","HtmlFramePresenter.cs","PixelMount.cs","LatestHtmlFrameQueue.cs","ExactFrameBufferPool.cs"):
         shutil.copyfile(src/name,target/name)
-    program = {"texture": "TextureProgram.cs"}[sys.argv[2]] if len(sys.argv)>2 else "Program.cs"
+    program = {"texture": "TextureProgram.cs", "input": "InputProgram.cs"}[sys.argv[2]] if len(sys.argv)>2 else "Program.cs"
     shutil.copyfile(here/program,target/"Program.cs")
     for name in ("Host.cs","test.csproj"):
         shutil.copyfile(here/name,target/name)

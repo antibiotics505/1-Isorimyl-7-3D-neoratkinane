@@ -3,12 +3,18 @@ using SettingsPresentation;
 using UnityEngine;
 using Verse;
 namespace UnityEngine {
-    public record struct Vector2(float x,float y);
-    public record struct Rect(float x,float y,float width,float height);
+    public record struct Vector2(float x,float y){
+        public static Vector2 operator -(Vector2 a,Vector2 b)=>new(a.x-b.x,a.y-b.y);
+    }
+    public record struct Rect(float x,float y,float width,float height){
+        public Vector2 position=>new(x,y);
+        public bool Contains(Vector2 p)=>p.x>=x&&p.y>=y&&p.x<x+width&&p.y<y+height;
+    }
     public class ExitGUIException : Exception {}
     public enum EventType { Repaint,MouseDown,MouseUp,MouseDrag,MouseMove,ScrollWheel,KeyDown,KeyUp,Used }
-    public enum KeyCode { Escape }
-    public class Event { public static Event current=new(); public EventType type; public KeyCode keyCode; public int button; public void Use()=>type=EventType.Used; }
+    public enum KeyCode { Escape=27,Return=13,KeypadEnter=271,Tab=9,Backspace=8,Delete=127,UpArrow=273,
+        DownArrow,RightArrow,LeftArrow,Home,End,PageUp,PageDown,A=97,B=98 }
+    public class Event { public static Event current=new(); public EventType type; public KeyCode keyCode; public int button; public Vector2 mousePosition,delta; public bool alt,shift,control,command; public char character; public void Use()=>type=EventType.Used; }
     public static class Time { public static double realtimeSinceStartupAsDouble; public static int frameCount; public static float realtimeSinceStartup=>(float)realtimeSinceStartupAsDouble; }
     public enum TextureFormat { RGBA32 }
     public enum FilterMode { Point }
@@ -124,16 +130,20 @@ namespace RatkinSettingsEntryProof {
         public int HiddenPhotos=>nativePhoto.Hides;
         int hostW,hostH,observedW,observedH,nextRevision;
         float hostScale,observedScale,measureChangedAt;
-        bool RequestViewport(int w,int h,float dpi){
-            inFlight=new(++nextRevision,w,h,dpi);viewportChanging=true;return true;
-        }
-        void RouteChromiumInput(Event e,Rect local){
-            if(e.type!=EventType.Repaint)Routed.Add(e.type);
+        sealed class Pipe { public bool IsConnected=>true;public void Write(byte[] ignored){} }
+        readonly Pipe pipe=new();
+        readonly System.Threading.Channels.Channel<byte[]> outgoing=System.Threading.Channels.Channel.CreateBounded<byte[]>(128);
+        int nextViewportRevision,paintedDirectoryFrame=17;
+        public List<System.Text.Json.JsonElement> Drain(){
+            var packets=new List<System.Text.Json.JsonElement>();
+            while(outgoing.Reader.TryRead(out var bytes)){
+                using var document=System.Text.Json.JsonDocument.Parse(bytes);
+                packets.Add(document.RootElement.Clone());
+            }
+            return packets;
         }
         void WriteOpenTimings(){}
         void HandleSettingsRequests(bool closing=false){}
-        void Send(object value){}
-
         readonly SurfaceEpoch initial;
         bool openingClaimed=true;
         public void UseDirectSettingsPage()=>openingClaimed=false;
