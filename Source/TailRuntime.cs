@@ -121,13 +121,13 @@ static class TailRuntime {
   }
   var p=For(f.Pawn);var side=BodyPartMotion.Read(f.Pawn,2);var front=BodyPartMotion.Read(f.Pawn,3);
   bool lying=f.Lying&&!f.Crawling&&f.Pawn.CurrentBed()==null;
-  p.MotionDirty|=p.Motion.Update(f,side,front);float elastic=ElasticMotion52.Current.z;var envelopes=Clothing59.TailEnvelopes(f.Pawn);
+  p.MotionDirty|=p.Motion.Update(f,side,front,out bool discontinuity);float elastic=ElasticMotion52.Current.z;var envelopes=Clothing59.TailEnvelopes(f.Pawn);
   // Advance the small motion state every draw; only distant mesh uploads are
   // held. No extrapolated pose can cross the envelope between constrained poses.
   // Stagger by pawn ID, so a crowd does not upload in one synchronized burst.
   int stride=Find.CameraDriver.RootSize>6?4:Find.CameraDriver.RootSize>2?2:1;
   long slot=(long)Math.Floor((BodyPartMotion.Clock+(f.Pawn.thingIDNumber&3))/stride);
-  bool structural=!p.Initialized||p.Lying!=lying||p.SourceActive!=p.Motion.Active||p.ClearanceSuppressed!=TailClearance59.SuppressedForReview||!ReferenceEquals(p.Envelopes,envelopes)||p.UpdateStride!=stride;
+  bool structural=discontinuity||!p.Initialized||p.Lying!=lying||p.SourceActive!=p.Motion.Active||p.ClearanceSuppressed!=TailClearance59.SuppressedForReview||!ReferenceEquals(p.Envelopes,envelopes)||p.UpdateStride!=stride;
   if(structural||slot!=p.UpdateSlot&&(p.Side!=side||p.Front!=front||p.MotionDirty||p.Elastic!=elastic)){
    long start=System.Diagnostics.Stopwatch.GetTimestamp(),allocated=GC.GetAllocatedBytesForCurrentThread();
    // C=(-x,z,-y): the bone's longitudinal Y axis became local -Z.
