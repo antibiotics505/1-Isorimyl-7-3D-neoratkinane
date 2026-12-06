@@ -58,7 +58,7 @@ static class ElasticMotion52 {
   s.Signal.SamplePrecise(clock/60,submitted?position.x+s.Pose.x:origin.x,submitted?position.z+s.Pose.z:origin.z,lift,
     grounded,eligible,PoseLeanX,PoseLeanZ);
   if(s.Signal.Resets!=previousResets)s.Idle.Reset();
-  s.Idle.SamplePrecise(clock/60,eligible,grounded&&f.Pawn.pather?.Moving!=true&&s.Signal.IdleQuiet,f.Pawn.thingIDNumber);
+  s.Idle.SampleTicks(clock,eligible,grounded&&f.Pawn.pather?.Moving!=true&&s.Signal.IdleQuiet,f.Pawn.thingIDNumber);
   value=FigureElasticPose52.Signal(s.Signal.Amount+s.Idle.Amount,s.Signal.Secondary+s.Idle.Secondary,
     ClipTime,float.IsFinite(ClipTime)?1f:SimulationGain());
   UpdateMs+=(System.Diagnostics.Stopwatch.GetTimestamp()-stamp)*1000.0/System.Diagnostics.Stopwatch.Frequency;UpdateBytes+=GC.GetAllocatedBytesForCurrentThread()-bytes;

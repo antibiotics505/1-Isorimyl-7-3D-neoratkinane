@@ -20,6 +20,10 @@ public sealed class ElasticIdle52 {
   (Amount,Secondary,Pulses,Start,Duration,Scale,Next,Quiet)=state.SamplePrecise(now,eligible,quiet,seed);
  }
 
+ internal void SampleTicks(double tick,bool eligible,bool quiet,int seed){
+  (Amount,Secondary,Pulses,Start,Duration,Scale,Next,Quiet)=state.SampleTicks(tick,eligible,quiet,seed);
+ }
+
  public void Sample(float now,bool eligible,bool quiet,int seed){
   (Amount,Secondary,Pulses,Start,Duration,Scale,Next,Quiet)=state.Sample(now,eligible,quiet,seed);
  }

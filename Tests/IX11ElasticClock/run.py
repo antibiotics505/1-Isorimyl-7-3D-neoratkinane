@@ -44,6 +44,7 @@ with TemporaryDirectory(prefix="ix11-body-") as folder:
         # Qualify the production numerics types inside the namespace alongside the Unity math doubles.
         (out/"HairSignal.cs").write_text(signal.replace("namespace RatkinFacePlaybackTest;",
             "namespace RatkinFacePlaybackTest;\nusing Vector3=System.Numerics.Vector3;\nusing Vector2=System.Numerics.Vector2;"))
-    shutil.copyfile(here/("Hair.cs" if hair else "Program.cs"),out/"Program.cs")
+    program = "Hair.cs" if hair else "IdleGap.cs" if "--idle-gap" in sys.argv[3:] else "Program.cs"
+    shutil.copyfile(here/program,out/"Program.cs")
     shutil.copy(here.parent/"DailyHands/test.csproj",out/"Replay.csproj")
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",out,"-p:NuGetAudit=false"]).returncode)
