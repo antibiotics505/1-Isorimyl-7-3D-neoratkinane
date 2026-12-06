@@ -37,7 +37,7 @@ public readonly record struct Matrix4x4(N.Matrix4x4 M){
 }
 public class Thing { public int DrawColor; }
 public class Map {}
-public class Pawn {public Map Map=new();
+public class Pawn {public Map Map=new();public bool Dead,Downed;
     public Equipment equipment=new(); public Jobs jobs=new(); public Carry carryTracker=new();
     public float Relative=1; public bool Aiming;
 }
@@ -50,13 +50,17 @@ public class FigureFrame {
     public Pawn Pawn; public FigureParts Hidden=FigureParts.Body; public bool Lying,Carried,Dead;
     public Matrix4x4 Body;
 }
-static class Find { public static class TickManager {public const int TicksGame=100;} }
-static class Time { public static int frameCount=72; }
+class TickManager {public int TicksGame=100;public bool Paused;}
+static class Find { public static TickManager TickManager=new(); }
+static class Time { public static int frameCount=72;public static double realtimeSinceStartupAsDouble; }
 static class Api {
     public static readonly List<Vector3> Cards=new();
     public static readonly List<Vector3[]> Ribbons=new();
+    public static readonly List<(Mesh Mesh,Matrix4x4 Root)> QueuedRibbons=new();
     public static void SubmitFigureMesh(object mesh,Material material,Matrix4x4 matrix,MaterialPropertyBlock props,FigureMeshFlags flags){
-        if(mesh is Mesh ribbon)Ribbons.Add(ribbon.vertices.Select(matrix.MultiplyPoint3x4).ToArray());
+        if(mesh is Mesh ribbon){
+            QueuedRibbons.Add((ribbon,matrix));Ribbons.Add(ribbon.vertices.Select(matrix.MultiplyPoint3x4).ToArray());
+        }
         else Cards.Add(matrix.MultiplyPoint3x4(default));
     }
     public const float HeightSquash=.5f;
@@ -89,8 +93,9 @@ static partial class WeaponEquipment59 {
     sealed class MotionDef { public object reloadPart; }
     sealed class Motion { public MotionDef Data; }
     sealed class LoadedPart {public bool[] HiddenAttachedSlots={false};}
+    sealed class SpriteDef {public string Kind;public bool Failed;}
     sealed class Asset {
-        public object Sprite; public Motion Motion; public Def Data=new();
+        public SpriteDef Sprite; public Motion Motion; public Def Data=new();
         public Dictionary<string,LoadedPart> Parts=new(){["body"]=new(),["cover"]=new()};
         public Dictionary<string,GripDef> Grips=new(){["main"]=new("body",new(0,1,0),new(0,0,1),1)};
         public Dictionary<string,Socket> Sockets=new(){["muzzle"]=new("body",new(0,1,2),new(0,0,1)),["stowed"]=new("cover",new(0,0,0),new(1,0,0))};

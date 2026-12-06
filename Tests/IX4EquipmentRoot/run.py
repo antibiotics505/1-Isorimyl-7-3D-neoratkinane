@@ -23,14 +23,29 @@ submit = between(gear, " static EquipmentVisualPart Draw(", " public static bool
 roots = between(profile, " public static float Relative(Pawn p)", " // Physical BodySize")
 aim = between(gear, "   var trueBody=Matrix4x4.Scale(", "   rotation=asset.Motion==null?")
 effects = (src / "WeaponCombatEffects59.cs").read_text()
-flash = between(effects, "  var fx=FxFor(pawn,s.Item);", "  // Decorative flame")
+nested_effects = " static CombatFx NestedEffectHistory(" in effects
+flash_start = "  var fx=nested?NestedEffectHistory" if nested_effects else "  var fx=FxFor(pawn,s.Item);"
+flash = between(effects, flash_start, "  // Decorative flame")
 helpers = between(effects," static void DrawCombatRibbon(", " static Material CreateMuzzleFlame(")
 helpers += between(effects," static void MuzzleRay(", " static void ReleaseCombatFx(")
 scope = src/"WeaponFigurePass59.cs"
 placement = src/"WeaponPlacement59.cs"
 returned = "PlaceSample(p,s,body)" if placement.exists() else "s"
 flash_entry = between(effects," static void DrawCombatEffects(","  if(!CombatEffectsEnabled||!OwnsCombatBody(pawn))")
-flags=[]
+history = "--fx-history" in sys.argv[2:]
+if history:
+    # Render using the real per-pawn lookup, event receipt, expiry, and early exits.
+    flash = between(effects, " static void DrawCombatEffects(", "  // Decorative flame")
+    flash_entry = ""
+    fx_state = between(effects, " sealed class CombatFx {", " sealed class CombatTracer")
+    fx_store = between(effects, " static CombatFx FxFor(", " static void CombatProjectileFx(")
+    if not scope.exists():
+        motion = (src / "WeaponCombatMotion59.cs").read_text()
+        fx_store += between(motion, " static bool OwnsCombatBody(", " static void InitCombatCompatibility(")
+    flash = fx_state + "\n static readonly Dictionary<Pawn,CombatFx> combatFx=new();\n" + fx_store + flash
+if nested_effects and not history:
+    flash_entry += "  bool nested=InFigurePass(pawn)&&figurePass.NestedPawn;\n"
+flags=["FX_HISTORY"] if history else []
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
     if scope.exists():
@@ -58,7 +73,12 @@ with tempfile.TemporaryDirectory() as tmp:
         + flash_entry + flash + "}\n" + helpers + "}")
     for name in ("Host.cs", "EffectHost.cs"):
         shutil.copyfile(here / name, out / name)
-    shutil.copyfile(here / ("PassProgram.cs" if "--pass" in sys.argv[2:] else "Program.cs"),out / "Program.cs")
+    if history:
+        shutil.copyfile(here / "HistoryHost.cs", out / "HistoryHost.cs")
+        clock = (src / "BodyPartMotion.Clock.cs").read_text()
+        (out / "Clock.cs").write_text(clock[clock.index("static partial class BodyPartMotion"):])
+    program = "HistoryProgram.cs" if history else "PassProgram.cs" if "--pass" in sys.argv[2:] else "Program.cs"
+    shutil.copyfile(here / program, out / "Program.cs")
     shutil.copyfile(here.parent / "DailyHands/test.csproj", out / "Test.csproj")
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",tmp,
                              "-p:NuGetAudit=false","-p:DefineConstants="+"%3B".join(flags)]).returncode)

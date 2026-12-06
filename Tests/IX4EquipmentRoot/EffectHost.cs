@@ -19,20 +19,28 @@ record struct Vector2(float X,float Y) {
     public static Vector2 operator +(Vector2 a,Vector2 b)=>new(a.X+b.X,a.Y+b.Y);
     public static Vector2 operator *(Vector2 a,float f)=>new(a.X*f,a.Y*f);
 }
-class Verb { public class Props {public bool IsMeleeAttack=true;} public Props verbProps=new(); }
+class Verb { public Pawn CasterPawn; public Thing EquipmentSource; public class Props {public bool IsMeleeAttack=true;} public Props verbProps=new(); }
 class Mesh {
-    public string name;public Vector3[] vertices;public Vector2[] uv;public Color[] colors;public int[] triangles;
+    public static int Created;
+    public Mesh(){Created++;}
+    Vector3[] positions;Vector2[] texture;Color[] tints;
+    // Uploads copy managed data. Queued draws retain references to the native mesh.
+    public Vector3[] vertices {get=>positions.ToArray();set=>positions=value.ToArray();}
+    public Vector2[] uv {get=>texture.ToArray();set=>texture=value.ToArray();}
+    public Color[] colors {get=>tints.ToArray();set=>tints=value.ToArray();}
+    public string name;public int[] triangles;
     public void MarkDynamic(){} public void RecalculateBounds(){}
 }
 class MaterialPropertyBlock {public void SetFloat(int prop,float value){}public void SetColor(int prop,Color value){}}
 record struct Color(float r,float g,float b,float a){public static Color white=>new(1,1,1,1);}
-static class Mathf {public static float Clamp01(float x)=>Math.Clamp(x,0,1);
+static class Mathf {public static float Clamp(float x,float a,float b)=>Math.Clamp(x,a,b); public static float Clamp01(float x)=>Math.Clamp(x,0,1);
     public const float PI=MathF.PI;public static float Lerp(float a,float b,float t)=>a+(b-a)*t;
     public static float Sin(float x)=>MathF.Sin(x);public static float Cos(float x)=>MathF.Cos(x);public static float SmoothStep(float a,float b,float t)=>a+(b-a)*t*t*(3-2*t);}
 enum FigureMeshFlags { None }
 static class MeshPool {public static object plane10=new();}
 static class View3D {public static Vector3 Forward=>new(0,0,1);}
 static partial class WeaponEquipment59 {
+#if !FX_HISTORY
     sealed class CombatFx {
         public float LastTime=-1;public int Count,Attack=-1,DistortionDraws,RibbonDraws;
         public Vector3[] Tip=new Vector3[12],Base=new Vector3[12],Vertices=new Vector3[24];
@@ -41,8 +49,14 @@ static partial class WeaponEquipment59 {
         public float Flash=10,FlashScale=1;public Material FlashMaterial=new();public int FlashDraws;public MaterialPropertyBlock Block=new();}
     static readonly CombatFx fxState=new();
     static CombatFx FxFor(Pawn p,Thing t)=>fxState;
+    static CombatFx NestedEffectHistory(Pawn p,Thing t)=>fxState;
     const bool CombatMotionEnabled=false;
+#endif
+#if FX_HISTORY
+    public static float CombatClock=>BodyPartMotion.Clock;
+#else
     public static float CombatClock=600;
+#endif
     public static bool Swinging;
     const float CombatTrailLifetime=.09f,CombatTrailBrightness=.95f;
     static bool TrailSockets(Asset asset,out Socket root,out Socket tip){

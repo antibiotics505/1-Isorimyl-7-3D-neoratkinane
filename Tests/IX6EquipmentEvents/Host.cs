@@ -63,6 +63,7 @@ static partial class WeaponEquipment59 {
     static readonly ConditionalWeakTable<Projectile,FlightPart> projectileParts=new();
     static readonly Fx fx=new();
     static Fx FxFor(Pawn pawn,Thing item)=>fx;
+    static Fx NestedEffectHistory(Pawn pawn,Thing item)=>fx;
     static float CombatClock=>600;
     static int projectileLaunches;
     static void RecordReleaseShot(Pawn p,Thing weapon){}
