@@ -28,6 +28,13 @@ PORTS = {
     "RK-CARE-PATIENT-BED-POSE": "41e89c1adcc8a9ae4b51e563975dcb7a33dbe6d3",
     "RK-SETTINGS-INPUT-BACKPRESSURE-RELEASE": "46def674a8ca16b2a6d345ca065cc4cae78441c2",
 }
+# Later changes rely on these earlier product lines. Withdraw descendants in
+# this disposable checkout before replaying the original withdrawal against HEAD.
+DEPENDENTS = {
+    NUMBER: ("3b3325666ab45c5523d871117928d257dba88ebf","9bd743f18e6862c363464ce068324353c1519d44"),
+    "RK-SETTINGS-POSTER-RELEASE": ("16c8cb3405197aa50a2f90460faee9b92abf5e2f",),
+    "RK-SETTINGS-INPUT-BACKPRESSURE-RELEASE": ("904f04737c24e8a2ced148a6fa2ead29657a0ac6",),
+}
 # Direct UAT predates the per-figure bed scope. Its negative set is different even
 # though the number of failed hand-contact predicates is the same.
 UAT_PATIENT = {
@@ -102,21 +109,24 @@ def main():
             case,fix = CASES[key],PORTS[key]
             git(src,"merge-base","--is-ancestor",UAT,fix)
             git(src,"merge-base","--is-ancestor",fix,head)
-            patch = git(src,"diff","--no-ext-diff","--binary",fix+"^",fix,"--","Source")
-            if not patch:
-                raise ValueError("Missing product change at "+fix)
+            withdraw = [change for change in DEPENDENTS.get(key,())
+                        if subprocess.run(["git","-C",src,"merge-base","--is-ancestor",change,head],
+                                          stderr=subprocess.DEVNULL).returncode == 0]
+            withdraw.append(fix)
             names = None
             for label,revision,red in (
                 ("UAT "+UAT[:10],UAT,UAT_PATIENT if key=="RK-CARE-PATIENT-BED-POSE" else case.red),
-                ("candidate without "+fix[:10],head,case.red),
+                ("candidate without "+" and ".join(change[:10] for change in withdraw),head,case.red),
                 ("ported fix "+fix[:10],fix,set()),
                 ("candidate",head,set()),
             ):
                 git(src,"checkout","--quiet","--detach","--force",revision)
                 if label.startswith("candidate without "):
-                    # Revert this commit's production lines alone, retaining the new UAT,
-                    # every other change and the same external fixture for all four runs.
-                    subprocess.run(["git","-C",str(src),"apply","--index","--reverse","-"],input=patch,check=True)
+                    for change in withdraw:
+                        patch = git(src,"diff","--no-ext-diff","--binary",change+"^",change,"--","Source")
+                        if not patch:
+                            raise ValueError("Missing product change at "+change)
+                        subprocess.run(["git","-C",str(src),"apply","--index","--reverse","-"],input=patch,check=True)
                 passed,names = verify(key,[sys.executable,Path(__file__).parent.resolve()/case.suite/"run.py",src,*case.args],
                                       work,env,label,bool(red),case.count,red,names)
                 ok &= passed

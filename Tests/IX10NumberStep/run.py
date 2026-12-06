@@ -22,6 +22,19 @@ with TemporaryDirectory(prefix="ix10-number-") as temp:
     if "--precision" in sys.argv[2:] or "--editor" in sys.argv[2:]:
         shutil.copyfile(here/"Precision.cs",work/"Program.cs")
         finish = view[view.index("    void FinishNumber(bool commit)"):view.index("    void NumberInputBoundary()")]
+        shutil.copyfile(here/"EditorEvents.cs",work/"EditorEvents.cs")
+        def section(start,stop):
+            pos = view.index(start)
+            return view[pos:view.index(stop,pos+len(start))]
+        # Keep production input handling, focus, selection and summary. Skip paint and skin setup.
+        field = "void NumberField(Rect r,SettingRow row,float value){if(numberRow==null){\n"
+        field += section("            if(!Hit(r,7102))","        if(numberStyle==null)")
+        field += "        var entry=r;\n"+section("        GUI.SetNextControlName(NumberControl);","    void SetFilm(float now)")
+        dialog = section("    bool Hit(Rect r","\n    }")+"\n    }\n"
+        dialog += section("    void FinishNumber(bool commit)","    void NumberField(Rect")
+        dialog += field + section("    string SummaryValue(","    void RoundPaper(")
+        (work/"Dialog.cs").write_text("namespace SettingsPresentation;\nusing Vector2=Vec;\n"
+                                     +"partial class EditorDialog {\n"+dialog+"\n}", encoding="utf-8")
         settings = (src/"RatkinRenderSettings.cs").read_text(encoding="utf-8")
         row_start = settings.index("    var intensity=new SettingRow(")
         row_end = settings.index(";",row_start)+1

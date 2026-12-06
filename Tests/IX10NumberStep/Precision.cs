@@ -28,6 +28,33 @@ static class Precision {
         }
         var regular=new BookHost(.45f,.05f);
         Check("regular percentage editor still opens with its short value",regular.Row.EditNumber(.45f)=="45");
+        var prefs=new RatkinRenderSettings{JellyEyeIntensity=MathF.BitIncrement(.45f)};
+        var first=BookHost.Intensity(prefs);
+        float other=.13f;
+        var second=new SettingRow("other","Other",ControlKind.Step,()=>other,v=>other=v,
+                                  Min:.13f,Max:.91f,Step:.07f,DisplayScale:8);
+        int saves=0;
+        var draft=new SettingsDraft([new SettingChapter("rows",first,second)],()=>saves++);
+        var dialog=new EditorDialog(draft,first,second);
+        Check("native click opens the editor and selects its existing value",dialog.Click());
+        dialog.Confirm();
+        Check("Return after selection without typing preserves the old value",
+              draft.Pending==0&&!draft.Apply(out _)&&saves==0);
+        dialog.Click();dialog.Type("45");dialog.Confirm();
+        Check("selected field retyped as the short percentage commits a real one ULP",
+              draft.Pending==1&&draft.Get(first.Id)==.45f);
+        Check("the pending tooltip distinguishes the two neighboring values",
+              dialog.Summary(draft.Saved(first.Id))!=dialog.Summary(.45f));
+        Check("ordinary tooltip values retain the short scaled representation",dialog.Summary(.45f)=="45%"&&dialog.Summary(.50f)=="50%");
+        dialog.Choose(1);dialog.Click();dialog.Type("2.1");dialog.Choose(0);
+        Check("choosing another row commits the off-grid text to its existing shifted grid",draft.Get(second.Id)==.27f);
+        dialog.Click();dialog.Confirm();
+        int pending=draft.Pending;
+        bool applied=draft.Apply(out _);
+        Check("reselecting the first row and confirming preserves both pending edits",
+              pending==2&&applied&&saves==1&&prefs.JellyEyeIntensity==.45f&&other==.27f);
+        dialog.Choose(1);dialog.Click();dialog.Type("4.1");dialog.Confirm();draft.Undo();dialog.Click();dialog.Confirm();
+        Check("Undo and another native edit retain the post-Apply baseline",draft.Pending==0&&draft.Get(second.Id)==.27f);
         return failures==0?0:1;
     }
     internal static int Run(){
@@ -99,7 +126,6 @@ static class Precision {
 
 namespace SettingsPresentation {
     static class FaceLive47 {internal static bool Ready=>true;}
-    static class GUI {internal static void FocusControl(string control){}}
     static class Time {internal static float realtimeSinceStartup=>0;}
     partial class RatkinRenderSettings {internal float JellyEyeIntensity;}
     partial class BookHost {

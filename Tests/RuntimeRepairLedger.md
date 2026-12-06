@@ -1,3 +1,40 @@
+# IX author replay, round 12
+
+Both packages use `fix/runtime-architecture-regressions-r10`. Start with the [Ratkin R11 control](https://github.com/antibiotics505/1-Isorimyl-7-3D-neoratkinane/commit/4697ab7c2b2d38744c1254f833a8b706efd9550b) and [paired Stereoisomer](https://github.com/antibiotics505/Stereoisomer/commit/2b43948281b07983ee52903372e4c4730fdb5671). This round's product changes belong to Ratkin. Two reported defects extend existing keys. An independent editor-prefill failure and unavailable-preview ownership have their own author-side keys. A missing settings reply extends the existing required-message backpressure case. The integration owner retains independent deduplication and Windows acceptance.
+
+| Root and product commit | R11 → isolated fix | Production observation |
+| --- | --- | --- |
+| `RK-SETTINGS-NUMERIC-STEP-ROUNDTRIP` · `9bd743f18e6862c363464ce068324353c1519d44` | 11/21 → 21/21 | Nine decreases from 45% and nine increases bring the displayed label back. R11 returns bits `3EE66667` from saved `3EE66666` and writes again. Reversing five increases from `00000001` or `0DA24260` loses those saved values. The fix retains the current gesture's origin and net steps. A real overshoot starts the next gesture from the limit. Editing, Apply and Undo rebase the next gesture. |
+| `RK-SETTINGS-NUMERIC-EDITOR-PREFILL` · `3b3325666ab45c5523d871117928d257dba88ebf` | 9/18 → 18/18 | With `3EE66667` loaded, the old editor opens with the text `45`. Selecting all and typing the legal grid value `45` looks identical to leaving the field untouched. This reproduces without a single step-button click, including with the button fix present. The initial field text now distinguishes the saved float. Typing 45 saves the one-ULP change; simply confirming the initial value preserves the old bits. The ordinary percentage label and the configured input grid remain in use. |
+| `RK-SETTINGS-POSTER-RELEASE` · `16c8cb3405197aa50a2f90460faee9b92abf5e2f` | 30/38 → 38/38 | Thread lookup returns zero, or the thread hook returns zero. With either failure and a valid active HWND on the same UI thread, an observed loss/return between GUI events changes from one unexpected Close to zero. An uninterrupted click still closes exactly once. Both cases run on the poster and across the first live page frame. The guest receives zero unowned mouse-ups. When all observers are unavailable the press relinquishes close ownership; the next observed click works. |
+| `RK-SETTINGS-INPUT-BACKPRESSURE-RELEASE`, Apply-result consumer · `904f04737c24e8a2ced148a6fa2ead29657a0ac6` | 3/5 → 5/5 | The peer holds its read side while native drag events fill the real bounded writer and an OS write stalls. Three framed Apply requests enter the game, including a duplicate. Two edits save. R11 drops all three replies. The repaired peer receives both applied snapshots and the duplicate's current snapshot in revision order before the later input release. The open-session sender reuses the same FIFO as required key/button releases. A normal subsequent save and reply still succeed. |
+| `RK-SETTINGS-PREVIEW-UNAVAILABLE-OWNER` · `955b051b3296468580fea2867775dbcf0b6243cc` | 5/10 → 10/10 | Via the native directory, selecting Daily hand actions with a missing figure or portrait prerequisite used to claim live rendering and skip the available recorded preview. The live provider now uses its existing actor readiness test at selection. In both configurations all 24 generated RGBA bytes of the film reach the texture sink. A healthy live provider retains ownership while its first frame is pending. |
+
+### Source replay
+
+With full checkouts, Python 3 and .NET 9, run the following from their parent. For each R12 case the runner checks the pinned R11 control, removes only that commit's production diff from the selected candidate and runs the negative again, then checks the individual fix and the selected candidate. It checks the names, counts and exit codes. The R10 withdrawal runner accounts for changes that depend directly on an old patch and prints every commit withdrawn. Its UAT and fixed-only comparisons retain their original revisions.
+
+```powershell
+py -3 Ratkin/Tests/run_ix12.py Stereoisomer Ratkin
+py -3 Ratkin/Tests/run_ix12.py Stereoisomer Ratkin --case poster --desktop
+py -3 Ratkin/Tests/run_ix11.py Stereoisomer Ratkin
+py -3 Ratkin/Tests/IX11Acceptance/run.py number
+py -3 Ratkin/Tests/IX11Acceptance/run.py bed
+```
+
+The individual R12 selectors are `--case number`, `editor`, `poster`, `apply`, and `photo`. Desktop activation requires interactive Windows. The Linux host executes production code in managed fixtures and exercises actual anonymous OS pipes. The historical R10 checks are available in `run_ix10.py` and `run_ix10_port.py`.
+
+### Windows game evidence still needed
+
+Build Stereoisomer and then Ratkin in the existing Windows RimWorld configuration. Use the same mod order, optional resources and test save for both pairs, and record loaded DLL hashes, render frames and actual callbacks. Keep recorded assets on the test machine.
+
+1. Open the native settings book with the optional web surface absent and the Visual provider ready. Save 45% in the intensity field once. Click − nine times to zero, then + nine times. The label reads 45%; Apply is disabled, the pending indicator is clear and the save count stays at one. With the adjacent old float `3EE66667` loaded, record an untouched Enter in the field, then select all, type exactly `45` and confirm. Only the second operation enables Apply. After that explicit edit, repeat the button trip; one Apply must store `3EE66666` once. Repeat the inverse-gesture and explicit-zero cases with a tiny legacy value and record the stored bits. [Numeric procedures](IX10NumberStep/README.md)
+2. On the real opening poster, press the close mark, Alt-Tab away, release and return; repeat across the first live web frame. Record foreground HWND, UI/draw thread, return values for thread lookup and observer registration, actual mouse messages, close count and browser events. Repeat a continuously focused valid click. The desktop selector uses real activation and controlled registration failures. A naturally failing installed call and Waylith's actual UI-thread ownership need their own captures. If both window observations are unavailable, an unobserved press cannot safely operate the close button. [Activation and fallback entry](OpeningViewport/README.md)
+3. With the Chromium guest live and a stable viewport, hold the guest reader long enough for a native drag to fill the outgoing queue while it can still send explicit Apply requests. Record accepted revisions, save callbacks, received settingsResult snapshots and the later release. The managed test observes the actual pipe and game serializer. Closed-session or broken transports have different delivery boundaries, and Chromium's controls require a live game run.
+4. In the native book use the Motion page, with a recorded clip installed for Daily hand actions. Compare the actual figure/portrait prerequisites unavailable, both ready, and no media. In the first case the installed film should draw; in the ready case allow the live actor time to publish its first frame. The source host supplies the readiness states. [Preview replay and game capture](IX12PhotoFallback/README.md)
+
+Waylith's cross-frame mesh/material consumption and a natural later throwing finalizer continue to need installed-runtime evidence. Neither enters the fixed count.
+
 # IX author replay, round 11
 
 Both candidates use `fix/runtime-architecture-regressions-r10`. The R10 control pair is Ratkin `befe9a7ce6cc0fbef44ac66e59904d7a770335c9` and Stereoisomer `4f2bcca9a9f2993eb7e8cab5639ac12ccb754150`. The paired product changes are [Ratkin R11](https://github.com/antibiotics505/1-Isorimyl-7-3D-neoratkinane/commit/ade045f9c0b077de688f56736fd811ec6a4523dd) and [Stereoisomer R11](https://github.com/antibiotics505/Stereoisomer/commit/2b43948281b07983ee52903372e4c4730fdb5671).
