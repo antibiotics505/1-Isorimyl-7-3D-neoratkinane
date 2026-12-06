@@ -882,12 +882,16 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             return;
         }
         if(!hasPaintedRect||!pipe.IsConnected||Volatile.Read(ref browserClose)!=0)return;
+        // A press, drag or release can place the guest pointer somewhere other than
+        // its last hover. The next uncaptured repaint must publish its current position.
+        if(e.button==0&&e.type is (EventType.MouseDown or EventType.MouseDrag or EventType.MouseUp)
+            &&e.mousePosition-local.position!=lastPointer)
+            lastPointer=new(float.NaN,float.NaN);
         if(e.type==EventType.Repaint&&!pointerDown){
             bool inside=local.Contains(e.mousePosition);
-            var point=inside?e.mousePosition:local.position-new Vector2(12,12);
-            if(point!=lastPointer){
-                lastPointer=point;Send(new{type="mouseMove",x=point.x-local.x,y=point.y-local.y});
-            }
+            var point=inside?e.mousePosition-local.position:new Vector2(-12,-12);
+            if(point!=lastPointer&&Send(new{type="mouseMove",x=point.x,y=point.y}))
+                lastPointer=point;
             return;
         }
         if(e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape){e.Use();Cancel();return;}

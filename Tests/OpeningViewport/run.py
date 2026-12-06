@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 
 here = Path(__file__).resolve().parent
 requested = sys.argv[2] if len(sys.argv)>2 else None
+hover_stall = requested == "hover-stall"
+pipe_stall = requested == "pipe-stall" or hover_stall
 registration = requested in ("poster-registration","poster-registration-desktop")
 desktop = requested in ("poster-desktop","poster-registration-desktop")
 repo = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else here.parents[1]
@@ -56,7 +58,7 @@ with TemporaryDirectory() as folder:
         shutil.copyfile(here/"WindowsFocus/Desktop.cs",target/"Desktop.cs")
     else:
         shutil.copyfile(here/"PosterFocusHost.cs",target/"PosterFocusHost.cs")
-    if requested in ("pipe-stall","apply-stall"):
+    if pipe_stall or requested == "apply-stall":
         methods.append(method(session,"async Task WriteInput("))
     draw = method(session, "public bool Draw(Rect rect)")
     guard_start = draw.index("if(Volatile.Read(ref browserClose)")
@@ -108,7 +110,7 @@ with TemporaryDirectory() as folder:
         }""" + fallback + """
         }
         """ + dispatch + "return false;}")
-    mode = "opening" if requested in ("pipe-stall", "poster-desktop") else requested
+    mode = "opening" if pipe_stall or requested == "poster-desktop" else requested
     if requested == "apply-stall":
         mode = "apply-result"
     elif registration:
@@ -154,7 +156,7 @@ with TemporaryDirectory() as folder:
         program = "PosterDesktopProgram.cs"
     if registration:
         program = "PosterRegistrationProgram.cs"
-    if requested == "pipe-stall":
+    if pipe_stall:
         program = "PipeStallProgram.cs"
     if requested == "apply-stall":
         program = "ApplyStallProgram.cs"
@@ -167,7 +169,7 @@ with TemporaryDirectory() as folder:
             shutil.copyfile(src/name,target/name)
         shot = next(line for line in (src/"PhotoPlayer.cs").read_text().splitlines() if "record struct PhotoShot(" in line)
         (target/"PhotoShot.cs").write_text("namespace SettingsPresentation;\n"+shot)
-    if mode == "backpressure" or requested in ("pipe-stall","apply-stall"):
+    if mode == "backpressure" or pipe_stall or requested == "apply-stall":
         host = (target/"Host.cs").read_text()
         field = next(line for line in session.splitlines() if "Channel<byte[]> outgoing=" in line)
         fixture = next(line for line in host.splitlines() if "Channel<byte[]> outgoing=" in line)
@@ -178,8 +180,10 @@ with TemporaryDirectory() as folder:
                  ("%3BDIRECT_DISPOSE" if "void DisposeSession(" not in session else "")]
     if requested == "apply-stall":
         flags[0]+="%3BRESULT_STALL"
-    if requested == "pipe-stall":
+    if pipe_stall:
         flags = ["-p:DefineConstants=SLOW_PIPE"]
+    if hover_stall:
+        flags += ["--", "hover"]
     if registration and "SetWindowSubclass" in (src/"PosterFocusPress.cs").read_text():
         flags[0] += "%3BHAS_SUBCLASS"
     if registration and desktop:

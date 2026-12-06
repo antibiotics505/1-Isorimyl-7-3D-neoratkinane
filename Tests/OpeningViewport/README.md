@@ -29,3 +29,17 @@ On an interactive Windows desktop repeat both commands with `poster-registration
 Recovery needs the poster to have an observable native window. When the game owns the UI thread's active window it can observe deactivation synchronously there, even after the primary observer failed. If neither observer is available the unverifiable press expires, and a fresh complete click can close as soon as observation returns. Foreign-process windows are excluded.
 
 For a natural game capture, press the close mark, switch focus to another app, release outside, return and observe the first subsequent game input. Record the game tick, render frame, HWND, foreground-window thread, identity of the drawing thread, lookup result, hook/subclass installation result, and each Close call. Repeat with a continuously focused click and across the first web upload. Only a captured native API failure from the installed game establishes how often the corresponding failure arises naturally. The injected Windows runs isolate the response to such a failure.
+
+### Recorded guest hover
+
+Use the candidate runner against a detached R12 Ratkin checkout and the selected candidate.
+
+```powershell
+git worktree add --detach ../Ratkin-r12-hover 1ce2206ed05541f8bb63f90bbf76f1929bb825d9
+py -3 Tests/OpeningViewport/run.py ../Ratkin-r12-hover hover-stall
+py -3 Tests/OpeningViewport/run.py . hover-stall
+```
+
+The window receives ordinary input and repaint events. An OS pipe peer reads the outgoing guest coordinates. At a stable viewport, hover over A, drag to B, release and return to A before the next repaint. A normal pair of identical repaints sends the return position once. In a second run the peer pauses reads while the game sends normal drags. After release, two different hover locations are refused. Once the pipe drains, the parked cursor reaches the peer exactly once at its final location. The last case shrinks and restores the viewport during capture. The peer receives one cancelled release at (−12, −12), then receives the final coordinates relative to the actual painted page.
+
+In the Windows game compare the outgoing local coordinates with the Chromium pointer event and the visible hover. Capture the physical pointer, IMGUI pointer, painted rect, frame and delivered move on both sides of a drag and a temporary resize. For the congestion case also record a stalled pipe writer, recovery and the next two identical repaints. The host supplies game-window geometry and reads the real transport in the source replay. The installed Chromium event and actual visual response require the paired game.
