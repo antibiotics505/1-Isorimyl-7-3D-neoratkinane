@@ -146,7 +146,7 @@ namespace RatkinSettingsEntryProof {
         void WriteOpenTimings(){}
         void HandleSettingsRequests(bool closing=false){}
         readonly SurfaceEpoch initial;
-        bool openingClaimed=true;
+        bool openingClaimed=true,posterClosePressed;
         public void UseDirectSettingsPage()=>openingClaimed=false;
         const bool ownedChromium=true,ShowResizeProbe=false;
         public long Request=SettingsEntryRoute.OpenRequestTicks;

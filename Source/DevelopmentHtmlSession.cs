@@ -683,7 +683,10 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
 
     bool ConsumeResizeInput(Event e){
         bool close=e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape;
-        if(e.type==EventType.MouseUp&&e.button==0&&pointerDown)ReleasePointerOutside();
+        if(e.type==EventType.MouseUp&&e.button==0){
+            posterClosePressed=false;
+            if(pointerDown)ReleasePointerOutside();
+        }
         if(e.type==EventType.KeyUp&&heldGuestKeys.Contains(e.keyCode))RouteChromiumInput(e,paintedRect);
         if(e.type is EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.MouseMove
             or EventType.ScrollWheel or EventType.KeyDown or EventType.KeyUp)e.Use();

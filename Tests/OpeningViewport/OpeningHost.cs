@@ -17,11 +17,6 @@ namespace Verse {
 }
 namespace RimWorld { public class MessageTypeDefOf { public static object RejectInput=>null; } }
 namespace RatkinSettingsEntryProof {
-    static class V107OpeningPoster {
-        public static bool Matches(int w,int h,float s,(int,int) v,float dpi)=>false;
-        public static double BeatElapsed(double elapsed)=>elapsed;
-        public static Rect CloseBounds(Rect area)=>default;
-    }
     static class OpeningReveal {
         public static void Apply(byte[] source,byte[] mask,int w,int h,float dpi,double phase){}
     }
@@ -46,7 +41,7 @@ namespace RatkinSettingsEntryProof {
         Func<(V107SettingsData Data,string Query,V107NativePhotoMount Photo)> openPreparedData;
         Func<string> readSettings,readCacheState;Func<string,string> applySettings;
         Action<string> settingsCommand;
-        bool parkedOpening=true,openingActivated,openingProgressClosed,alternatePosterDrawn,posterClosePressed;
+        bool parkedOpening=true,openingActivated,openingProgressClosed,alternatePosterDrawn;
         long openRequest,firstRepaint,startupBegun,pipeConnected,firstTexture,openingActivatedAt,openingUploadedAt;
         int openingPaintFrame=-1,openingReported=-1,openingRevision,openingRevealDrawAck,painted,qaPresented;
         long openingRevealDrawnSequence,traceMountedLayout=-1,traceMountedRevision=-1;
