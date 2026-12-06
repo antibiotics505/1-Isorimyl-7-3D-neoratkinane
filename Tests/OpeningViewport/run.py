@@ -43,7 +43,9 @@ with TemporaryDirectory() as folder:
     # Observe the packets enqueued by the selected checkout's sender.
     route = method(session, "void RouteChromiumInput(")
     methods.append(route.replace("Rect local){", "Rect local){if(e.type!=EventType.Repaint)Routed.Add(e.type);", 1))
-    send = "bool Send(object value)" if "bool Send(object value)" in session else "void Send(object value)"
+    send = next(head for head in ("bool Send(object value,", "bool Send(object value)", "void Send(object value)") if head in session)
+    if "async Task QueueRelease(" in session:
+        methods.append(method(session,"async Task QueueRelease("))
     methods.extend(method(session, signature) for signature in (send, "bool RequestViewport("))
     methods.extend(row for row in session.splitlines() if "HashSet<KeyCode> heldGuestKeys=" in row or "bool pointerReleaseOutside;" in row)
     extent = session.index("internal static float RequiredViewportExtent(")
@@ -83,7 +85,7 @@ with TemporaryDirectory() as folder:
         }
         """ + dispatch + "return false;}")
     mode = sys.argv[2] if len(sys.argv)>2 else None
-    if mode in ("opening", "poster", "disconnect", "apply-close"):
+    if mode in ("opening", "poster", "disconnect", "apply-close", "backpressure"):
         methods[-1] = draw
         methods.extend(method(session, signature) for signature in
                        ("internal void ClaimOpening(", "void StartPreparedSettings(", "void SendOpeningProgress("))
@@ -104,18 +106,24 @@ with TemporaryDirectory() as folder:
     if mode == "apply-close":
         methods.extend(method(session, name) for name in ("void HandleSettingsRequests(", "void ReportClosingApplyFailure(", "void DisposeSession("))
         shutil.copyfile(here/"ApplyCloseHost.cs",target/"ApplyCloseHost.cs")
-    source = "using System.Buffers.Binary;\nusing System.Diagnostics;\nusing SettingsPresentation;\nusing UnityEngine;\nusing Verse;\nnamespace RatkinSettingsEntryProof;\n"
+    source = "using System.Threading.Channels;\nusing System.Buffers.Binary;\nusing System.Diagnostics;\nusing SettingsPresentation;\nusing UnityEngine;\nusing Verse;\nnamespace RatkinSettingsEntryProof;\n"
     source += method(opening, "internal readonly record struct V107OpeningViewport") + "\n"
     source += "partial class DevelopmentHtmlSession " + interfaces + "{\n" + "\n".join(methods) + "\n}"
     (target / "Viewport.cs").write_text(source, encoding="utf-8")
     for name in ("SettingsEntryRoute.cs","HtmlFramePresenter.cs","PixelMount.cs","LatestHtmlFrameQueue.cs","ExactFrameBufferPool.cs"):
         shutil.copyfile(src/name,target/name)
     programs = {"texture": "TextureProgram.cs", "input": "InputProgram.cs", "opening": "OpeningProgram.cs",
-                "poster": "PosterProgram.cs", "disconnect": "DisconnectProgram.cs", "apply-close": "ApplyCloseProgram.cs"}
+                "poster": "PosterProgram.cs", "disconnect": "DisconnectProgram.cs", "apply-close": "ApplyCloseProgram.cs",
+                "backpressure": "BackpressureProgram.cs"}
     program = "Program.cs" if mode is None else programs[mode]
     shutil.copyfile(here/program,target/"Program.cs")
     for name in ("Host.cs","test.csproj"):
         shutil.copyfile(here/name,target/name)
+    if mode == "backpressure":
+        host = (target/"Host.cs").read_text()
+        field = next(line for line in session.splitlines() if "Channel<byte[]> outgoing=" in line)
+        fixture = next(line for line in host.splitlines() if "Channel<byte[]> outgoing=" in line)
+        (target/"Host.cs").write_text("using System.Threading.Channels;\n"+host.replace(fixture,field))
     flags = ["-p:DefineConstants=LIVE_PIPE"] if mode == "disconnect" else []
     if mode == "apply-close":
         flags = ["-p:DefineConstants=LIVE_PIPE%3BAPPLY_CLOSE"]
