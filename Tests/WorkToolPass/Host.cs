@@ -72,9 +72,9 @@ class Faction { public static Faction OfPlayer=new(); }
 class StatDefOf { public static object MiningSpeed=new(); }
 class Toil { public ToilCompleteMode defaultCompleteMode=ToilCompleteMode.Never;public object tickIntervalAction=new(); }
 enum ToilCompleteMode { Never }
-static class Time { public static int frameCount; }
+static class Time { public static int frameCount; public static double realtimeSinceStartupAsDouble; }
 static class Find { public static TickManager TickManager=new(); }
-class TickManager { public int TicksGame; }
+class TickManager { public int TicksGame; public bool Paused; }
 struct Position { public Vector3 ToVector3Shifted()=>default; }
 struct Vector3 {
     public float y;
@@ -94,7 +94,7 @@ struct Matrix4x4 {
     public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>default;
 }
 struct Color { public static Color white=>default; }
-class Mathf { public static float Repeat(float v,float period)=>0;public static float Clamp01(float value)=>Math.Clamp(value,0,1); }
+class Mathf { public static float MoveTowards(float a,float b,float max)=>Math.Abs(b-a)<=max?b:a+Math.Sign(b-a)*max;public static float Repeat(float v,float period)=>0;public static float Clamp01(float value)=>Math.Clamp(value,0,1); }
 class HandPlacement { public class Result {} }
 static class PlaybackMod {
     public static bool DailyActive=true,Ready=true,Enabled=true,ShowHands=true;

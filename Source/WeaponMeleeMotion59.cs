@@ -42,13 +42,13 @@ public static partial class WeaponEquipment59 {
   contact+=side*(Mathf.Sin(angles.x*Mathf.Deg2Rad)*.17f)
    +direction*(.11f*drive)+Vector3.up*(-Mathf.Sin(angles.y*Mathf.Deg2Rad)*.13f);
  }
- static Matrix4x4 MeleeBody(CombatMotion c,Asset asset,Pawn pawn,float clock) {
+ static Matrix4x4 MeleeBody(CombatMotion c,Asset asset,Pawn pawn,double clock) {
   if(asset.Motion?.Data.attackKind is not ("swing" or "thrust")
      ||pawn.stances?.curStance is not Stance_Cooldown stance||!MatchesWeapon(stance.verb,c.Item)
      ||!stance.verb.verbProps.IsMeleeAttack)return Matrix4x4.identity;
   int variant=MeleeVariant(c,stance.startedTick);
   float duration=Math.Min(MeleeDuration(asset),stance.ticksLeft+Math.Max(0,Find.TickManager.TicksGame-stance.startedTick));
-  float q=Mathf.Clamp01((clock-stance.startedTick)/Math.Max(1,duration));
+  float q=Mathf.Clamp01((float)(clock-stance.startedTick)/Math.Max(1,duration));
   var angles=MeleeArc(variant,q);float drive=Mathf.Sin(Mathf.PI*q);
   float twist=asset.Motion.Data.attackKind=="thrust"?(variant%2==0?1:-1)*8*drive:angles.x*.18f;
   var side=Vector3.Cross(Vector3.up,c.Direction);

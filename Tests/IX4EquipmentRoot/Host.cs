@@ -111,7 +111,8 @@ static partial class WeaponEquipment59 {
         public float LeftGripBlend; public bool Held=true,Aiming; public Vector3 AimDirection;
         public Dictionary<string,WeaponPartPose59> Parts=new();
     }
-    sealed class StanceVisual { public int Tick; public float Clock; public StanceVisual Fork()=>(StanceVisual)MemberwiseClone(); }
+    sealed class StanceVisual { public int Tick; public double Clock; public StanceVisual Fork()=>(StanceVisual)MemberwiseClone(); }
+    static double StanceClock(bool detailed,int tick)=>detailed?CombatClock:tick;
     static bool SeenOnInventoryMount(Pawn pawn,Thing item,Asset asset)=>false;
     sealed partial class State {
         public Thing Item,LeftOwner,RightOwner; public Asset Asset; public WeaponPose59 Pose; public StanceVisual Visual; public bool FromInventoryMount;

@@ -10,8 +10,9 @@ namespace RatkinFacePlaybackTest;
 sealed class TailMotionDriver {
  public readonly float[] Bend=new float[11],Curl=new float[11];
  readonly float[] bendVelocity=new float[11],curlVelocity=new float[11];
- float lastTime,lastYaw,phase,turnGoal,moveVelocity,acceleration;Vector3 lastPosition;bool active;
- int lastMapId;
+ double lastTime;
+ float lastYaw,phase,turnGoal,moveVelocity,acceleration;Vector3 lastPosition;bool active;
+ int lastMapId,lastDomain;
  public float MovingBlend{get;private set;}public float Speed{get;private set;}
  public bool Active=>active;
  public string State{get;private set;}="natural-rest";
@@ -33,7 +34,7 @@ sealed class TailMotionDriver {
  }
  public bool Update(FigureFrame f,BodyPartMotion.Sample side,BodyPartMotion.Sample front,out bool discontinuity){
   discontinuity=false;
-  float now=BodyPartMotion.Clock;Vector3 position=f.Pawn.DrawPos;position.y=0;
+  double now=BodyPartMotion.PreciseClock;Vector3 position=f.Pawn.DrawPos;position.y=0;
   if(!BodyPartMotion.TailAllowed(f.Pawn)){
    if(!active)return false;
    ResetMotion();
@@ -41,13 +42,13 @@ sealed class TailMotionDriver {
    return true;
   }
   int mapId=f.Pawn.MapHeld?.uniqueID??-1;
-  discontinuity=active&&(lastMapId!=mapId||now<lastTime||now-lastTime>60);
+  discontinuity=active&&(lastMapId!=mapId||lastDomain!=BodyPartMotion.ClockDomain||now<lastTime||now-lastTime>60);
   if(!active||discontinuity){
    if(discontinuity)ResetMotion();
-   lastTime=now;lastPosition=position;lastYaw=f.Yaw;lastMapId=mapId;active=true;
+   lastTime=now;lastPosition=position;lastYaw=f.Yaw;lastMapId=mapId;lastDomain=BodyPartMotion.ClockDomain;active=true;
    return discontinuity;
   }
-  float dt=(now-lastTime)/60;if(dt<=0)return false;dt=Math.Min(dt,.1f);lastTime=now;
+  float dt=(float)((now-lastTime)/60);if(dt<=0)return false;dt=Math.Min(dt,.1f);lastTime=now;
   float travelled=(position-lastPosition).magnitude;lastPosition=position;
   if(travelled>1){travelled=0;lastYaw=f.Yaw;turnGoal=acceleration=Speed=0;} // teleport is not gait
   bool walking=f.Pawn.pather?.Moving==true&&!f.Lying;

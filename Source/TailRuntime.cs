@@ -126,7 +126,7 @@ static class TailRuntime {
   // held. No extrapolated pose can cross the envelope between constrained poses.
   // Stagger by pawn ID, so a crowd does not upload in one synchronized burst.
   int stride=Find.CameraDriver.RootSize>6?4:Find.CameraDriver.RootSize>2?2:1;
-  long slot=(long)Math.Floor((BodyPartMotion.Clock+(f.Pawn.thingIDNumber&3))/stride);
+  long slot=(long)Math.Floor((BodyPartMotion.PreciseClock+(f.Pawn.thingIDNumber&3))/stride);
   bool structural=discontinuity||!p.Initialized||p.Lying!=lying||p.SourceActive!=p.Motion.Active||p.ClearanceSuppressed!=TailClearance59.SuppressedForReview||!ReferenceEquals(p.Envelopes,envelopes)||p.UpdateStride!=stride;
   if(structural||slot!=p.UpdateSlot&&(p.Side!=side||p.Front!=front||p.MotionDirty||p.Elastic!=elastic)){
    long start=System.Diagnostics.Stopwatch.GetTimestamp(),allocated=GC.GetAllocatedBytesForCurrentThread();

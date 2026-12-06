@@ -12,10 +12,10 @@ public static partial class WeaponEquipment59 {
  sealed class CombatMotion {
   public Thing Item; public Map Map; public WeaponCombatSignal59 Signal = new();
   public Vector3 Direction = Vector3.forward, Clearance;
-  public float FitTime = -1; public int MeleeTick = -1, MeleeEventTick = -1, MeleeIndex = -1;
+  public double FitTime = -1; public int ClockDomain, MeleeTick = -1, MeleeEventTick = -1, MeleeIndex = -1;
   public HandPlacement.Result Placement; public GarmentEnvelope59[] Envelopes;
   public Vector3 LastLeft, LastRight, LeftOffset, RightOffset;
-  public string LeftGrip, RightGrip; public float LeftChanged, RightChanged; public bool HandsSeen;
+  public string LeftGrip, RightGrip; public double LeftChanged, RightChanged; public bool HandsSeen;
   public int HandFrame = -1;
   public long ShotSequence;
   public CombatMotion Fork(){
@@ -25,7 +25,6 @@ public static partial class WeaponEquipment59 {
   }
  }
  static readonly ConditionalWeakTable<Pawn, CombatMotion> combatMotions = new();
- static float CombatClock=>BodyPartMotion.Clock;
  // Shared resolution keeps authored/external-model priority and the existing
  // Ratkin body eligibility. Reuse the current sprite cache, not a second analyser.
  static Asset CombatAsset(Pawn pawn,Thing item) {
@@ -71,7 +70,7 @@ public static partial class WeaponEquipment59 {
   var c=figurePass.Motion;
   // A real discharge may occur while this view is suspended. Bring only the
   // native impulse forward; hand history, clearance and orientation stay local.
-  if(world!=null&&ReferenceEquals(c.Item,world.Item)&&c.Map==world.Map&&c.ShotSequence!=world.ShotSequence){
+  if(world!=null&&ReferenceEquals(c.Item,world.Item)&&c.Map==world.Map&&c.ClockDomain==world.ClockDomain&&c.ShotSequence!=world.ShotSequence){
    c.Signal=world.Signal.Fork();
    c.ShotSequence=world.ShotSequence;
   }
@@ -79,13 +78,14 @@ public static partial class WeaponEquipment59 {
  }
  static CombatMotion CombatFor(Pawn p, Thing item,bool drawing=false) {
   var c = drawing?FigureMotion(p,true):combatMotions.GetValue(p, static _ => new CombatMotion());
-  if (c.Item != item || c.Map != p.Map) {
-   c.Item = item; c.Map = p.Map; c.Signal.Reset(CombatClock / 60);
+  double now = BodyPartMotion.PreciseClock;
+  if (c.Item != item || c.Map != p.Map || c.ClockDomain != BodyPartMotion.ClockDomain) {
+   c.Item = item; c.Map = p.Map; c.ClockDomain = BodyPartMotion.ClockDomain; c.Signal.Reset(now / 60);
    c.Clearance = Vector3.zero; c.FitTime = -1; c.MeleeTick = c.MeleeEventTick = c.MeleeIndex = -1;
    c.HandsSeen = false; c.LeftGrip = c.RightGrip = null;
    c.LeftOffset = c.RightOffset = Vector3.zero; c.HandFrame = -1;
    if(drawing&&InFigurePass(p)&&figurePass.NestedPawn&&combatMotions.TryGetValue(p,out var world)&&
-      ReferenceEquals(world.Item,item)&&world.Map==p.Map){
+      ReferenceEquals(world.Item,item)&&world.Map==p.Map&&world.ClockDomain==c.ClockDomain){
     c.Signal=world.Signal.Fork();c.ShotSequence=world.ShotSequence;
    }
   }
@@ -99,7 +99,7 @@ public static partial class WeaponEquipment59 {
   float rise = Mathf.Clamp(motion?.AttackAngles.magnitude ?? 2, 1, 7);
   // Bows use the same impulse path with a lighter stock/string response.
   float weight = asset.Data.projectile != null || asset.Sprite?.Kind=="bow" ? .3f : 1;
-  if(c.Signal.Shot(Find.TickManager.TicksGame, CombatClock / 60,
+  if(c.Signal.Shot(Find.TickManager.TicksGame, BodyPartMotion.PreciseClock / 60,
    travel * weight, rise * weight, travel * .22f * weight))c.ShotSequence++;
  }
  // Applied before ElasticMotion52.Begin and BreastMotion54.Begin. Both sample
@@ -112,10 +112,10 @@ public static partial class WeaponEquipment59 {
   if (asset==null
       || !f.BodyShown || f.Lying || f.Carried || f.Dead || p.jobs?.curDriver?.asleep == true
       || p.CurJob?.def.neverShowWeapon == true || p.carryTracker?.CarriedThing != null) {
-   if (FigureMotion(p,false) is {} old) { old.Item = null; old.Signal.Reset(CombatClock / 60); }
+   if (FigureMotion(p,false) is {} old) { old.Item = null; old.Signal.Reset(BodyPartMotion.PreciseClock / 60); }
    return root;
   }
-  var c = CombatFor(p, item,drawing:true); float clock = CombatClock, now = clock / 60;
+  var c = CombatFor(p, item,drawing:true); double clock = BodyPartMotion.PreciseClock, now = clock / 60;
   c.Signal.Advance(now);
   if (p.stances?.curStance is Stance_Busy busy && MatchesWeapon(busy.verb, item)) {
    if (busy.focusTarg.IsValid) {
@@ -138,7 +138,7 @@ public static partial class WeaponEquipment59 {
  const float GripContactBlendTicks=6f;
  static void CombatWeaponPose(FigureFrame f, State s, bool mounted) {
   if (!CombatMotionEnabled || !VisualScope(f.Pawn)) return;
-  var pose = s.Pose; var c = CombatFor(f.Pawn, s.Item,drawing:true); float now = CombatClock / 60;
+  var pose = s.Pose; var c = CombatFor(f.Pawn, s.Item,drawing:true); double now = BodyPartMotion.PreciseClock / 60;
   c.Signal.Advance(now);
   if (!pose.Parts[s.Asset.Data.mainPart].Visible) { c.Clearance = Vector3.zero; c.FitTime = now; return; }
   var root = pose.RootBodyLocal; var main = s.Asset.Grips["main"];
@@ -162,7 +162,7 @@ public static partial class WeaponEquipment59 {
   // No per-frame mesh scans and no requirement for hidden intersections to be zero.
   var correction = Vector3.zero;
   Probe(pose.RightGrip); Probe(pose.LeftGrip);
-  float dt = c.FitTime < 0 ? 0 : now - c.FitTime;
+  float dt = c.FitTime < 0 ? 0 : (float)(now - c.FitTime);
   c.Clearance = c.FitTime < 0 || dt < 0 || dt > .25f ? correction
    : Vector3.Lerp(c.Clearance, correction, 1 - Mathf.Exp(-dt * 22));
   c.FitTime = now;
@@ -195,7 +195,7 @@ public static partial class WeaponEquipment59 {
   // Use existing outfit-fitted poses. A shield, work or carry hand is never reclaimed.
   if (!leftHeld) left = Vector3.Lerp(left, c.Placement.MotionFoldedLeft, weight);
   if (!rightHeld) right = Vector3.Lerp(right, c.Placement.MotionFoldedRight, weight);
-  float now = CombatClock;
+  double now = BodyPartMotion.PreciseClock;
   if(s.Pose.ActiveVerb?.verbProps.IsMeleeAttack==true&&s.Pose.AttackProgress is >=0 and <=1) {
    float q=s.Pose.AttackProgress, counter=Mathf.Sin(q*Mathf.PI);
    var side=Vector3.Cross(Vector3.up,c.Direction);
@@ -216,12 +216,12 @@ public static partial class WeaponEquipment59 {
    ref c.RightOffset, rightGrip, ref c.RightGrip, ref c.RightChanged);
   c.HandsSeen = true;
   void Blend(ref Vector3 point, Vector3 automatic, ref Vector3 previous, ref Vector3 offset,
-   string grip, ref string oldGrip, ref float changed) {
+   string grip, ref string oldGrip, ref double changed) {
    if (oldGrip != grip) {
     offset = initiallyHeld && grip != null ? Vector3.zero : (c.HandsSeen ? previous : automatic) - point;
     changed = now; oldGrip = grip;
    }
-   point += offset * (1 - Mathf.SmoothStep(0, 1, (now - changed) / GripContactBlendTicks));
+   point += offset * (1 - Mathf.SmoothStep(0, 1, (float)(now - changed) / GripContactBlendTicks));
    previous = point;
   }
  }

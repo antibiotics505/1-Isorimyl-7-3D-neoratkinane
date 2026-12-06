@@ -38,11 +38,11 @@ public static partial class WeaponEquipment59 {
  }
  sealed class StanceVisual {
   internal StanceVisual Fork()=>(StanceVisual)MemberwiseClone();
-  public int Tick=-1;public float Deploy,AimPitch,Clock=-1,AimClock=-1;
+  public int Tick=-1;public float Deploy,AimPitch;public double Clock=-1,AimClock=-1;
   public Vector3 AimContact;public Quaternion AimRotation;
   public Stance_Busy Stance;public int StanceTicks;
   public bool CombatSupportEngaged,RequestedHeld;
-  public float GripReadyClock=-1;
+  public double GripReadyClock=-1;
  }
  sealed class AbilityShot {
   public readonly WeakReference<Pawn> Caster=new(null);
@@ -99,14 +99,15 @@ public static partial class WeaponEquipment59 {
    DrawAxis=axis.normalized,AttackAngles=V(a.attackAngles),ReadySway=V(a.readySway),
    Waypoints=path.Select(v=>(V(v.contact),Quaternion.Euler(V(v.rotation)))).ToArray()};
  }
+ static double StanceClock(bool detailed,int tick)=>detailed?BodyPartMotion.PreciseClock:tick;
  static void ApplyStances(FigureFrame f,State s,bool shown,Vector3 contact,Quaternion rotation,int abilityShotTick,Matrix4x4? declaredStowed){
   var asset=s.Asset;var m=asset.Motion;if(m==null)return;
   var a=m.Data;var d=asset.Data;var p=f.Pawn;var pose=s.Pose;var visual=s.Visual;
   int tick=Find.TickManager.TicksGame;
   bool detailed=CombatMotionEnabled&&VisualScope(p);
-  float clock=detailed?CombatClock:tick;
+  double clock=StanceClock(detailed,tick);
   if(detailed){
-   float dt=clock-visual.AimClock;
+   float dt=(float)(clock-visual.AimClock);
    float follow=visual.AimClock<0||dt<0||dt>15?1:1-Mathf.Exp(-dt*.32f);
    visual.AimContact=Vector3.Lerp(visual.AimContact,contact,follow);
    visual.AimRotation=visual.AimClock<0?rotation:Quaternion.Slerp(visual.AimRotation,rotation,follow);
@@ -133,7 +134,7 @@ public static partial class WeaponEquipment59 {
    pose.AttackAgeTicks=abilityShotTick<0&&melee?visual.StanceTicks-stance.ticksLeft:tick-pose.AttackTick;
    int duration=Math.Min(detailed&&melee&&a.attackKind is "swing" or "thrust"?MeleeDuration(asset):a.attackDurationTicks,visual.StanceTicks);
    if(pose.AttackAgeTicks>=0&&pose.AttackAgeTicks<=duration){
-    float q=pose.AttackProgress=Mathf.Clamp01((pose.AttackAgeTicks+clock-tick)/duration);
+    float q=pose.AttackProgress=Mathf.Clamp01((pose.AttackAgeTicks+(float)(clock-tick))/duration);
     float pulse=Mathf.Sin(q*Mathf.PI);
     if(detailed&&melee&&a.attackKind is "swing" or "thrust"){
      ApplyMeleeArc(p,s,q,ref contact,ref rotation);
@@ -150,7 +151,7 @@ public static partial class WeaponEquipment59 {
    }
   }
   if(pose.State==WeaponState59.Ready)
-   rotation*=Quaternion.Euler(m.ReadySway*Mathf.Sin(clock*.065f));
+   rotation*=Quaternion.Euler(m.ReadySway*(float)Math.Sin(clock*.065f));
   float target=pose.Held?1:0;
   // The existing hand reach gets to the resolved mount before the weapon starts moving.
   if(detailed&&declaredStowed.HasValue&&visual.Tick>=0&&visual.Deploy<=0&&target>0&&!visual.RequestedHeld&&!combat)
@@ -159,7 +160,7 @@ public static partial class WeaponEquipment59 {
   if(target==0&&visual.Deploy<=0)visual.GripReadyClock=-1;
   if(visual.Tick<0)visual.Deploy=target;
   else if(target==0||clock>=visual.GripReadyClock||combat)visual.Deploy=Mathf.MoveTowards(visual.Deploy,target,
-   detailed?Math.Max(0,clock-visual.Clock)/Math.Max(18,a.transitionTicks):Math.Max(0,tick-visual.Tick)/(float)a.transitionTicks);
+   detailed?(float)Math.Max(0,clock-visual.Clock)/Math.Max(18,a.transitionTicks):Math.Max(0,tick-visual.Tick)/(float)a.transitionTicks);
   // Never launch from a half-drawn storage pose when an instant native attack
   // interrupts a transition. The actual Verb remains authoritative.
   if(combat&&pose.AttackAgeTicks==0)visual.Deploy=1;

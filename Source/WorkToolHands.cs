@@ -23,7 +23,7 @@ static class WorkToolHands {
   internal Action Action;
   internal int Start, Period, Style, Frame=-1;
   internal Grip ForNestedDraw()=>(Grip)MemberwiseClone();
-  internal float Weight, LastTime=float.NaN, Phase;
+  internal float Weight, Phase;internal double LastTime=double.NaN;
   internal Vector3 Left, Right, Step, StepGoal, ContactPoint;
   internal int LastStepTick;
  }
@@ -298,8 +298,8 @@ static class WorkToolHands {
   if(grip==null&&!grips.TryGetValue(frame.Pawn,out grip))return false;
   bool active=pass.Pawn==frame.Pawn&&pass.Observed&&grip.Frame==Time.frameCount&&!frame.Lying&&!frame.Carried&&!frame.Dead;
   // Keep the native tool until the replacement was actually attached.
-  float time=BodyPartMotion.Clock;
-  float delta=float.IsFinite(grip.LastTime)?Math.Clamp(time-grip.LastTime,0,12):0;
+  double time=BodyPartMotion.PreciseClock;
+  float delta=double.IsFinite(grip.LastTime)?(float)Math.Clamp(time-grip.LastTime,0,12):0;
   grip.LastTime=time;
   if(handsBusy||frame.Lying||frame.Carried||frame.Dead){grip.Weight=0;return false;}
   grip.Weight=Mathf.MoveTowards(grip.Weight,active?1:0,delta/(active?10f:16f));

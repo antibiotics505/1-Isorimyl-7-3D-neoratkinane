@@ -4,16 +4,17 @@ namespace RatkinFacePlaybackTest;
 // One weapon/tick is one discharge: shotgun pellets must not multiply recoil.
 internal sealed class WeaponCombatSignal59 {
  public float Kick, Rise, Body, Lean;
- float kickVelocity, riseVelocity, bodyVelocity, leanVelocity, time = -1;
+ float kickVelocity, riseVelocity, bodyVelocity, leanVelocity;
+ double time = -1;
  int lastShot = -1;
  public int Shots { get; private set; }
  internal WeaponCombatSignal59 Fork()=>(WeaponCombatSignal59)MemberwiseClone();
- public void Reset(float now) {
+ public void Reset(double now) {
   Kick = Rise = Body = Lean = kickVelocity = riseVelocity = bodyVelocity = leanVelocity = 0;
   time = now; lastShot = -1; Shots = 0;
  }
- public void Advance(float now) {
-  float dt = now - time;
+ public void Advance(double now) {
+  float dt = (float)(now - time);
   if (time < 0 || dt < 0 || dt > .25f) { Reset(now); return; }
   if (dt == 0) return;
   ElasticSignal52.Spring(ref Kick, ref kickVelocity, 0, 32, .67f, dt);
@@ -30,7 +31,7 @@ internal sealed class WeaponCombatSignal59 {
   if (value > bound) { value = bound; velocity = Math.Min(velocity, 0); }
   else if (value < -bound) { value = -bound; velocity = Math.Max(velocity, 0); }
  }
- public bool Shot(int tick, float now, float travel, float rise, float load) {
+ public bool Shot(int tick, double now, float travel, float rise, float load) {
   Advance(now);
   if (tick <= lastShot) return false;
   lastShot = tick; Shots++;

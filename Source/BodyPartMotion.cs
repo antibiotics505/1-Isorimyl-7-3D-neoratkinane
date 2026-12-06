@@ -15,7 +15,7 @@ static partial class BodyPartMotion {
   public static Sample Identity=>new(Vector3.zero,0,Vector2.one);
   public static Sample Blend(Sample a,Sample b,float t)=>new(a.Offset+(b.Offset-a.Offset)*t,a.Angle+(b.Angle-a.Angle)*t,a.Scale+(b.Scale-a.Scale)*t);
  }
- sealed class Cache {public int Start=int.MinValue,Interval,SettingsKey;public readonly Sample[] A=new Sample[4],B=new Sample[4];}
+ sealed class Cache {public int Start=int.MinValue,Interval,SettingsKey,MapId,ClockDomain;public readonly Sample[] A=new Sample[4],B=new Sample[4];}
  static ConditionalWeakTable<Pawn,Cache> cache=new();
  static Func<Pawn,PawnDrawParms,string,int,Sample> evaluate;
  static Func<PawnDrawParms,bool> eligible,enabled;
@@ -47,21 +47,26 @@ static partial class BodyPartMotion {
   if(!Available||SuppressedForReview)return Sample.Identity;
   var parms=PawnDrawParms.Default;parms.pawn=pawn;parms.dead=pawn.Dead;parms.posture=pawn.GetPosture();parms.bed=pawn.CurrentBed();parms.facing=pawn.Rotation;parms.flags=PawnRenderFlags.Clothes|PawnRenderFlags.Headgear;
   if(!eligible(parms)||!enabled(parms)||Find.CameraDriver.RootSize>Find.CameraDriver.config.sizeRange.min+distance())return Sample.Identity;
-  float time=Now();int step=Math.Clamp(interval(),1,60),start=(int)Math.Floor(time/step)*step;var c=cache.GetOrCreateValue(pawn);
-  int key=(int)parms.posture;
-  if(c.Start!=start||c.Interval!=step||c.SettingsKey!=key){
-   bool reuse=c.Start+step==start&&c.Interval==step&&c.SettingsKey==key;
+  double time=Math.Clamp(PreciseClock,int.MinValue,int.MaxValue);
+  int step=Math.Clamp(interval(),1,60);
+  int start=(int)Math.Max(int.MinValue,Math.Floor(time/step)*step);
+  int end=(int)Math.Min(int.MaxValue,(long)start+step);
+  var c=cache.GetOrCreateValue(pawn);
+  int key=(int)parms.posture,mapId=pawn.MapHeld?.uniqueID??-1;
+  bool sameSource=c.Interval==step&&c.SettingsKey==key&&c.MapId==mapId&&c.ClockDomain==ClockDomain;
+  if(c.Start!=start||!sameSource){
+   bool reuse=sameSource&&(long)c.Start+step==start;
    long begin=System.Diagnostics.Stopwatch.GetTimestamp();
    for(int ch=0;ch<4;ch++){
     // Canonical sprite projections become fixed character-space channels.
     // The 3D mesh never changes its anatomical side with camera direction.
     parms.facing=ch==2?Rot4.West:Rot4.South;string label=ch==0?"left ear":ch==1?"right ear":"tail";
     if(reuse)c.A[ch]=c.B[ch];else{c.A[ch]=evaluate(pawn,parms,label,start);SourceCalls++;}
-    c.B[ch]=evaluate(pawn,parms,label,start+step);SourceCalls++;
+    c.B[ch]=evaluate(pawn,parms,label,end);SourceCalls++;
    }
-   SourceMilliseconds+=(System.Diagnostics.Stopwatch.GetTimestamp()-begin)*1000.0/System.Diagnostics.Stopwatch.Frequency;c.Start=start;c.Interval=step;c.SettingsKey=key;
+   SourceMilliseconds+=(System.Diagnostics.Stopwatch.GetTimestamp()-begin)*1000.0/System.Diagnostics.Stopwatch.Frequency;c.Start=start;c.Interval=step;c.SettingsKey=key;c.MapId=mapId;c.ClockDomain=ClockDomain;
   }
-  return Sample.Blend(c.A[channel],c.B[channel],Mathf.Clamp01((time-start)/step));
+  return Sample.Blend(c.A[channel],c.B[channel],end==start?0:Mathf.Clamp01((float)((time-start)/(end-start))));
  }
  public static Matrix4x4 EarPose(Pawn p,int side,Vector3 pivot,float height){
   var a=Read(p,side);float y=Math.Clamp(a.Scale.y+a.Offset.z/Math.Max(.05f,height),.65f,1.35f);float angle=a.Angle+Mathf.Atan2(a.Offset.x,Math.Max(.05f,height))*Mathf.Rad2Deg;

@@ -57,7 +57,7 @@ static partial class WeaponEquipment59 {
     sealed class Pose {public bool Held=true;public string MuzzleSocket="muzzle",CarriedPart;public Thing CarriedItem;public Dictionary<string,PartPose> Parts=new(){["body"]=new(),["barrel"]=new(),["flying"]=new()};}
     readonly record struct ReloadInput {public bool SameAuthority(ReloadInput other)=>true;}
     sealed class State {public Thing Item;public Asset Asset;public Pose Pose=new();public int Frame,TakeoverFrame=-1,SurfaceDraws,PartDraws,Block,Ink;public ReloadInput ObservedReload;public Matrix4x4 Body=new(1);public EquipmentPlacement LastPlacement;public State Fork()=>(State)MemberwiseClone();}
-    sealed class Fx {public int FlashTick=-1;public float FlashScale,Flash;public object FlashMaterial;}
+    sealed class Fx {public int FlashTick=-1;public float FlashScale;public double Flash;public object FlashMaterial;}
     static readonly Dictionary<string,Asset> assets=new();
     static readonly ConditionalWeakTable<Pawn,State> states=new();
     static readonly ConditionalWeakTable<Projectile,FlightPart> projectileParts=new();
@@ -134,3 +134,5 @@ static partial class WeaponEquipment59 {
         return projectileParts.TryGetValue(projectile,out var flight)?flight.Scale.x:null;
     }
 }
+
+static class BodyPartMotion {public static double PreciseClock=>600;}

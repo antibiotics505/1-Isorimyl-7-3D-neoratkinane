@@ -70,10 +70,30 @@ if scope:
     parts += "\nstatic partial class WorkToolHands {\n" + lifecycle + "\n}\n"
 parts += "static partial class WorkToolHands { public static void Draw(Pawn p,System.Action body) {" + (
     "EnterDraw(p,out var scope);try{body();}finally{LeaveDraw(scope);}" if scope else "body();") + "} }"
+timed = "--long-save" in sys.argv[2:]
+if timed:
+    # Use the production weight integration and attachment gate. The host supplies
+    # the already resolved shaft pose exactly as in the non-timed lifecycle cases.
+    timing = apply[apply.index("{")+1:apply.index("  if(active){")]
+    parts += "static partial class WorkToolHands {\n" + line(work,"internal static float WeightForReview(") + """
+        internal static bool Advance(FigureFrame frame,bool handsBusy=false) {
+            """+timing+"""
+            if(active) {
+                Matrix4x4 pose=default;
+                """+work_attach+"""
+            }
+            return true;
+        }
+    }"""
 with tempfile.TemporaryDirectory(prefix="ratkin-work-tool-pass-") as temp:
     out = Path(temp)
     (out/"Production.cs").write_text(parts, encoding="utf-8")
-    for filename in ("Host.cs","Program.cs"):
+    if timed:
+        # WorkToolPass predates namespaces in its host doubles.
+        clock = (source/"BodyPartMotion.Clock.cs").read_text(encoding="utf-8")
+        clock = clock.replace("using UnityEngine;", "").replace("using Verse;", "").replace("namespace RatkinFacePlaybackTest;", "")
+        (out/"Clock.cs").write_text(clock,encoding="utf-8")
+    for filename in ("Host.cs","LongSave.cs" if timed else "Program.cs"):
         shutil.copyfile(here/filename,out/filename)
     shutil.copyfile(here.parent/"DailyHands/test.csproj",out/"Test.csproj")
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",temp,"--",*sys.argv[2:]]).returncode)

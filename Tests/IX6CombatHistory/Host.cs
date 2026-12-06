@@ -37,7 +37,8 @@ class Pawn{public Jobs jobs=new();
  public Equipment equipment=new();
  public Stances stances=new();
  public Vector3 DrawPos;}
-class Thing{public Vector3 DrawPos;}
+class Thing{public Vector3 DrawPos;public ThingDef def=new();}
+class ThingDef{public string defName;}
 class Map{}
 class Equipment{public Thing Primary=new();}
 class Carry{public Thing CarriedThing;}
@@ -52,14 +53,14 @@ class Stance_Busy{public Verb verb;
  public Target focusTarg;
  public int startedTick;}
 class Stance_Cooldown:Stance_Busy{}
-class Verb{public Props verbProps;}
+class Verb{public Props verbProps;public Thing EquipmentSource;}
 class Props{public bool IsMeleeAttack;}
 class Target{public bool IsValid,HasThing;
  public Thing Thing;
  public Cell Cell;}
 class Cell{public Vector3 ToVector3Shifted()=>default;}
 class HandPlacement{public class Result{public Vector3 MotionFoldedLeft,MotionFoldedRight;}}class GarmentEnvelope59{}
-static class Api{public static Vector3 DrawnDelta(Vector3 a,Vector3 b)=>b-a;}static class Time{public const int frameCount=43;}
+static class Api{public static Vector3 DrawnDelta(Vector3 a,Vector3 b)=>b-a;}static class Time{public static int frameCount=43;public static double realtimeSinceStartupAsDouble;}
 enum EquipmentVisualPart {None=0,Main=1,Sheath=2,Carried=4}
 enum WeaponState59{Normal,Combat}
 static partial class WeaponEquipment59{
@@ -83,10 +84,10 @@ static partial class WeaponEquipment59{
  public Sprite Sprite;
  public Def Data=new();}
  const bool CombatMotionEnabled=true;
- public static float CombatClock;
+
  static bool VisualScope(Pawn p)=>true;
- static Asset CombatAsset(Pawn p,Thing t)=>t==null?null:new();
- static bool MatchesWeapon(Verb v,Thing t)=>false;static Matrix4x4 MeleeBody(CombatMotion c,Asset a,Pawn p,float clk)=>default;
+ static Asset CombatAsset(Pawn p,Thing t)=>t==null?null:new(){Motion=new()};
+ static bool MatchesWeapon(Verb v,Thing t)=>v?.EquipmentSource==t;static Matrix4x4 MeleeBody(CombatMotion c,Asset a,Pawn p,double clk)=>default;
  static bool TryPlacedState(Pawn p,out State s)=>states.TryGetValue(p,out s);
  public static void Pass(Pawn p,Action draw){
 #if FIGURE_PASS
@@ -105,7 +106,7 @@ static partial class WeaponEquipment59{
  }
  public static (int Shots,float Body) Read(Pawn p)=>combatMotions.TryGetValue(p,out var c)?(c.Signal.Shots,c.Signal.Body):default;
  public static float Hand(FigureFrame f,float local,bool grip){
-  var p=f.Pawn;var s=states.GetOrCreateValue(p);s.Item=p.equipment.Primary;s.LeftOwner=s.Item;s.Pose.LeftGrip=grip?"contact":null;
+  var p=f.Pawn;var s=states.GetOrCreateValue(p);s.Frame=Time.frameCount;s.Item=p.equipment.Primary;s.LeftOwner=s.Item;s.Pose.LeftGrip=grip?"contact":null;
 #if MOTION_SCOPE
   var c=CombatFor(p,s.Item,drawing:true);
 #else
@@ -117,5 +118,6 @@ static partial class WeaponEquipment59{
   return left.x;
  }
 }
-static class Find { public static class TickManager {public static int TicksGame=100;} }
+class TickManager{public int TicksGame=100;public bool Paused;}
+static class Find { public static TickManager TickManager=new(); }
 static class SharedIdleMotion { public static float Clip(float t)=>throw new NotSupportedException(); }

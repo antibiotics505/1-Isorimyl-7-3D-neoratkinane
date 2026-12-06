@@ -25,7 +25,8 @@ static class DailyHands {
   public int StoolBaselineTick;public bool StoolFixed;
   public float StoolWidth,StoolHeight,StoolYaw;
   public int StoolLastUsed=-10000;public bool AimAtTarget;public int LiftTick;
-  public float Weight,Time=float.NaN;
+  public float Weight;
+  public double Time=double.NaN;
  }
  internal static Vector3 Mouth;
  internal sealed class BackContacts {
@@ -329,13 +330,14 @@ static class DailyHands {
   s??=states.GetOrCreateValue(p);
   var d=p.jobs?.curDriver;
   if(a!=Act.None&&(a!=s.Kind||d!=s.Driver||s.Toil!=d?.CurToilIndex)){
-   if(s.Weight==0)s.Time=BodyPartMotion.Clock;
+   if(s.Weight==0)s.Time=BodyPartMotion.PreciseClock;
    s.Start=tick;s.Driver=d;s.Toil=d?.CurToilIndex??-1;
    s.Station=null;s.Ingredient=null;s.FieldTarget=null;
    s.Style=StyleFor(p,a);
   }
   s.Kind=a;
-  float time=BodyPartMotion.Clock,dt=float.IsFinite(s.Time)?Math.Clamp(time-s.Time,0,12):0;s.Time=time;
+  double time=BodyPartMotion.PreciseClock;
+  float dt=double.IsFinite(s.Time)?(float)Math.Clamp(time-s.Time,0,12):0;s.Time=time;
   s.Weight=Mathf.MoveTowards(s.Weight,a==Act.None?0:1,dt/(a==Act.None?17f:11f));
   var physical=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*body;
   if(a!=Act.None){
@@ -567,7 +569,10 @@ static class DailyHands {
      lead=Vector3.Lerp(rest,raised,(a==Act.Listen||a==Act.Watch?.5f:1)*reach);
      support=side>0?fit.NarrowLeft:fit.NarrowRight;break;
     case Act.Board:case Act.Throw:case Act.Billiards:case Act.Music:case Act.Read:
-     if(a==Act.Throw){int delay=Gen.HashOffset(p);phase=Mathf.Repeat((tick+delay+33)/400f,1);reach=Beat(phase,0,.075f,.09f,.18f);}
+     if(a==Act.Throw){
+      long strokeTick=(long)tick+Gen.HashOffset(p)+33;
+      phase=Mathf.Repeat((strokeTick%400)/400f,1);reach=Beat(phase,0,.075f,.09f,.18f);
+     }
      else if(a==Act.Billiards)reach=Beat(Mathf.Clamp01((340-d.ticksLeftThisToil)/90f),0,.42f,.50f,1);
      else reach=Beat(Mathf.Repeat(age/(a==Act.Music?76f:183f),1),.08f,.25f,.38f,.58f);
      lead.z+=r*(a==Act.Music?.45f:1.0f)*reach;lead.y+=r*(a==Act.Throw?1.25f:.38f)*reach;

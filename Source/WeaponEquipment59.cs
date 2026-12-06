@@ -238,7 +238,7 @@ public static partial class WeaponEquipment59 {
    s.FromInventoryMount=SeenOnInventoryMount(p,item,asset);
    if(s.FromInventoryMount){
     int tick=Find.TickManager.TicksGame;
-    s.Visual.Tick=tick;s.Visual.Clock=CombatMotionEnabled?CombatClock:tick;
+    s.Visual.Tick=tick;s.Visual.Clock=StanceClock(CombatMotionEnabled,tick);
    }
    foreach(string id in asset.Parts.Keys)s.Pose.Parts.Add(id,new WeaponPartPose59());
   }

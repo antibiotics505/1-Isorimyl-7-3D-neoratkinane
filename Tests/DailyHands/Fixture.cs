@@ -136,10 +136,12 @@ static class SpriteSolids { public static bool DrawLying(Thing t,Vector3 p,float
 static class OpenBooks { public static Model For(Thing t)=>throw new NotSupportedException(); }
 class TickManager { public int TicksGame; public bool Paused; }
 static class Find { public static TickManager TickManager=new(); }
-static class Time { public static int frameCount; }
+static class Time { public static int frameCount; public static double realtimeSinceStartupAsDouble; }
 static partial class Api { public const float HeightSquash=1; }
 static partial class HandPoses { public static int LastPose; }
-static class BodyPartMotion { public static float Clock; }
+#if !HAND_GAME_CLOCK
+static class BodyPartMotion { public static float Clock; public static double PreciseClock=>Clock; }
+#endif
 static class ChildBody57 { public static Vector3 AdultNeck=>new(0,.7f,0); public static Vector3 Neck=>AdultNeck; public const float HeadScale=1; public static bool IsChild(Pawn p)=>false; public static Matrix4x4 Head=>default; }
 static partial class BedRest {
     #if !PATIENT_CONTACT

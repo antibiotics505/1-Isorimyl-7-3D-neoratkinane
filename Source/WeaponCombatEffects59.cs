@@ -12,14 +12,14 @@ namespace RatkinFacePlaybackTest;
 public static partial class WeaponEquipment59 {
  public static bool CombatEffectsEnabled=>PlaybackMod.EffectsActive;
  sealed class CombatFx {
-  public Thing Item; public Map Map; public int Seen, Attack=-1, FlashTick=-1;
-  public float Flash=-1, FlashScale=1, LastTime=-1; public Material FlashMaterial;
+  public Thing Item; public Map Map; public int Seen, ClockDomain, Attack=-1, FlashTick=-1;
+  public double Flash=-1, LastTime=-1; public float FlashScale=1; public Material FlashMaterial;
   public readonly Vector3[] Base=new Vector3[12],Tip=new Vector3[12];
-  public readonly float[] Times=new float[12]; public int Count;
+  public readonly double[] Times=new double[12]; public int Count;
   public RibbonUpload Ribbon,UploadedRibbon;
   public List<RibbonUpload> ExtraRibbons;
   public int MeshFrame=-1,MeshesUsed,HistoryVersion,UploadedVersion;
-  public float UploadedAt;
+  public double UploadedAt;
   public readonly Vector3[] Vertices=new Vector3[24];
   public readonly Color[] Colours=new Color[24];
   public readonly Vector2[] Uv=new Vector2[24];
@@ -74,24 +74,25 @@ public static partial class WeaponEquipment59 {
  }
  static CombatFx FxFor(Pawn pawn,Thing item) {
   if(!combatFx.TryGetValue(pawn,out var fx))combatFx.Add(pawn,fx=new());
-  if(fx.Item!=item||fx.Map!=pawn.Map) {
-   fx.Item=item;fx.Map=pawn.Map;fx.Count=0;fx.Attack=-1;fx.Flash=-1;fx.LastTime=-1;fx.FlashTick=-1;
+  if(fx.Item!=item||fx.Map!=pawn.Map||fx.ClockDomain!=BodyPartMotion.ClockDomain) {
+   fx.Item=item;fx.Map=pawn.Map;fx.ClockDomain=BodyPartMotion.ClockDomain;fx.Count=0;fx.Attack=-1;fx.Flash=-1;fx.LastTime=-1;fx.FlashTick=-1;
   }
   fx.Seen=Time.frameCount;return fx;
  }
  // A second view may project a live effect, but cannot replace the pawn's
  // primary effect owner. A real discharge from a temporary item stays native.
  static CombatFx NestedEffectHistory(Pawn pawn,Thing item)=>
-  combatFx.TryGetValue(pawn,out var fx)&&ReferenceEquals(fx.Item,item)&&ReferenceEquals(fx.Map,pawn.Map)?fx:null;
+  combatFx.TryGetValue(pawn,out var fx)&&ReferenceEquals(fx.Item,item)&&ReferenceEquals(fx.Map,pawn.Map)&&fx.ClockDomain==BodyPartMotion.ClockDomain?fx:null;
  static bool CombatFlashPrefix(Map map,FleckDef fleck,float scale,Verb verb) {
   if(!CombatEffectsEnabled||verb?.CasterPawn is not {} p||!CombatMotionEnabled||
      !ReferenceEquals(map,p.Map)||!TryPresentation(p,verb.EquipmentSource,out var shown)||!shown.Held||!shown.HasMuzzle||
      shown.Asset.Sprite?.Kind is "bow" or "thrown"||shown.Asset.Data.projectile!=null)return true;
+  double now=BodyPartMotion.PreciseClock;
   var fx=InFigurePass(p)&&figurePass.NestedPawn?NestedEffectHistory(p,shown.Item):FxFor(p,shown.Item);
   if(fx==null)return true;
   int tick=Find.TickManager.TicksGame;
   if(fx.FlashTick!=tick) {
-   fx.FlashTick=tick;fx.Flash=CombatClock/60;fx.FlashScale=Mathf.Clamp(scale,.2f,1.1f);
+   fx.FlashTick=tick;fx.Flash=now;fx.FlashScale=Mathf.Clamp(scale,.2f,1.1f);
    fx.FlashMaterial=fleck.graphicData.Graphic.MatSingle;
   }
   // Preserve IsoRim's observation counters. Only this successfully owned flash is replaced.
@@ -142,8 +143,9 @@ public static partial class WeaponEquipment59 {
   if(!s.Pose.Held||pawn.Dead||pawn.Downed||pawn.jobs?.curDriver?.asleep==true) {
    if(!nested&&combatFx.TryGetValue(pawn,out var previous)){previous.Count=0;previous.Flash=-1;}return;
   }
+  double now=BodyPartMotion.PreciseClock;
   var fx=nested?NestedEffectHistory(pawn,s.Item):FxFor(pawn,s.Item);
-  float now=CombatClock/60,age=now-(fx?.Flash??-1);
+  float age=EffectAge(now,fx?.Flash??-1);
   if(fx!=null&&fx.Flash>=0&&MuzzleVisible(age)&&s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var muzzle)
      &&shown.Parts.ContainsKey(muzzle.Part)) {
    var m=placed.Root(s,muzzle.Part)*s.Pose.Parts[muzzle.Part].BodyLocal;
@@ -158,9 +160,9 @@ public static partial class WeaponEquipment59 {
    // Reproject the entire sweep together when a second figure draws it here.
    var sampledBody=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*s.Body;
    if(!nested){
-    if(s.Pose.AttackTick>=0&&fx.Attack!=s.Pose.AttackTick||now<fx.LastTime||now-fx.LastTime>.2f)fx.Count=0;
+    if(s.Pose.AttackTick>=0&&fx.Attack!=s.Pose.AttackTick||now<fx.LastTime||EffectAge(now,fx.LastTime)>.2f)fx.Count=0;
     if(s.Pose.AttackTick>=0)fx.Attack=s.Pose.AttackTick;
-    if(swinging&&(fx.Count==0||now-fx.Times[fx.Count-1]>=1f/120f)
+    if(swinging&&(fx.Count==0||EffectAge(now,fx.Times[fx.Count-1])>=1f/120f)
        &&shown.Parts.ContainsKey(rootSocket.Part)&&shown.Parts.ContainsKey(tipSocket.Part)) {
      var a=(sampledBody*s.Pose.Parts[rootSocket.Part].BodyLocal).MultiplyPoint3x4(rootSocket.Point);
      var b=(sampledBody*s.Pose.Parts[tipSocket.Part].BodyLocal).MultiplyPoint3x4(tipSocket.Point);
@@ -170,7 +172,7 @@ public static partial class WeaponEquipment59 {
     fx.LastTime=now;
    }
    bool currentAttack=s.Pose.AttackTick<0||s.Pose.AttackTick==fx.Attack;
-   if(currentAttack&&fx.Count>1&&now-fx.Times[fx.Count-1] is >=0 and <CombatTrailLifetime){
+   if(currentAttack&&fx.Count>1&&EffectAge(now,fx.Times[fx.Count-1]) is >=0 and <CombatTrailLifetime){
     var bladeRoot=placed.Root(s,tipSocket.Part);
     var projection=bladeRoot==sampledBody?Matrix4x4.identity:bladeRoot*sampledBody.inverse;
     DrawCombatRibbon(fx,now,projection);
@@ -182,13 +184,13 @@ public static partial class WeaponEquipment59 {
    var m=placed.Root(s,flame.Part)*s.Pose.Parts[flame.Part].BodyLocal;var at=m.MultiplyPoint3x4(flame.Point);
    var along=m.MultiplyVector(flame.Axis).normalized;var block=fx?.Block??tracerBlock;
    for(int i=0;i<3;i++) {
-    float wave=.5f+.5f*Mathf.Sin(now*37+i*2.1f);
+    float wave=.5f+.5f*(float)Math.Sin(now/60*37+i*2.1f);
     block.SetColor(fxColour,new Color(1,.8f,.48f,.65f+wave*.25f));
     FxCard(at+along*((i-1)*.13f)+Vector3.up*.06f,Vector3.up,.14f,.18f+wave*.12f,flameMaterial,block);if(fx!=null)fx.FlameDraws++;
    }
   }
  }
- static void DrawCombatRibbon(CombatFx fx,float now,Matrix4x4 projection) {
+ static void DrawCombatRibbon(CombatFx fx,double now,Matrix4x4 projection) {
   if(fx.MeshFrame!=Time.frameCount){fx.MeshFrame=Time.frameCount;fx.MeshesUsed=0;}
   var upload=fx.UploadedRibbon;
   if(fx.MeshesUsed==0||fx.UploadedVersion!=fx.HistoryVersion||fx.UploadedAt!=now){
@@ -202,7 +204,7 @@ public static partial class WeaponEquipment59 {
     upload=extra[slot];
    }
    upload.Pivot=UploadRibbon(fx,upload.Mesh,now);
-   float fade=Mathf.Clamp01(1-(now-fx.Times[fx.Count-1])/CombatTrailLifetime);
+   float fade=Mathf.Clamp01(1-EffectAge(now,fx.Times[fx.Count-1])/CombatTrailLifetime);
    upload.Heat.SetColor(fxColour,new Color(1,1,1,.9f*fade));
    fx.UploadedAt=now;fx.UploadedVersion=fx.HistoryVersion;fx.UploadedRibbon=upload;fx.MeshesUsed++;
   }
@@ -222,11 +224,11 @@ public static partial class WeaponEquipment59 {
   mesh.vertices=fx.Vertices;mesh.uv=fx.Uv;mesh.triangles=triangles;
   return new RibbonUpload(mesh);
  }
- static Vector3 UploadRibbon(CombatFx fx,Mesh mesh,float now) {
+ static Vector3 UploadRibbon(CombatFx fx,Mesh mesh,double now) {
   // Keep mesh coordinates near the pawn; the submission pivot identifies its floor.
   var pivot=fx.Base[fx.Count-1];
   for(int i=0;i<12;i++) {
-   int sample=Math.Min(i,fx.Count-1);float alpha=Mathf.Clamp01(1-(now-fx.Times[sample])/CombatTrailLifetime);
+   int sample=Math.Min(i,fx.Count-1);float alpha=Mathf.Clamp01(1-EffectAge(now,fx.Times[sample])/CombatTrailLifetime);
    var blade=fx.Tip[sample]-fx.Base[sample];
    fx.Vertices[i*2]=fx.Base[sample]-pivot;fx.Vertices[i*2+1]=fx.Tip[sample]+blade*.14f-pivot;
    fx.Colours[i*2]=fx.Colours[i*2+1]=new Color(.65f,.85f,1,alpha);
@@ -246,6 +248,8 @@ public static partial class WeaponEquipment59 {
  static void MuzzleRay(Matrix4x4 part,Socket socket,out Vector3 at,out Vector3 axis){
   at=part.MultiplyPoint3x4(socket.Point);axis=part.MultiplyVector(socket.Axis).normalized;
  }
+ // Store render samples in simulation ticks, then convert only their local age to seconds.
+ static float EffectAge(double now,double then)=>(float)((now-then)/60);
  const float MuzzleDuration=.10f;
  static bool MuzzleVisible(float age)=>age>=0&&age<MuzzleDuration;
  static void DrawMuzzleFlash(float age,float scale,Vector3 at,Vector3 axis,Vector3 cameraForward,
@@ -300,7 +304,7 @@ public static partial class WeaponEquipment59 {
  public static object CombatRibbonSnapshot(Pawn p) {
   if(!combatFx.TryGetValue(p,out var fx)||fx.Count==0)return null;
   float area=0;for(int i=1;i<fx.Count;i++)area+=Vector3.Cross(fx.Tip[i-1]-fx.Base[i-1],fx.Base[i]-fx.Base[i-1]).magnitude;
-  return new{fx.Count,age=CombatClock/60-fx.Times[fx.Count-1],area,
+  return new{fx.Count,age=EffectAge(BodyPartMotion.PreciseClock,fx.Times[fx.Count-1]),area,
    first=new[]{fx.Base[0].x,fx.Base[0].y,fx.Base[0].z},last=new[]{fx.Tip[fx.Count-1].x,fx.Tip[fx.Count-1].y,fx.Tip[fx.Count-1].z},
    indices=fx.Ribbon?.Mesh.GetIndexCount(0),vertices=fx.Ribbon?.Mesh.vertexCount};
  }

@@ -13,7 +13,7 @@ static class ElasticMotion52 {
  static ElasticMotion52(){Api.AddFacingHold(p=>Enabled&&PlaybackMod.InScope(p)&&p.pather?.Moving!=true&&!p.Dead&&p.GetPosture()==PawnPosture.Standing);}
  public static bool Enabled=>(!PlaybackMod.ReviewSession || GenCommandLine.CommandLineArgPassed("ratkinelastic52"));
  public static bool Suppressed=default,Bypass=default; public static float ClipTime=float.NaN;
- sealed class State {public readonly ElasticSignal52 Signal=new();public readonly ElasticIdle52 Idle=new();public float PoseTime=-1;public Vector3 Pose;public bool Grounded;}
+ sealed class State {public readonly ElasticSignal52 Signal=new();public readonly ElasticIdle52 Idle=new();public double PoseTime=double.NaN;public int Domain,MapId;public bool Bound;public Vector3 Pose;public bool Grounded;}
  static readonly ConditionalWeakTable<Pawn,State> states=new();
  static readonly MaterialPropertyBlock empty=new();
  static readonly int toRootId=Shader.PropertyToID("_ElasticToRoot52"),fromRootId=Shader.PropertyToID("_ElasticFromRoot52");
@@ -25,12 +25,24 @@ static class ElasticMotion52 {
  public static ElasticIdle52 Idle(Pawn p)=>states.GetOrCreateValue(p).Idle;
  // Optional common adapter: a future animation system reports its root motion,
  // not squash timing. One integration per animation system, never per clip.
- public static void SubmitPose(Pawn p,Vector3 localOffset,bool grounded){var s=states.GetOrCreateValue(p);s.Pose=localOffset;s.Grounded=grounded;s.PoseTime=BodyPartMotion.Clock;}
+ public static void SubmitPose(Pawn p,Vector3 localOffset,bool grounded){
+  double clock=BodyPartMotion.PreciseClock;var s=StateFor(p);
+  s.Pose=localOffset;s.Grounded=grounded;s.PoseTime=clock;
+ }
+ static State StateFor(Pawn p){
+  var s=states.GetOrCreateValue(p);
+  int domain=BodyPartMotion.ClockDomain,map=p.MapHeld?.uniqueID??-1;
+  if(!s.Bound||s.Domain!=domain||s.MapId!=map){
+   if(s.Bound){s.Signal.Reset();s.Idle.Reset();s.PoseTime=double.NaN;}
+   s.Bound=true;s.Domain=domain;s.MapId=map;
+  }
+  return s;
+ }
  public static void Begin(FigureFrame f){
   current=f.Pawn;child57=ChildBody57.IsChild(f.Pawn);RenderedYaw=f.Yaw;value=Vector4.zero;if(!Enabled||Suppressed||BabyBody58.IsBaby(f.Pawn))return;
   long stamp=System.Diagnostics.Stopwatch.GetTimestamp(),bytes=GC.GetAllocatedBytesForCurrentThread();
-  var root=BodyProfile53.Root(f);bodyInverse=(child57?ChildBody57.ElasticSpace:Matrix4x4.identity)*root.inverse;var s=states.GetOrCreateValue(f.Pawn);float clock=BodyPartMotion.Clock;
-  var position=f.Pawn.DrawPos;bool submitted=MathF.Abs(s.PoseTime-clock)<.01f;
+  var root=BodyProfile53.Root(f);bodyInverse=(child57?ChildBody57.ElasticSpace:Matrix4x4.identity)*root.inverse;double clock=BodyPartMotion.PreciseClock;var s=StateFor(f.Pawn);
+  var position=f.Pawn.DrawPos;bool submitted=Math.Abs(s.PoseTime-clock)<.01f;
   // API33 FigureHooks.Raise: drawn Y = physical Y / HeightSquash.
   // Undo that projection BEFORE measuring the body's up vector and origin.
   // This includes People.Draw's native bob/sway and BodyAnims.Apply output.
@@ -43,10 +55,10 @@ static class ElasticMotion52 {
   bool grounded=submitted?s.Grounded:lift<=.006f*f.Size*BodyProfile53.Relative(f.Pawn);
   bool eligible=!f.Lying&&!f.Seated&&!f.Carried&&!f.Dead&&f.BodyShown;
   int previousResets=s.Signal.Resets;
-  s.Signal.Sample(clock/60,submitted?position.x+s.Pose.x:origin.x,submitted?position.z+s.Pose.z:origin.z,lift,
+  s.Signal.SamplePrecise(clock/60,submitted?position.x+s.Pose.x:origin.x,submitted?position.z+s.Pose.z:origin.z,lift,
     grounded,eligible,PoseLeanX,PoseLeanZ);
   if(s.Signal.Resets!=previousResets)s.Idle.Reset();
-  s.Idle.Sample(clock/60,eligible,grounded&&f.Pawn.pather?.Moving!=true&&s.Signal.IdleQuiet,f.Pawn.thingIDNumber);
+  s.Idle.SamplePrecise(clock/60,eligible,grounded&&f.Pawn.pather?.Moving!=true&&s.Signal.IdleQuiet,f.Pawn.thingIDNumber);
   value=FigureElasticPose52.Signal(s.Signal.Amount+s.Idle.Amount,s.Signal.Secondary+s.Idle.Secondary,
     ClipTime,float.IsFinite(ClipTime)?1f:SimulationGain());
   UpdateMs+=(System.Diagnostics.Stopwatch.GetTimestamp()-stamp)*1000.0/System.Diagnostics.Stopwatch.Frequency;UpdateBytes+=GC.GetAllocatedBytesForCurrentThread()-bytes;

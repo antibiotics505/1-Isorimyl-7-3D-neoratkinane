@@ -1,0 +1,171 @@
+{
+  "elastic": {
+    "suite": "IX11ElasticClock",
+    "engine": true,
+    "checks": 15,
+    "red": [
+      "tick and fractional figure samples match young motion from 16777213",
+      "tick and fractional figure samples match young motion from 16777216",
+      "tick and fractional figure samples match young motion from 536870912",
+      "the first real tick after resuming changes the pose",
+      "an adapter pose expires on the next long-save tick",
+      "new map on the same pawn starts with the native root and a neutral response",
+      "loaded game at the same tick starts with the native root and a neutral response",
+      "old-save idle timing and waveform match the ordinary pulse"
+    ]
+  },
+  "idle": {
+    "checks": 3,
+    "red": [
+      "the translated idle trajectory at 16776916 preserves both channels and pulse order",
+      "the translated idle trajectory at 16777336 preserves both channels and pulse order",
+      "the translated idle trajectory at 2147482747 preserves both channels and pulse order"
+    ]
+  },
+  "spring": {
+    "suite": "IX11BodySpring",
+    "checks": 14,
+    "red": [
+      "LOD 2 preserves every spring step and displayed sample from tick 16777214",
+      "LOD 2 preserves every spring step and displayed sample from tick 16777216",
+      "LOD 2 preserves every spring step and displayed sample from tick 33554435",
+      "LOD 3 preserves every spring step and displayed sample from tick 16777214",
+      "LOD 3 preserves every spring step and displayed sample from tick 16777216",
+      "LOD 3 preserves every spring step and displayed sample from tick 33554435",
+      "a same-frame destination map starts at its rest pose",
+      "same-tick load starts a fresh owner on its first render"
+    ]
+  },
+  "tail": {
+    "suite": "IX7TailResume",
+    "args": [
+      "--long-save"
+    ],
+    "checks": 32,
+    "red": [
+      "interpolation keeps half a tick at 16777212",
+      "optional evaluator uses the true one-tick position at 16777216",
+      "interpolation keeps half a tick at 16777216",
+      "optional evaluator uses the true one-tick position at 16777220",
+      "interpolation keeps half a tick at 16777220",
+      "the final interval never calls the source with a wrapped tick",
+      "a map transfer samples fresh endpoints inside the same interval",
+      "a same-number clock replacement samples fresh endpoints",
+      "camera size 1 preserves per-tick vertices in the late save",
+      "camera size 1 keeps the same staggered upload ticks",
+      "camera size 4 preserves per-tick vertices in the late save",
+      "camera size 4 keeps the same staggered upload ticks",
+      "camera size 7 preserves per-tick vertices in the late save",
+      "camera size 7 keeps the same staggered upload ticks"
+    ]
+  },
+  "hair": {
+    "suite": "IX11ElasticClock",
+    "engine": true,
+    "args": [
+      "--hair"
+    ],
+    "checks": 6,
+    "red": [
+      "hair translation and twist follow the same tick and fraction from 16777213",
+      "hair translation and twist follow the same tick and fraction from 16777216",
+      "hair translation and twist follow the same tick and fraction from 536870913",
+      "load freezes a moving sample then starts with the destination head"
+    ]
+  },
+  "gait": {
+    "suite": "IX11HandMotion",
+    "checks": 6,
+    "red": [
+      "walking, pause and stop yield the same hand centres and phase at tick 16777214",
+      "walking, pause and stop yield the same hand centres and phase at tick 16777216",
+      "walking, pause and stop yield the same hand centres and phase at tick 33554435"
+    ]
+  },
+  "tool": {
+    "suite": "WorkToolPass",
+    "args": [
+      "--long-save"
+    ],
+    "checks": 7,
+    "red": [
+      "approach, native takeover and release retain their schedule at tick 16777214",
+      "approach, native takeover and release retain their schedule at tick 16777216",
+      "approach, native takeover and release retain their schedule at tick 16777219"
+    ]
+  },
+  "daily": {
+    "suite": "IX7StationStool",
+    "args": [
+      "--long-hands"
+    ],
+    "checks": 14,
+    "red": [
+      "tick 16777213 matches the young reach and book anchor for half a tick and twelve ticks",
+      "tick 16777216 matches the young reach and book anchor for half a tick and twelve ticks",
+      "tick 16777219 matches the young reach and book anchor for half a tick and twelve ticks",
+      "aged cancellation keeps all native fade samples",
+      "aged horseshoes uses the same 400-tick stroke"
+    ]
+  },
+  "combat": {
+    "suite": "IX6CombatHistory",
+    "args": [
+      "--long-save"
+    ],
+    "checks": 17,
+    "red": [
+      "body follows the same eight native ticks at 16777214",
+      "hand release follows the same eight native ticks at 16777214",
+      "body follows the same eight native ticks at 16777216",
+      "hand release follows the same eight native ticks at 16777216",
+      "body follows the same eight native ticks at 134217728",
+      "hand release follows the same eight native ticks at 134217728",
+      "repeated paused drawing holds measured body recoil",
+      "half a tick on resume advances the body",
+      "first draw on a new game clock is neutral"
+    ]
+  },
+  "fx": {
+    "suite": "IX4EquipmentRoot",
+    "args": [
+      "--long-save"
+    ],
+    "checks": 18,
+    "red": [
+      "flash has the same visible lifetime at 16777214",
+      "sweep has the same two-layer submissions at 16777214",
+      "uploaded sweep vertex has the same local fade at 16777214",
+      "flash has the same visible lifetime at 16777216",
+      "sweep has the same two-layer submissions at 16777216",
+      "uploaded sweep vertex has the same local fade at 16777216",
+      "flash has the same visible lifetime at 134217728",
+      "sweep has the same two-layer submissions at 134217728",
+      "uploaded sweep vertex has the same local fade at 134217728",
+      "paused world retains the same flash and sampled sweep",
+      "a replacement game at the same tick starts with no visible old flash or sweep"
+    ]
+  },
+  "stance": {
+    "suite": "IX11Stance",
+    "checks": 22,
+    "red": [
+      "aim contact and rotation keeps its relative timeline at tick 16777214",
+      "visible draw keeps its relative timeline at tick 16777214",
+      "mounted handoff keeps its relative timeline at tick 16777214",
+      "detailed cooldown arc keeps its relative timeline at tick 16777214",
+      "aim contact and rotation keeps its relative timeline at tick 16777216",
+      "visible draw keeps its relative timeline at tick 16777216",
+      "mounted handoff keeps its relative timeline at tick 16777216",
+      "detailed cooldown arc keeps its relative timeline at tick 16777216",
+      "basic cooldown keeps its relative timeline at tick 16777216",
+      "aim contact and rotation keeps its relative timeline at tick 33554435",
+      "visible draw keeps its relative timeline at tick 33554435",
+      "mounted handoff keeps its relative timeline at tick 33554435",
+      "detailed cooldown arc keeps its relative timeline at tick 33554435",
+      "basic cooldown keeps its relative timeline at tick 33554435",
+      "inventory seed and first combat draw share the fractional tick",
+      "ready sway follows the authored continuous angle between two late ticks"
+    ]
+  }
+}

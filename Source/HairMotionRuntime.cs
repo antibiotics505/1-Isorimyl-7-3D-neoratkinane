@@ -21,7 +21,7 @@ internal static class HairMotionRuntime {
         public readonly HairMotionSignal Signal=new();
         public int MapId=int.MinValue;
         public string HairStyle;
-        public int RenderSession;
+        public int RenderSession, ClockDomain;
     }
 
     sealed class Profile {
@@ -125,13 +125,13 @@ internal static class HairMotionRuntime {
         int mapId=map?.uniqueID??-1;
         var style=pawn.story?.hairDef?.defName;
         int renderSession=AssetCompatibility.Session;
-        if(state.MapId!=mapId||state.HairStyle!=style||state.RenderSession!=renderSession){
-            state.RenderSession=renderSession;
+        bool movingPose=map!=null&&!f.Dead&&!f.Lying&&!f.Carried&&!f.Seated&&f.BodyShown&&!BabyBody58.IsBaby(pawn);
+        double seconds=movingPose&&Find.TickManager!=null?BodyPartMotion.PreciseClock/60:0;
+        if(state.MapId!=mapId||state.HairStyle!=style||state.RenderSession!=renderSession||state.ClockDomain!=BodyPartMotion.ClockDomain){
+            state.RenderSession=renderSession;state.ClockDomain=BodyPartMotion.ClockDomain;
             state.Signal.Reset();state.MapId=mapId;state.HairStyle=style;
         }
-        bool movingPose=map!=null&&!f.Dead&&!f.Lying&&!f.Carried&&!f.Seated&&f.BodyShown&&!BabyBody58.IsBaby(pawn);
         var root=attachedHead.MultiplyPoint3x4(new Vector3(0,.985f,0));
-        float seconds=movingPose&&Find.TickManager!=null?BodyPartMotion.Clock/60:0;
         float idle=movingPose?ElasticMotion52.Idle(pawn).Amount:0;
         return state.Signal.Sample(seconds,new Numerics.Vector2(root.x,root.z),f.Yaw,idle,movingPose);
     }

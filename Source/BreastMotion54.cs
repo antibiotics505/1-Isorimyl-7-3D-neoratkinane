@@ -17,7 +17,7 @@ static class BreastMotion54 {
  public static double UpdateMs;public static long UpdateBytes,Solves,Resets,Draws;
  public static int AutoLevel=3;static int budgetFrame=-1;static float lastReal,slowTime,fastTime;
  sealed class State {
-  public int frame=-1,map=-1,size=-1,lod=3;public float time=-1,accum;
+  public int frame=-1,map=-1,size=-1,lod=3,clockDomain;public double tick=-1;public float accum;
   public Vector3 point,velocity,accel,left,right,lv,rv,oldLeft,oldRight,shownLeft,shownRight;
   public Vector3 pointL,pointR,velocityL,velocityR,accelL,accelR;
   public Vector4 region;public float maximum;public long updates;
@@ -47,8 +47,10 @@ static class BreastMotion54 {
   if(!profile.Ready||p.ageTracker.AgeBiologicalYears<18||!f.BodyShown)return;
   int size=profile.Shape=="FatChest"?2:profile.Shape=="HulkChest"?1:profile.Shape=="Thin"?0:-1;if(size<0)return;
   long stamp=System.Diagnostics.Stopwatch.GetTimestamp(),bytes=GC.GetAllocatedBytesForCurrentThread();
-  Budget();var s=states.GetOrCreateValue(p);current=s;if(s.frame==Time.frameCount)return;
-  s.frame=Time.frameCount;float clock=BodyPartMotion.Clock/60,dt=clock-s.time;
+  Budget();var s=states.GetOrCreateValue(p);current=s;
+  double tick=BodyPartMotion.PreciseClock;int domain=BodyPartMotion.ClockDomain,map=p.MapHeld?.uniqueID??-1;
+  if(s.frame==Time.frameCount&&s.clockDomain==domain&&s.map==map&&s.size==size)return;
+  s.frame=Time.frameCount;float dt=(float)((tick-s.tick)/60d);
   var physical=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*BodyProfile53.Root(f);
   var inverse=physical.inverse;
   // Probe the REAL posed chest centre, including the accepted automatic Q bounce.
@@ -65,7 +67,7 @@ static class BreastMotion54 {
   var targetL=pose-spread;var targetR=pose+spread;
   float range=Find.CameraDriver?.RootSize??5;int desired=Quality<0?(range>10?1:range>4?2:3):Quality;
   s.lod=Quality<0?Math.Min(desired,AutoLevel):desired;
-  bool reset=s.time<0||dt<0||dt>.25f||s.map!=(p.MapHeld?.uniqueID??-1)||s.size!=size||(point-s.point).sqrMagnitude>4;
+  bool reset=s.tick<0||s.clockDomain!=domain||dt<0||dt>.25f||s.map!=map||s.size!=size||(point-s.point).sqrMagnitude>4;
   if(reset){s.left=s.oldLeft=s.shownLeft=targetL;s.right=s.oldRight=s.shownRight=targetR;s.lv=s.rv=s.velocity=s.accel=s.velocityL=s.velocityR=s.accelL=s.accelR=Vector3.zero;s.accum=0;Resets++;}
   else if(dt>0){
    var velocityL=(pointL-s.pointL)/dt;var velocityR=(pointR-s.pointR)/dt;
@@ -87,7 +89,7 @@ static class BreastMotion54 {
     s.accum=Math.Min(s.accum,step);float blend=s.accum/step;s.shownLeft=Vector3.Lerp(s.oldLeft,s.left,blend);s.shownRight=Vector3.Lerp(s.oldRight,s.right,blend);
    }
   }
-  s.time=clock;s.point=point;s.pointL=pointL;s.pointR=pointR;s.map=p.MapHeld?.uniqueID??-1;s.size=size;
+  s.tick=tick;s.clockDomain=domain;s.point=point;s.pointL=pointL;s.pointR=pointR;s.map=map;s.size=size;
   if(Fixture){s.shownLeft=FixtureLeft;s.shownRight=FixtureRight;}
   s.shownLeft=Safe(s.shownLeft,size,-1);s.shownRight=Safe(s.shownRight,size,1);
   s.maximum=Math.Max(s.maximum,Math.Max(s.shownLeft.magnitude,s.shownRight.magnitude));

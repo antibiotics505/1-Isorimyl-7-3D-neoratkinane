@@ -2,7 +2,7 @@ int fails=0;
 void Check(string tag,bool yes){Console.WriteLine($"{(yes?"PASS":"FAIL")} {tag}");if(!yes)fails++;}
 (float Recoil,int Shots,float ReleasedHand) Probe(int mode){
  var pawn=new Pawn();var frame=new FigureFrame{Pawn=pawn};var item=pawn.equipment.Primary;
- WeaponEquipment59.CombatClock=600;
+ BodyPartMotion.ReviewTick=600;
  WeaponEquipment59.Pass(pawn,()=>{
   WeaponEquipment59.CombatBodyRoot(frame,default);
   WeaponEquipment59.Shot(pawn);
@@ -14,7 +14,7 @@ void Check(string tag,bool yes){Console.WriteLine($"{(yes?"PASS":"FAIL")} {tag}"
   });
   pawn.equipment.Primary=item;
  });
- WeaponEquipment59.CombatClock+=1;
+ BodyPartMotion.ReviewTick+=1;
  float recoil=0,hand=0;
  WeaponEquipment59.Pass(pawn,()=>{
   recoil=WeaponEquipment59.CombatBodyRoot(frame,default).Offset.z;
@@ -29,7 +29,7 @@ Check("hidden nested look at same actor preserves next outer recoil",Math.Abs(or
 Check("temporary nested item preserves next outer recoil",Math.Abs(oracle.Recoil-changed.Recoil)<1e-5f&&changed.Shots==oracle.Shots);
 Check("temporary nested hand placement preserves outer release easing",Math.Abs(oracle.ReleasedHand-unrelatedPalm.ReleasedHand)<1e-4);
 var actor=new Pawn();var firing=new FigureFrame{Pawn=actor};
-Find.TickManager.TicksGame=350;WeaponEquipment59.CombatClock=350;
+Find.TickManager.TicksGame=350;BodyPartMotion.ReviewTick=350;
 WeaponEquipment59.Shot(actor);
 WeaponEquipment59.Pass(actor,()=>{
  WeaponEquipment59.CombatBodyRoot(firing,default);
@@ -37,14 +37,14 @@ WeaponEquipment59.Pass(actor,()=>{
   WeaponEquipment59.CombatBodyRoot(firing,default);
   WeaponEquipment59.Pass(actor,()=>{
    WeaponEquipment59.CombatBodyRoot(firing,default);
-   ++Find.TickManager.TicksGame;++WeaponEquipment59.CombatClock;
+   ++Find.TickManager.TicksGame;++BodyPartMotion.ReviewTick;
    WeaponEquipment59.Shot(actor);WeaponEquipment59.Shot(actor);
    Check("same-tick real discharge is seen once in the deepest drawing",WeaponEquipment59.ObservedShots(actor)==2);
   });
   Check("suspended view observes the real discharge on resume",WeaponEquipment59.ObservedShots(actor)==2);
  });
  Check("outer drawing keeps the native discharge",WeaponEquipment59.ObservedShots(actor)==2);
- ++Find.TickManager.TicksGame;++WeaponEquipment59.CombatClock;
+ ++Find.TickManager.TicksGame;++BodyPartMotion.ReviewTick;
  WeaponEquipment59.Shot(actor);
 });
 Check("real discharges before during and after nesting each survive once",WeaponEquipment59.Read(actor).Shots==3);

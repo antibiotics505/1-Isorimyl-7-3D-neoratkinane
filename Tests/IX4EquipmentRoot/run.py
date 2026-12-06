@@ -25,6 +25,9 @@ aim = between(gear, "   var trueBody=Matrix4x4.Scale(", "   rotation=asset.Motio
 effects = (src / "WeaponCombatEffects59.cs").read_text()
 nested_effects = " static CombatFx NestedEffectHistory(" in effects
 flash_start = "  var fx=nested?NestedEffectHistory" if nested_effects else "  var fx=FxFor(pawn,s.Item);"
+precise_effects = "double now=BodyPartMotion.PreciseClock;" in effects
+if precise_effects:
+    flash_start = "  double now=BodyPartMotion.PreciseClock;\n  var fx=nested?NestedEffectHistory"
 flash = between(effects, flash_start, "  // Decorative flame")
 helpers = between(effects," static void DrawCombatRibbon(", " static Material CreateMuzzleFlame(")
 helpers += between(effects," static void MuzzleRay(", " static void ReleaseCombatFx(")
@@ -32,13 +35,13 @@ scope = src/"WeaponFigurePass59.cs"
 placement = src/"WeaponPlacement59.cs"
 returned = "PlaceSample(p,s,body)" if placement.exists() else "s"
 flash_entry = between(effects," static void DrawCombatEffects(","  if(!CombatEffectsEnabled||!OwnsCombatBody(pawn))")
-programs = {"--fx-layers": "LayerProgram.cs", "--fx-mesh": "MeshProgram.cs",
+programs = {"--fx-layers": "LayerProgram.cs", "--fx-mesh": "MeshProgram.cs", "--long-save": "TimelineProgram.cs",
             "--fx-history": "HistoryProgram.cs", "--pass": "PassProgram.cs"}
 for mode_name in ("--frame-copy", "--frame-retain"):
     programs[mode_name] = "FrameBoundaryProgram.cs"
 mode = sys.argv[2] if len(sys.argv)>2 else None
 layers = mode in ("--fx-layers", "--frame-copy", "--frame-retain")
-mesh = mode == "--fx-mesh" or layers
+mesh = mode in ("--fx-mesh", "--long-save") or layers
 history = mode == "--fx-history" or mesh
 fx_state = between(effects, " sealed class CombatFx {", " sealed class CombatTracer")
 if history:
@@ -55,6 +58,8 @@ if history:
 if nested_effects and not history:
     flash_entry += "  bool nested=InFigurePass(pawn)&&figurePass.NestedPawn;\n"
 flags=["FX_HISTORY"] if history else []
+if precise_effects:
+    flags.append("FX_TICKS")
 if mesh:
     flags.append("FX_MESH")
 with tempfile.TemporaryDirectory() as tmp:

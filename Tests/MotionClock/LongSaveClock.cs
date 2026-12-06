@@ -6,16 +6,23 @@ static class LongSaveClock {
     // Same production clock and kinematic consumer as ElasticMotion52.Begin.
     // Model a standing, visible body with no optional submitted pose, walking
     // .04 cells per tick on level ground. The renderer's input origin is supplied.
-    static (float First, float Next, ElasticSignal52 Signal) Walk(int tick) {
+#if LEGACY_CLOCK
+    static double Clock => BodyPartMotion.Clock;
+    static void Sample(ElasticSignal52 signal,double tick,float x) => signal.Sample((float)tick/60,x,0,0,true);
+#else
+    static double Clock => BodyPartMotion.PreciseClock;
+    static void Sample(ElasticSignal52 signal,double tick,float x) => signal.SamplePrecise(tick/60,x,0,0,true);
+#endif
+    static (double First, double Next, ElasticSignal52 Signal) Walk(int tick) {
         var manager = Find.TickManager = new TickManager { TicksGame = tick };
         Time.realtimeSinceStartupAsDouble = 0;
         var signal = new ElasticSignal52();
-        float first = BodyPartMotion.Clock;
-        signal.Sample(first / 60, 0, 0, 0, true);
+        double first = Clock;
+        Sample(signal,first,0);
         manager.TicksGame++;
         Time.realtimeSinceStartupAsDouble = 1.0 / 60;
-        float next = BodyPartMotion.Clock;
-        signal.Sample(next / 60, .04f, 0, 0, true);
+        double next = Clock;
+        Sample(signal,next,.04f);
         return (first, next, signal);
     }
 
@@ -24,9 +31,9 @@ static class LongSaveClock {
         // A genuine pause keeps the integer tick fixed and must hold the last sample.
         Find.TickManager.Paused = true;
         Time.realtimeSinceStartupAsDouble += 30;
-        float held = BodyPartMotion.Clock;
+        double held = Clock;
         float liveAmount = young.Signal.Amount;
-        young.Signal.Sample(held / 60, .04f, 0, 0, true);
+        Sample(young.Signal,held,.04f);
         bool pauseHeld = held == young.Next && young.Signal.Amount == liveAmount;
         var boundary = Walk((1 << 24) - 1);
         var old = Walk(1 << 24);

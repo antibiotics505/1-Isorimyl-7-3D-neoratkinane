@@ -10,7 +10,8 @@ public sealed class ElasticSignal52 {
  public float Secondary{get;private set;} public float Speed{get;private set;}
  public int Impacts{get;private set;} public int Resets{get;private set;}
  public bool IdleQuiet=>Speed<.04f&&MathF.Abs(vh)<.02f&&tiltVX*tiltVX+tiltVZ*tiltVZ<.0009f;
- float time,x,z,height,vx,vz,vh,secondaryV,cooldown,energyMean,tiltX,tiltZ,tiltVX,tiltVZ; bool initialized,ground;
+ double time;
+ float x,z,height,vx,vz,vh,secondaryV,cooldown,energyMean,tiltX,tiltZ,tiltVX,tiltVZ; bool initialized,ground;
  public void Reset(){Amount=Velocity=Secondary=secondaryV=Speed=vx=vz=vh=energyMean=tiltVX=tiltVZ=cooldown=0;initialized=false;Resets++;}
  // Analytic underdamped spring update; independent of render frame rate.
  public static void Spring(ref float q,ref float v,float target,float omega,float damping,float dt){
@@ -19,8 +20,11 @@ public sealed class ElasticSignal52 {
   q=target+e*(d*c+k*s);v=e*(v*c-(a*k+b*d)*s);
  }
  public void Sample(float now,float px,float pz,float lift,bool grounded,bool eligible=true,float leanX=0,float leanZ=0){
-  if(!float.IsFinite(now+px+pz+lift+leanX+leanZ)){Reset();return;}
-  float dt=now-time,dx=px-x,dz=pz-z,dh=lift-height;
+  SamplePrecise(now,px,pz,lift,grounded,eligible,leanX,leanZ);
+ }
+ internal void SamplePrecise(double now,float px,float pz,float lift,bool grounded,bool eligible=true,float leanX=0,float leanZ=0){
+  if(!double.IsFinite(now)||!float.IsFinite(px+pz+lift+leanX+leanZ)){Reset();return;}
+  float dt=(float)(now-time),dx=px-x,dz=pz-z,dh=lift-height;
   if(!eligible||!initialized||dt<0||dt>.25f||dx*dx+dz*dz>1f||MathF.Abs(dh)>.6f){
    Reset();initialized=true;time=now;x=px;z=pz;height=lift;ground=grounded;tiltX=leanX;tiltZ=leanZ;return;
   }

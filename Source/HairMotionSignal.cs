@@ -8,7 +8,8 @@ namespace RatkinFacePlaybackTest;
 internal sealed class HairMotionSignal {
     const float MaxTranslation=.025f, MaxTwist=.095f;
     Vector2 previousPosition, speed, shift, shiftVelocity;
-    float previousTime, previousYaw, yawSpeed, twist, twistVelocity;
+    double previousTime;
+    float previousYaw, yawSpeed, twist, twistVelocity;
     bool started;
 
     internal void Reset(){
@@ -17,14 +18,14 @@ internal sealed class HairMotionSignal {
         yawSpeed=twist=twistVelocity=0;
     }
 
-    internal Vector3 Sample(float time,Vector2 position,float yaw,float idle,bool enabled){
-        if(!enabled||!float.IsFinite(time)||!float.IsFinite(position.X)||!float.IsFinite(position.Y)||
+    internal Vector3 Sample(double time,Vector2 position,float yaw,float idle,bool enabled){
+        if(!enabled||!double.IsFinite(time)||!float.IsFinite(position.X)||!float.IsFinite(position.Y)||
            !float.IsFinite(yaw)||!float.IsFinite(idle)){
             Reset();
             return Vector3.Zero;
         }
 
-        float dt=time-previousTime;
+        float dt=(float)(time-previousTime);
         var delta=position-previousPosition;
         if(!started||dt<0||dt>.25f||delta.LengthSquared()>.7f*.7f){
             Reset();

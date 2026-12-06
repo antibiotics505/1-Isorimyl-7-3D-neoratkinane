@@ -48,7 +48,11 @@ static class MeshPool {public static object plane10=new();}
 static class View3D {public static Vector3 Forward=>new(0,0,1);}
 static partial class WeaponEquipment59 {
 #if !FX_HISTORY
+#if FX_TICKS
+    static readonly CombatFx fxState=new(){Flash=600,FlashMaterial=new()};
+#else
     static readonly CombatFx fxState=new(){Flash=10,FlashMaterial=new()};
+#endif
     static CombatFx FxFor(Pawn p,Thing t)=>fxState;
     static CombatFx NestedEffectHistory(Pawn p,Thing t)=>fxState;
     const bool CombatMotionEnabled=false;
@@ -77,3 +81,7 @@ static partial class WeaponEquipment59 {
 #endif
     }
 }
+
+#if !FX_HISTORY
+static class BodyPartMotion {public static double PreciseClock=>WeaponEquipment59.CombatClock;}
+#endif

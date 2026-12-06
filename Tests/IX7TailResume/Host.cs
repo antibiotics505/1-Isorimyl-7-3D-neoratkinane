@@ -19,20 +19,26 @@ partial record struct Matrix4x4 {
 static partial class Mathf {
     public const float Rad2Deg = 180 / MathF.PI;
     public static float Atan2(float y, float x) => MathF.Atan2(y, x);
+    public static float Clamp01(float x)=>Math.Clamp(x,0,1);
     public static float Clamp(float x, float lo, float hi) => Math.Clamp(x, lo, hi);
     public static float DeltaAngle(float a, float b) => (((b-a) % 360 + 540) % 360) - 180;
 }
-record struct Vector2(float x, float y) { public float magnitude => MathF.Sqrt(x*x + y*y); }
+record struct Vector2(float x, float y) {
+    public static Vector2 operator +(Vector2 a,Vector2 b)=>new(a.x+b.x,a.y+b.y);
+    public static Vector2 operator -(Vector2 a,Vector2 b)=>new(a.x-b.x,a.y-b.y);
+    public static Vector2 operator *(Vector2 v,float t)=>new(v.x*t,v.y*t);
+    public static Vector2 one=>new(1,1); public float magnitude => MathF.Sqrt(x*x + y*y); }
 record struct Vector4(float x, float y, float z, float w);
 class Map { static int nextId; public readonly int uniqueID = ++nextId; }
 class Game {}
 static class Current { public static Game Game = new(); }
 static class Time { public static int frameCount; public static double realtimeSinceStartupAsDouble; }
 class TickManager { public int TicksGame; public bool Paused; }
-class CameraDriver { public float RootSize = 7; }
+class CameraDriver { public (float min,float max) sizeRange=>(0,20);public CameraDriver config=>this; public float RootSize = 7; }
 static class Find { public static TickManager TickManager = new(); public static CameraDriver CameraDriver = new(); }
 static class Screen { public static int height = 800; }
-class Pawn {
+enum Rot4 { South,West }
+class Pawn { public bool Dead;public Rot4 Rotation;public int GetPosture()=>0;
     public int thingIDNumber; public Vector3 DrawPos; public Map MapHeld = new();
     public Path pather = new(); public object CurrentBed() => null;
 }
@@ -81,10 +87,14 @@ static class ElasticMotion52 {
 }
 namespace RatkinFacePlaybackTest {
     static partial class BodyPartMotion {
+#if !DG_SAMPLE
         public readonly record struct Sample(Vector3 Offset, float Angle, Vector2 Scale);
+#endif
         public static bool Allowed = true;
         public static bool TailAllowed(Pawn pawn) => Allowed;
+#if !DG_SAMPLE
         public static Sample Read(Pawn pawn, int channel) => new(default, 0, new(1, 1));
+#endif
     }
     static partial class TailRuntime {
         public static bool Ready => true;

@@ -32,7 +32,17 @@ with tempfile.TemporaryDirectory(prefix="tail-resume-") as temp:
     math = math.replace("static class Mathf", "static partial class Mathf")
     (out / "Math.cs").write_text(math)
     shutil.copy(here / "Host.cs", out)
-    shutil.copy(here / "Program.cs", out)
+    long_save = "--long-save" in sys.argv[2:]
+    if long_save:
+        sys.dont_write_bytecode = True
+        sys.path.insert(0,str(here.parent/"EmoteEpisodes"))
+        from run import block
+        dg = (src/"BodyPartMotion.cs").read_text()
+        declarations = dg[dg.index(" public readonly record struct Sample("):dg.index(" static T BindGetter")]
+        (out/"DG.cs").write_text("using System.Runtime.CompilerServices;\nnamespace RatkinFacePlaybackTest;\nstatic partial class BodyPartMotion {\n"+
+                                 declarations + block(dg,"public static Sample Read(") + "\n}\n")
+        shutil.copy(here/"OptionalSource.cs",out)
+    shutil.copyfile(here / ("Timeline.cs" if long_save else "Program.cs"),out/"Program.cs")
     shutil.copy(here.parent / "DailyHands/test.csproj", out)
     sys.exit(subprocess.run([os.environ.get("DOTNET", "dotnet"), "run", "--project", temp,
-                             "-p:NuGetAudit=false"]).returncode)
+                             "-p:NuGetAudit=false",*(["-p:DefineConstants=DG_SAMPLE"] if long_save else [])]).returncode)

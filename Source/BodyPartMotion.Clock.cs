@@ -10,15 +10,19 @@ static partial class BodyPartMotion {
  static double lastRealTime, fraction;
  static bool wasPaused;
 
- public static float Clock=>Now();
+ public static float Clock=>(float)PreciseClock;
+ internal static int ClockDomain{get;private set;}
+ internal static double PreciseClock=>ReadClock();
 
- static float Now(){
+ // The fractional render sample belongs to the current integer simulation interval.
+ static double ReadClock(){
   if(float.IsFinite(ReviewTick))return ReviewTick;
   var manager=Find.TickManager;
   int tick=manager.TicksGame;
   bool paused=manager.Paused;
   double realTime=Time.realtimeSinceStartupAsDouble;
   if(!ReferenceEquals(manager,clockOwner)||tick!=lastTick){
+   if(!ReferenceEquals(manager,clockOwner)||tick<lastTick)ClockDomain++;
    clockOwner=manager;
    lastTick=tick;
    fraction=0;
@@ -29,6 +33,6 @@ static partial class BodyPartMotion {
   // The first resumed draw can be minutes after the last paused draw.
   lastRealTime=realTime;
   wasPaused=paused;
-  return tick+(float)fraction;
+  return tick+fraction;
  }
 }
