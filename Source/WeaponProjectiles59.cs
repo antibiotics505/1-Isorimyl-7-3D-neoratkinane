@@ -20,6 +20,10 @@ public static partial class WeaponEquipment59 {
   public readonly MaterialPropertyBlock Block=new(),Ink=new();
  }
  static readonly ConditionalWeakTable<Projectile,FlightPart> projectileParts=new();
+ // A live launch that selected native art keeps that choice. Projectiles read
+ // from a save have no launch observation and may still bind on their first draw.
+ static readonly ConditionalWeakTable<Projectile,object> nativeLaunches=new();
+ static readonly object nativeLaunch=new();
  static readonly AccessTools.FieldRef<Projectile,Thing> projectileEquipment=AccessTools.FieldRefAccess<Projectile,Thing>("equipment");
  static readonly Action<ThingWithComps> projectilePostDraw=AccessTools.MethodDelegate<Action<ThingWithComps>>(AccessTools.Method(typeof(ThingWithComps),"Comps_PostDraw"));
  static int projectileLaunches;
@@ -34,15 +38,19 @@ public static partial class WeaponEquipment59 {
   harmony.Patch(AccessTools.Method(typeof(Projectiles),nameof(Projectiles.DrawAt)),
    prefix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(ProjectileDrawPrefix)));
  }
- static FlightPart BindProjectile(Projectile projectile){
-  if(projectile.Launcher is not Pawn pawn||!InScope(pawn)
+ static FlightPart BindProjectile(Projectile projectile,bool atLaunch=false){
+  if(nativeLaunches.TryGetValue(projectile,out _))return null;
+  if(projectile.Launcher is not Pawn pawn
      ||projectile.EquipmentDef==null||!assets.TryGetValue(projectile.EquipmentDef.defName,out var asset)
      ||asset.Data.projectile is not {} binding||binding.defName!=projectile.def.defName)return null;
   var item=projectileEquipment(projectile);
   // Use the actual weapon instance and a recent drawn scale, including the body
   // profile. Without a measured weapon pose retain IsoRim's native appearance.
-  if(!TryPresentation(pawn,item,out var shown)||!ReferenceEquals(shown.Asset,asset)||!shown.Held||
-     shown.FlightScale is not {} scale)return null;
+  if(!InScope(pawn)||!Api.ViewReady||!TryPresentation(pawn,item,out var shown)||!ReferenceEquals(shown.Asset,asset)||!shown.Held||
+     shown.FlightScale is not {} scale){
+   if(atLaunch)nativeLaunches.GetValue(projectile,static _=>nativeLaunch);
+   return null;
+  }
   var flight=new FlightPart{Asset=asset,Weapon=item,LaunchTick=Find.TickManager.TicksGame,Scale=scale};
   projectileParts.Add(projectile,flight);return flight;
  }
@@ -53,8 +61,8 @@ public static partial class WeaponEquipment59 {
    RecordReleaseShot(shooter,weapon);
    CombatShot(shooter,weapon);
   }
-  if(!Api.ViewReady||projectileParts.TryGetValue(__instance,out _))return;
-  var flight=BindProjectile(__instance);if(flight==null)return;
+  if(projectileParts.TryGetValue(__instance,out _))return;
+  var flight=BindProjectile(__instance,atLaunch:true);if(flight==null)return;
   projectileLaunches++;
   // Launch can happen after this frame's pose was cached. Transfer draw ownership
   // now, before either later draw can display the loaded copy again.

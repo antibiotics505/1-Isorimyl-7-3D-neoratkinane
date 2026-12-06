@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-public readonly record struct Vector3(float x,float y,float z) {
+public readonly partial record struct Vector3(float x,float y,float z) {
     public Vector3 normalized=>this*(1/magnitude);
     public float magnitude=>MathF.Sqrt(x*x+y*y+z*z);
     public static Vector3 right=>new(1,0,0);
@@ -8,7 +8,7 @@ public readonly record struct Vector3(float x,float y,float z) {
     public static Vector3 operator *(Vector3 a,float b)=>new(a.x*b,a.y*b,a.z*b);
     public static Vector3 operator -(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z);
 }
-public readonly record struct Matrix4x4(float Size) {
+public readonly partial record struct Matrix4x4(float Size) {
     public static Matrix4x4 Scale(Vector3 scale)=>new(scale.x);
     public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>new(a.Size*b.Size);
     public Vector3 MultiplyPoint3x4(Vector3 point)=>point*Size;
@@ -18,18 +18,18 @@ public class Map {}
 public class ThingDef {public string defName;}
 public class Thing {public ThingDef def=new(){defName="test-item"};public int DrawColor;}
 public class Equipment {public Thing Primary=new();}
-public class Pawn {public Map Map=new();public Equipment equipment=new();}
+public partial class Pawn {public Map Map=new();public Equipment equipment=new();}
 public class Verb {public Pawn CasterPawn;public Thing EquipmentSource;}
-public class Projectile {public Pawn Launcher; public Thing Weapon; public ThingDef EquipmentDef=>Weapon.def;public ThingDef def=new(){defName="test-flight"};}
+public partial class Projectile {public Pawn Launcher; public Thing Weapon; public ThingDef EquipmentDef=>Weapon.def;public ThingDef def=new(){defName="test-flight"};}
 public class FleckDef {public FleckGraphic graphicData=new();}
 public class FleckGraphic {public Picture Graphic=new();} public class Picture {public object MatSingle;}
 static class Time { public static int frameCount=10; }
 static class Find { public static Ticks TickManager=new(); public class Ticks{public int TicksGame=17;} }
-static class Mathf {public static float Clamp(float n,float min,float max)=>Math.Clamp(n,min,max);}
-static class Projectiles {public static int Flashes;public static Pawn LastFlasher;}
-static class Api {
+static partial class Mathf {public static float Clamp(float n,float min,float max)=>Math.Clamp(n,min,max);}
+static partial class Projectiles {public static int Flashes;public static Pawn LastFlasher;}
+static partial class Api {
     public const float HeightSquash=1;
-    public const bool ViewReady=true;
+    public static bool ViewReady=true;
     public static int Reports;
     public static void ReportMuzzle(Pawn p,Thing t,Vector3 at,Vector3 back)=>Reports++;
 }
@@ -38,8 +38,10 @@ static partial class WeaponEquipment59 {
     static bool CombatEffectsEnabled=>true;
     static bool CombatMotionEnabled=>true;
     static bool VisualScope(Pawn p)=>true;
+#if !LAUNCH
     static bool InScope(Pawn p)=>true;
-    sealed class FlightPart {public Asset Asset;public Thing Weapon; public int LaunchTick;public Vector3 Scale;}
+#endif
+    sealed partial class FlightPart {public Asset Asset;public Thing Weapon; public int LaunchTick;public Vector3 Scale;}
     sealed class SpriteAsset {public string Kind; public bool Failed;}
     sealed class ProjectileData {public string partId="flying",defName="test-flight";}
     sealed class Def {public string mainPart="body",sheathPart;public ProjectileData projectile;}
@@ -49,7 +51,7 @@ static partial class WeaponEquipment59 {
         public Dictionary<string,Surface> Parts=new(){["body"]=new(),["barrel"]=new(),["flying"]=new()};
         public Dictionary<string,Socket> Sockets=new(){["muzzle"]=new("barrel",Vector3.forward,Vector3.forward)};
     }
-    sealed class Surface {public bool Accepted=true,Fault;public bool[] HiddenAttachedSlots=[false];}
+    sealed partial class Surface {public bool Accepted=true,Fault;public bool[] HiddenAttachedSlots=[false];}
     readonly record struct Socket(string Part,Vector3 Point,Vector3 Axis);
     sealed class PartPose {public bool Visible=true;public int FrameIndex;public Matrix4x4 BodyLocal=new(1);}
     sealed class Pose {public bool Held=true;public string MuzzleSocket="muzzle",CarriedPart;public Thing CarriedItem;public Dictionary<string,PartPose> Parts=new(){["body"]=new(),["barrel"]=new(),["flying"]=new()};}

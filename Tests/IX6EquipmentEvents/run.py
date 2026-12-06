@@ -40,11 +40,23 @@ if scope.exists():
 if presentations.exists():
     methods += presentations.read_text().split("public static partial class WeaponEquipment59 {",1)[1].rsplit("}",1)[0]
     flags.append("PRESENTATION")
+if "static readonly ConditionalWeakTable<Projectile,object> nativeLaunches=" in projectiles:
+    fields = projectiles.index(" static readonly ConditionalWeakTable<Projectile,object> nativeLaunches=")
+    end = projectiles.index(" static readonly AccessTools.FieldRef<Projectile,Thing>",fields)
+    methods += projectiles[fields:end]
+launch = "--launch" in sys.argv[2:]
+if launch:
+    scope_start = gear.index(" static bool InScope(")
+    methods += gear[scope_start:gear.index(";", scope_start)+1]
+    methods += method(projectiles," static bool ProjectileDrawPrefix(")
+    flags.append("LAUNCH")
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
     (out / "Production.cs").write_text("using System.Runtime.CompilerServices;\nstatic partial class WeaponEquipment59 {\n"+methods+"\n}")
-    for name in ("Host.cs","Program.cs"):
-        shutil.copyfile(here/name,out/name)
+    shutil.copyfile(here/"Host.cs",out/"Host.cs")
+    shutil.copyfile(here/("LaunchProgram.cs" if launch else "Program.cs"),out/"Program.cs")
+    if launch:
+        shutil.copyfile(here/"LaunchHost.cs",out/"LaunchHost.cs")
     shutil.copyfile(here.parent/"DailyHands/test.csproj",out/"Test.csproj")
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",tmp,
                              "-p:NuGetAudit=false","-p:DefineConstants="+"%3B".join(flags)]).returncode)
