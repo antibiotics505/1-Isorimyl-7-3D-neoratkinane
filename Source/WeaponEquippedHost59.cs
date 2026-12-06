@@ -13,8 +13,7 @@ public static partial class WeaponEquipment59 {
  static bool modernEquipped;
  [ThreadStatic] static EquippedCapture equipped;
  [ThreadStatic] static long captureNumber;
- [ThreadStatic] static bool waitingForSurface,acceptedSurface;
- static MethodInfo sceneDraw;
+ static bool surfaceWitnessReady;
  static readonly HashSet<Asset> equippedFailures=new();
  readonly record struct EquippedCapture(Pawn Pawn,bool Measure,long Number,EquipmentSubmissionReceipt Receipt);
 
@@ -22,7 +21,7 @@ public static partial class WeaponEquipment59 {
  // Unsupported/overridden routes do not replace native equipment.
  static bool InstallEquippedHost(){
   var h=new Harmony(EquippedOwner);
-  MethodInfo draw=null,aim=null,sheath=null,sysAim=null,submitOwn=null;
+  MethodInfo draw=null,aim=null,sheath=null,sysAim=null,submitOwn=null,sceneDraw=null;
   try{
    var type=typeof(Api).Assembly.GetType("IsoRim.FigureWeapons",true);
    draw=AccessTools.DeclaredMethod(type,"Draw",new[]{typeof(Pawn),typeof(bool),typeof(Vector3),typeof(Vector3),typeof(float),typeof(Matrix4x4),typeof(float),typeof(float),typeof(float),typeof(bool)});
@@ -49,16 +48,8 @@ public static partial class WeaponEquipment59 {
      sysAim=direct;
     if(sheath?.ReturnType!=typeof(void)||!PatchProcessor.GetOriginalInstructions(sheath).Any(i=>i.operand is MethodInfo m&&m.DeclaringType==typeof(Graphics)&&m.Name=="DrawMesh"))return false;
    }
-   var models=typeof(Api).Assembly.GetType("IsoRim.DynamicModels",true);
-   var glow=typeof(Api).Assembly.GetType("IsoRim.IsoGlow",true);
-   submitOwn=AccessTools.DeclaredMethod(models,"SubmitOwn",new[]{typeof(Mesh),typeof(Material),typeof(Matrix4x4),
-    typeof(MaterialPropertyBlock),typeof(FigureMeshFlags),typeof(int),typeof(float)});
-   sceneDraw=AccessTools.DeclaredMethod(glow,"DrawLit",new[]{typeof(Mesh),typeof(Matrix4x4),typeof(Material),
-    typeof(int),typeof(MaterialPropertyBlock),typeof(int),typeof(bool)});
-   if(submitOwn?.ReturnType!=typeof(void)||sceneDraw?.ReturnType!=typeof(void)||
-      PatchProcessor.GetOriginalInstructions(submitOwn).Count(i=>i.Calls(sceneDraw))!=1)return false;
+   if(!InstallSurfaceWitness(h,out submitOwn,out sceneDraw))return false;
    var scope=typeof(WeaponEquipment59);
-   h.Patch(submitOwn,transpiler:new HarmonyMethod(scope,nameof(ObserveSurfaceSubmission)));
    if(sheath!=null)h.Patch(sheath,prefix:new HarmonyMethod(scope,nameof(EquippedSheath)));
    h.Patch(draw,prefix:new HarmonyMethod(scope,nameof(EquippedEnter)),postfix:new HarmonyMethod(scope,nameof(EquippedRest)),finalizer:new HarmonyMethod(scope,nameof(EquippedExit)));
    h.Patch(aim,prefix:new HarmonyMethod(scope,nameof(EquippedAim)));
@@ -72,7 +63,7 @@ public static partial class WeaponEquipment59 {
    if(draw!=null)h.Unpatch(draw,HarmonyPatchType.All,EquippedOwner);
    if(aim!=null)h.Unpatch(aim,HarmonyPatchType.All,EquippedOwner);
    if(sysAim!=null)h.Unpatch(sysAim,HarmonyPatchType.All,EquippedOwner);
-   if(submitOwn!=null)h.Unpatch(submitOwn,HarmonyPatchType.All,EquippedOwner);
+   RemoveSurfaceWitness(h,submitOwn,sceneDraw);
    Log.Warning("[WeaponEquipment59] Keeping native equipment: "+e.GetBaseException().Message);return false;
   }
  }
@@ -213,25 +204,52 @@ public static partial class WeaponEquipment59 {
      ||s.TakeoverFrame!=Time.frameCount||s.Item!=pawn.equipment?.Primary||equippedFailures.Contains(s.Asset))return null;
   return s;
  }
- static IEnumerable<CodeInstruction> ObserveSurfaceSubmission(IEnumerable<CodeInstruction> instructions){
-  foreach(var instruction in instructions){
-   yield return instruction;
-   if(instruction.Calls(sceneDraw))
-    yield return new CodeInstruction(OpCodes.Call,AccessTools.DeclaredMethod(typeof(WeaponEquipment59),nameof(NoteSurfaceSubmission)));
-  }
+ static bool InstallSurfaceWitness(Harmony harmony,out MethodInfo submitOwn,out MethodInfo sceneDraw){
+  submitOwn=sceneDraw=null;
+   var models=typeof(Api).Assembly.GetType("IsoRim.DynamicModels",true);
+   var glow=typeof(Api).Assembly.GetType("IsoRim.IsoGlow",true);
+   submitOwn=AccessTools.DeclaredMethod(models,"SubmitOwn",new[]{typeof(Mesh),typeof(Material),typeof(Matrix4x4),
+    typeof(MaterialPropertyBlock),typeof(FigureMeshFlags),typeof(int),typeof(float)});
+   sceneDraw=AccessTools.DeclaredMethod(glow,"DrawLit",new[]{typeof(Mesh),typeof(Matrix4x4),typeof(Material),
+    typeof(int),typeof(MaterialPropertyBlock),typeof(int),typeof(bool)});
+   if(submitOwn?.ReturnType!=typeof(void)||sceneDraw?.ReturnType!=typeof(void)||
+      PatchProcessor.GetOriginalInstructions(submitOwn).Count(i=>i.Calls(sceneDraw))!=1)return false;
+  harmony.Patch(submitOwn,prefix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(EnterSurface)){priority=Priority.First},
+   finalizer:new HarmonyMethod(typeof(WeaponEquipment59),nameof(LeaveSurface)));
+  harmony.Patch(sceneDraw,postfix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(RecordSceneSurface)));
+  surfaceWitnessReady=true;return true;
  }
- static void NoteSurfaceSubmission(){if(waitingForSurface)acceptedSurface=true;}
+ static void RemoveSurfaceWitness(Harmony harmony,MethodInfo submitOwn,MethodInfo sceneDraw){
+  surfaceWitnessReady=false;
+  if(submitOwn!=null)harmony.Unpatch(submitOwn,HarmonyPatchType.All,EquippedOwner);
+  if(sceneDraw!=null)harmony.Unpatch(sceneDraw,HarmonyPatchType.All,EquippedOwner);
+ }
+ struct SurfaceRequest {
+  internal Mesh Mesh;
+  internal Material Material;
+  internal int Slot,Depth;
+  internal bool Matched,Accepted;
+ }
+ [ThreadStatic] static SurfaceRequest requestedSurface;
+ static void EnterSurface(Mesh __0,Material __1,FigureMeshFlags __4,int __5,out bool __state){
+  __state=requestedSurface.Mesh is not null;
+  if(!__state)return;
+  if(++requestedSurface.Depth==1)requestedSurface.Matched=ReferenceEquals(requestedSurface.Mesh,__0)&&
+   ReferenceEquals(requestedSurface.Material,__1)&&requestedSurface.Slot==__5&&(__4&FigureMeshFlags.LightPass)==FigureMeshFlags.LightPass;
+ }
+ static void LeaveSurface(bool __state){if(__state)requestedSurface.Depth--;}
+ static void RecordSceneSurface(Mesh __0,Material __2,bool __runOriginal){
+  if(__runOriginal&&requestedSurface.Depth==1&&requestedSurface.Matched&&
+     ReferenceEquals(requestedSurface.Mesh,__0)&&ReferenceEquals(requestedSurface.Material,__2))requestedSurface.Accepted=true;
+ }
  static bool SubmitEquippedSurface(Mesh mesh,Material material,Matrix4x4 matrix,MaterialPropertyBlock block,int slot){
-  bool previousWaiting=waitingForSurface,previousAccepted=acceptedSurface;
-  waitingForSurface=true;
-  acceptedSurface=false;
+  if(!surfaceWitnessReady)return false;
+  var previous=requestedSurface;
+  requestedSurface=new SurfaceRequest{Mesh=mesh,Material=material,Slot=slot};
   try{
    Api.SubmitFigureMesh(mesh,material,matrix,block,FigureMeshFlags.LightPass,slot);
-   return acceptedSurface;
-  }finally{
-   waitingForSurface=previousWaiting;
-   acceptedSurface=previousAccepted;
-  }
+   return requestedSurface.Accepted;
+  }finally{requestedSurface=previous;}
  }
  static EquipmentSubmissionReceipt EquippedSubmit(Pawn pawn,State s){
   int frame=Time.frameCount;

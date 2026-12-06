@@ -25,7 +25,8 @@ entry += "   SubmitBody(f);\n" + playback[playback.rindex('  }catch(Exception e)
 observation = between(gear, " internal static void ObserveTakenOverFigure(", " static EquipmentGrip? Grip(")
 eligibility = between(gear, " static State Pose(", "  var asset=ForWeapon")
 legacy = between(gear, " static bool NativePrefix(", " static void ConfigurePartDrawing(")
-witness = between(modern, " static void EquippedEnter(", " static IEnumerable<CodeInstruction> ObserveSurfaceSubmission(")
+end = " static bool InstallSurfaceWitness(" if " static bool InstallSurfaceWitness(" in modern else " static IEnumerable<CodeInstruction> ObserveSurfaceSubmission("
+witness = between(modern, " static void EquippedEnter(", end)
 aim = between(modern, " static EquipmentSubmissionReceipt EquippedSubmit(", " static void EquippedRest(")
 receipts = modern[modern.index("[Flags]\ninternal enum EquipmentVisualPart"):]
 
