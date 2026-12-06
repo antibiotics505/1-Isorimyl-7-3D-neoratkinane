@@ -11,7 +11,7 @@ namespace RatkinFacePlaybackTest;
 // Native jobs own item transfers, timing and cancellation. These spheres convey
 // support and contact through their positions; there is no finger/wrist gesture.
 static class CarryWearHands {
- enum Contact { None, Carry, Wear }
+ enum Contact { None, PickupReach, Carry, Wear }
  sealed class State {
   public JobDriver Wear;public int WearToil,WearDuration,WearTick=-1;
   public Thing Item;public Vector3 Size,Offset,Left,Right,Hold,SideLeft,SideRight;public LooseApparel59.PickupContact UnderLeft,UnderRight;public bool Rotated,Valid,ClothContacts,Sprite;
@@ -103,7 +103,8 @@ static class CarryWearHands {
   if(item==null)s.Item=null;
   s.Lower=Mathf.MoveTowards(s.Lower,carry?lower:0,dt*4);
   bool attached=carry&&attachedItem!=null;
-  var contact=attached?Contact.Carry:!carry&&wear?Contact.Wear:Contact.None;
+  // An interrupted reach must release its hands even before the item changes owner.
+  var contact=attached?Contact.Carry:carry?Contact.PickupReach:wear?Contact.Wear:Contact.None;
   float targetWeight=carry&&!attached?reach:wear||attached?1f:0f;
   // The item is already submitted at the hold anchor after a native pickup.
   // Between ticks, a committed change can also end a paused grip or wear pose.

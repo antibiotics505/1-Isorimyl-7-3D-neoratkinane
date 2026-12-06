@@ -46,7 +46,7 @@ namespace Fixture {
         public object CurJobDef; public Job CurJob;
     }
     class JobDriver {
-        public Pawn pawn; public int ticksLeftThisToil,CurToilIndex;
+        public Pawn pawn; public bool asleep; public int ticksLeftThisToil,CurToilIndex;
         public bool ModifyCarriedThingDrawPos(ref Vector3 pos,ref bool flip)=>false;
     }
     class JobDriver_RemoveApparel:JobDriver {}
@@ -57,10 +57,13 @@ namespace Fixture {
     class TickManager { public bool Paused=true; public int TicksGame=300; }
     static class BodyPartMotion { public static float Clock=>Find.TickManager.TicksGame; }
     static class Api { public const float HeightSquash=1; }
-    static class PlaybackMod { public static bool ShowHands=>true; }
+    static class PlaybackMod { public static bool ShowHands=>true; public static bool GripActive=>true; }
     static class Clothing59 { public static bool Scoped(Pawn pawn)=>throw new NotSupportedException(); }
     static class BabyBody58 { public static bool IsBaby(Pawn p)=>throw new NotSupportedException(); }
     static class WeaponEquipment59 {
+        public static bool OwnsCarried(FigureFrame figure,Matrix4x4 body)=>false;
+        public static (float Left,float Right) GripWeights(Pawn p)=>(1,1);
+        public static void CombatFreeHands(FigureFrame f,Vector3 l,Vector3 r,ref Vector3 left,ref Vector3 right,bool lh,bool rh){}
         public static bool SpriteCarryGeometry(Pawn p,Thing t,out Vector3 s,out Vector3 o){s=o=default;return false;}
         public static bool LooseAmmoGeometry(Thing t,out Vector3 size){size=default;return false;}
     }
