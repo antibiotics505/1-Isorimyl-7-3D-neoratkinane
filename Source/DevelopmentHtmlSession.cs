@@ -702,7 +702,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
 
     void ReleasePointerOutside(){
         // The press belongs to the guest, but the old hit and directory no longer do.
-        Send(new{type="mouseUp",x=-12,y=-12,directory=0});
+        Send(new{type="mouseUp",x=-12,y=-12,directory=0},preserveRelease:true);
         pointerDown=false;
         pointerReleaseOutside=false;
     }
@@ -891,7 +891,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         }
         if(e.type==EventType.MouseUp&&e.button==0&&pointerDown){
             if(pointerReleaseOutside)ReleasePointerOutside();
-            else{Click("mouseUp");pointerDown=false;}
+            else{Click("mouseUp",preserveRelease:true);pointerDown=false;}
             e.Use();return;
         }
         if(e.type==EventType.MouseDrag&&pointerDown){if(!pointerReleaseOutside)Click("mouseMove");e.Use();return;}
@@ -915,11 +915,11 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 if((key.Length>0||typed.Length>0)&&Send(new{type="keyDown",key,vk,mods,text=typed})&&key.Length>0)
                     heldGuestKeys.Add(e.keyCode);
             }else if(heldGuestKeys.Remove(e.keyCode)){
-                Send(new{type="keyUp",key,vk,mods,text=typed});
+                Send(new{type="keyUp",key,vk,mods,text=typed},preserveRelease:true);
             }
             e.Use();
         }
-        bool Click(string type)=>Send(new{type,x=e.mousePosition.x-local.x,y=e.mousePosition.y-local.y,directory=paintedDirectoryFrame});
+        bool Click(string type,bool preserveRelease=false)=>Send(new{type,x=e.mousePosition.x-local.x,y=e.mousePosition.y-local.y,directory=paintedDirectoryFrame},preserveRelease);
     }
 
     async Task WriteInput(){
@@ -930,11 +930,17 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 await pipe.WriteAsync(entry,ct).ConfigureAwait(false);
         }catch(Exception e){if(!ct.IsCancellationRequested)Interlocked.Exchange(ref lastFault,e.Message);}
     }
-    bool Send(object value){
+    async Task QueueRelease(byte[] packet){
+        // A delivered press still owns its release when the game thread outruns the pipe.
+        try{await outgoing.Writer.WriteAsync(packet).ConfigureAwait(false);}
+        catch(ChannelClosedException){} // Teardown ended this guest session.
+    }
+    bool Send(object value,bool preserveRelease=false){
         if(!pipe.IsConnected)return false;
         var bytes=System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(value)+"\n");
         if(ownedChromium){
             if(outgoing.Writer.TryWrite(bytes))return true;
+            if(preserveRelease){_=QueueRelease(bytes);return true;}
             Interlocked.Exchange(ref lastFault,"Chromium input mailbox full");return false;
         }
         try{pipe.Write(bytes);return true;}catch(IOException){return false;}
