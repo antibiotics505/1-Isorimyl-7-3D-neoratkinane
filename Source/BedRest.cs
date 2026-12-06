@@ -13,6 +13,8 @@ static class BedRest {
   public Building_Bed Bed;public IntVec3 Cell;public Rot4 Facing;public int Slot,PlacedFrame=-1;public Vector3 Pillow,Origin,HeadOffset;public float Padding,Top,PillowTop,Sink,AppliedSink,HipGap,ShoulderGap,MouthGap;
   public Vector3 CoverEdge;public float CollarBase;
   public Matrix4x4 InputRoot,PosedRoot;public int PoseFrame=-1;
+  public bool Drawing;
+  public Rest Nested()=>(Rest)MemberwiseClone();
   public JobDriver Driver;public bool Sleeping;public int Started,LastTick;public float Roll,HeadLead;
  }
  static readonly ConditionalWeakTable<Pawn,Rest> states=new();
@@ -23,17 +25,49 @@ static class BedRest {
  internal static void BeginFigure(Pawn pawn){
   if(states.TryGetValue(pawn,out var s)){s.PoseFrame=-1;s.PlacedFrame=-1;}
  }
+ static int SleepingSlot(Building_Bed bed,int? index)=>index??(bed.SleepingSlotsCount==1?0:-1);
  // Keep the native tessellated cover and its mattress/material sampling.
  // The host normally starts this mesh relative to its own head-only figure.
  internal static void HookBlanket(){
   var draw=AccessTools.Method(typeof(Api).Assembly.GetType("IsoRim.SleeperBlanket"),"Draw",
    new[]{typeof(Pawn),typeof(Building_Bed),typeof(Vector3),typeof(float),typeof(float),typeof(float)});
-  if(draw==null)return;
-  try{new Harmony("rimmod.ratkin.bed.blanket").Patch(draw,prefix:new HarmonyMethod(typeof(BedRest),nameof(AlignBlanket)));}
+  var people=AccessTools.Method(typeof(Api).Assembly.GetType("IsoRim.People"),"Draw",
+   new[]{typeof(Pawn),typeof(Vector3),typeof(bool)});
+  if(draw==null||people?.ReturnType!=typeof(bool))return;
+  try{
+   var harmony=new Harmony("rimmod.ratkin.bed.blanket");
+   harmony.Patch(people,prefix:new HarmonyMethod(typeof(BedRest),nameof(BeginNativeDraw)),
+    finalizer:new HarmonyMethod(typeof(BedRest),nameof(EndNativeDraw)));
+   harmony.Patch(draw,prefix:new HarmonyMethod(typeof(BedRest),nameof(AlignBlanket)));
+  }
   catch(Exception e){Log.Warning("[Ratkin3D] Sleeper blanket attachment unavailable: "+e.GetBaseException().Message);}
  }
+ // The host can choose its own figure without calling our provider. Open an
+ // empty placement at the native entry even when the provider will be skipped.
+ readonly record struct DrawScope(Rest Active,Rest Outer);
+ static void BeginNativeDraw(Pawn __0,out DrawScope __state){
+  __state=default;
+  if(__0==null)return;
+  if(!states.TryGetValue(__0,out var s)){
+   if(!InBed(__0)||!PlaybackMod.InScope(__0))return;
+   s=states.GetOrCreateValue(__0);
+  }
+  var outer=s.Drawing?s:null;
+  if(outer!=null){
+   // Only recursive draws of this sleeper need a copy. Restore the parent's
+   // pillow, roll and measurements together when the nested call unwinds.
+   s=s.Nested();states.AddOrUpdate(__0,s);
+  }
+  __state=new(s,outer);s.Drawing=true;BeginFigure(__0);
+ }
+ static void EndNativeDraw(Pawn __0,DrawScope __state){
+  if(__state.Outer!=null)states.AddOrUpdate(__0,__state.Outer);
+  else if(__state.Active!=null)__state.Active.Drawing=false;
+ }
  static void AlignBlanket(Pawn __0,Building_Bed __1,ref Vector3 __2,float __3,float __4){
-  if(!states.TryGetValue(__0,out var s)||s.Bed!=__1||s.PoseFrame!=Time.frameCount)return;
+  if(!states.TryGetValue(__0,out var s)||s.Bed!=__1||s.PoseFrame!=Time.frameCount||!Ours(__0))return;
+  var bed=RestUtility.CurrentBed(__0,out var index);
+  if(bed!=__1||s.Slot!=SleepingSlot(bed,index)||s.Slot>=bed.SleepingSlotsCount)return;
   // API 82 starts its raised cover contour 0.14 native body units footward
   // of this origin. Keep its size, material, mesh builder and depth rules.
   var along=Quaternion.AngleAxis(__3,Vector3.up)*Vector3.forward;
@@ -108,7 +142,7 @@ static class BedRest {
   if(!f.Lying||f.Dead||f.Crawling||f.Carried||!Ours(pawn))return;
   var bed=RestUtility.CurrentBed(pawn,out var index);
   if(bed==null)return;
-  int slot=index??(bed.SleepingSlotsCount==1?0:-1);
+  int slot=SleepingSlot(bed,index);
   if(slot<0||slot>=bed.SleepingSlotsCount)return;
   var s=Resolve(pawn,bed,slot);
   float squash=Api.HeightSquash;

@@ -15,6 +15,8 @@ def part(source, start, stop):
     p = source.index(start)
     return source[p:source.index(stop, p)]
 
+engine = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
+provider = here.parent / "IX5BedProvider"
 members = [
     part(bed, " sealed class Rest", " // Keep the native"),
     part(bed, " static void AlignBlanket(", " internal static void Init("),
@@ -32,7 +34,29 @@ with tempfile.TemporaryDirectory() as directory:
     (tmp / "Bed.cs").write_text("using System.Runtime.CompilerServices;\nstatic partial class BedRest {\n"
                                  + "\n".join(members) + "\n}")
     (tmp / "Draw.cs").write_text("static partial class PlaybackMod {\n public " + entry + prepare + end + "\n}}")
-    for name in ("Program.cs", "Host.cs"):
-        shutil.copyfile(here / name, tmp / name)
+    shutil.copyfile(here / "Host.cs", tmp / "Host.cs")
+    if engine:
+        shared = engine / "SharedCore/Source"
+        registry = (shared / "PawnFigureOwnership.cs").read_text()
+        contracts = (shared / "ConsumerContractsV1.cs").read_text()
+        (tmp / "Registry.cs").write_text(
+            "using System.Collections.Concurrent;\nstatic partial class PawnFigureOwnership {\n"
+            + part(registry, "    internal sealed class Registration", "    static MethodInfo")
+            + part(registry, "    internal static object Register(", "    static void Init(")
+            + part(registry, "    static void BeginRacePolicy(", "    static IEnumerable")
+            + registry[registry.index("    static Registration GetProvider"):]
+            + part(contracts, "public sealed class FigureRegistrationV1", "/// <summary>V1 declarations"))
+        (tmp / "Hook.cs").write_text("static partial class BedRest {\n"
+            + part(bed, " internal static void HookBlanket(", " static void AlignBlanket(") + "\n}")
+        (tmp / "Register.cs").write_text("static partial class PlaybackMod {\n"
+            + part(playback, " static FigureRegistrationV1 ratkinFigure;", " public PlaybackMod(") + "\n}")
+        shutil.copyfile(provider / "Provider.cs", tmp / "Provider.cs")
+        shutil.copyfile(provider / "Program.cs", tmp / "Program.cs")
+        (tmp / "Config.cs").write_text("global using System.Reflection;\n")
+    else:
+        shutil.copyfile(here / "Program.cs", tmp / "Program.cs")
     shutil.copyfile(here.parent / "DailyHands/test.csproj", tmp / "Test.csproj")
-    sys.exit(subprocess.run([os.environ.get("DOTNET", "dotnet"), "run", "--project", tmp]).returncode)
+    command = [os.environ.get("DOTNET", "dotnet"), "run", "--project", tmp, "-p:NuGetAudit=false"]
+    if engine:
+        command.append("-p:DefineConstants=PAIRED")
+    sys.exit(subprocess.run(command).returncode)
