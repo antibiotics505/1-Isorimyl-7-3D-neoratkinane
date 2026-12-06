@@ -98,7 +98,20 @@ static class HandPoses {
    seen=true;
   }
  }
+ [ThreadStatic] static bool drawingHands;
  public static void Draw(FigureFrame f,Matrix4x4 body,MaterialPropertyBlock colour){
+  bool nested=drawingHands;
+  var previous=(LastPose,LastLeft,LastRight);
+  drawingHands=true;
+  try{DrawHands(f,body,colour);}
+  finally{
+   drawingHands=nested;
+   // Carry, daily actions and optional grip providers inspect the current sample
+   // as it changes. Return that exact in-flight sample to the outer callback.
+   if(nested)(LastPose,LastLeft,LastRight)=previous;
+  }
+ }
+ static void DrawHands(FigureFrame f,Matrix4x4 body,MaterialPropertyBlock colour){
   if(!PlaybackMod.ShowHands||!f.BodyShown||BabyBody58.IsBaby(f.Pawn))return;
   var placement=Clothing59.HandPlacementFor(f.Pawn);
   if(placement==null){

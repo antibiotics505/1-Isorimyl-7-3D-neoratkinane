@@ -9,9 +9,11 @@ namespace Fixture {
     static class Graphics {
         public static int SkinMask, ThrowOnMesh=-1;
         public static Action WhileDrawing;
+        public static Action<int,Vector3> OnSubmit;
         public static void DrawMesh(Mesh mesh,Matrix4x4 matrix,Material material,int layer,object camera,int index,MaterialPropertyBlock properties) {
             WhileDrawing?.Invoke();
             if(mesh.Index==ThrowOnMesh)throw new DrawFailure();
+            OnSubmit?.Invoke(mesh.Index,matrix.MultiplyPoint3x4(default));
             if((mesh.Index&1)==0)SkinMask|=mesh.Index==0?1:2;
         }
     }
@@ -50,10 +52,12 @@ namespace Fixture {
         }
     }
     static class UnsupportedParts { public static int Missing; public static int For(Pawn pawn)=>Missing; }
+    #if !NESTED_HANDS
     static class CarryWearHands {
         public static float LastWeight=>0;
         public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,ref Vector3 l,ref Vector3 r,bool owns)=>false;
     }
+    #endif
     #if !RELOAD_HANDOFF
     static class WorkToolHands {
         internal static ModelHandle DailyToolFor(Pawn p)=>null;
@@ -65,12 +69,14 @@ namespace Fixture {
         public static Act Selected;
         internal static Act Select(Pawn p,object toil)=>Selected;
     }
+    #if !NESTED_HANDS
     static class EquipmentHands {
         public static void Apply(FigureFrame f, Matrix4x4 body,ref Vector3 l,ref Vector3 r,out bool leftHeld,out bool rightHeld) {
             leftHeld=rightHeld=false;
         }
     }
-    static class WeaponEquipment59 {
+    #endif
+    static partial class WeaponEquipment59 {
         public static bool OwnsCarried(FigureFrame f,Matrix4x4 body)=>false;
         public static void ObserveDrawnRightHand(Pawn p,Vector3 point){}
     }

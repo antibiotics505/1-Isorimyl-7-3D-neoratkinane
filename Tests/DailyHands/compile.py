@@ -43,7 +43,9 @@ members.append(line(daily, 'bool OwnsItem('))
 (out/'HandMotion.production.cs').write_text('namespace Fixture;\nstatic partial class HandMotion {\n'+line(motion,'static float Smooth(')+'\n'+block(motion,'public static Vector3 TransitionFromSide(')+'\n'+block(motion,'public static Vector3 Transition(')+'\n}')
 
 (out/'HandPoses.production.cs').write_text('namespace Fixture;\nstatic partial class HandPoses {\n' +
-    block(poses, 'public static void Draw(FigureFrame f,') + '\n}\n')
+    block(poses, 'public static void Draw(FigureFrame f,') +
+    ('\n' + line(poses, '[ThreadStatic] static bool drawingHands;') + '\n' +
+     block(poses, 'static void DrawHands(FigureFrame f,') if 'static void DrawHands(FigureFrame f,' in poses else '') + '\n}\n')
 
 # Preserve the real figure-entry code through its first eligibility return. The
 # fixture replaces body rendering between that guard and the hand pass.
