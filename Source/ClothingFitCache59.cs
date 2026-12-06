@@ -23,15 +23,37 @@ static class ClothingFitCache59 {
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,string> fingerprints=new();
  public static string Fingerprint(Part part){
   if(fingerprints.TryGetValue(part,out var hash))return hash;
-  using var stream=new MemoryStream();using var writer=new BinaryWriter(stream,Encoding.UTF8,true);
+  // Buffer small scalar writes. Large packed vector and index spans go straight
+  // into the incremental hash instead of materializing the whole fingerprint wire.
+  using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+  using var stream=new BufferedStream(new HashSink(digest));
+  using var writer=new BinaryWriter(stream,Encoding.UTF8,true);
   writer.Write(part.anchor);writer.Write(part.basis.Length);
   FingerprintVectors(writer,part.basis);FingerprintVectors(writer,part.normals);
   foreach(var uv in part.mesh.uv){writer.Write(uv.x);writer.Write(uv.y);}
   foreach(var uv in part.mesh.uv2){writer.Write(uv.x);writer.Write(uv.y);}
   writer.Write(part.mesh.subMeshCount);
   var indices=new List<int>();
-  for(int s=0;s<part.mesh.subMeshCount;s++){writer.Write(part.materialIds[s]);part.mesh.GetTriangles(indices,s);writer.Write(indices.Count);foreach(int index in indices)writer.Write(index);}
-  writer.Flush();hash=Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0,checked((int)stream.Length))));fingerprints.Add(part,hash);return hash;
+  for(int s=0;s<part.mesh.subMeshCount;s++){writer.Write(part.materialIds[s]);part.mesh.GetTriangles(indices,s);writer.Write(indices.Count);
+   if(BitConverter.IsLittleEndian)writer.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(indices)));
+   else foreach(int index in indices)writer.Write(index);
+  }
+  writer.Flush();hash=Convert.ToHexString(digest.GetHashAndReset());fingerprints.Add(part,hash);return hash;
+ }
+ // BufferedStream forwards large spans to this overload. No TransformBlock
+ // destination or per-thread pooled buffer proportional to vertex count is needed.
+ sealed class HashSink(IncrementalHash digest):Stream {
+  public override bool CanRead=>false;
+  public override bool CanSeek=>false;
+  public override bool CanWrite=>true;
+  public override long Length=>throw new NotSupportedException();
+  public override long Position {get=>throw new NotSupportedException();set=>throw new NotSupportedException();}
+  public override void Flush(){}
+  public override void Write(byte[] buffer,int offset,int count)=>digest.AppendData(buffer,offset,count);
+  public override void Write(ReadOnlySpan<byte> buffer)=>digest.AppendData(buffer);
+  public override int Read(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
+  public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();
+  public override void SetLength(long value)=>throw new NotSupportedException();
  }
  // The canonical fingerprint writes three little-endian IEEE floats per vertex.
  // A compatibility runtime can expose a padded or reordered vector layout.
