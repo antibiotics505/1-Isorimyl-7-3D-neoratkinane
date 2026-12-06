@@ -110,7 +110,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     bool alternatePosterDrawn;
     HtmlFramePresenter openingPosterPresenter,retainedPoster;
     long firstPosterPresent;
-    bool posterClosePressed;
+    PosterFocusPress posterPress;
     bool resizeProof; int hostW,hostH; float hostScale;
     readonly string output,locale;
     readonly int width,height;
@@ -357,6 +357,8 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     public bool Draw(Rect rect){
         var e=Event.current;
         if(e==null||disposed)return false;
+        // A new physical press cannot finish a gesture whose release the host never delivered.
+        if(posterPress!=null&&(!posterPress.Held||e.type==EventType.MouseDown&&e.button==0))EndPosterPress();
         if(e.type==EventType.Repaint&&firstRepaint==0)firstRepaint=Stopwatch.GetTimestamp();
         if(Volatile.Read(ref browserClose)!=0){HandleSettingsRequests(closing:true);return true;}
         if(replacementViewport.HasValue){
@@ -391,12 +393,11 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 ViewportPixels(UI.screenWidth,UI.screenHeight,paintScale),paintScale);
         if(exactPosterSize&&firstPosterPresent!=0&&displayEpoch==null&&openingClaimed&&e.type==EventType.MouseDown&&e.button==0&&
             V107OpeningPoster.CloseBounds(area).Contains(e.mousePosition)){
-            posterClosePressed=true;e.Use();return false;
+            posterPress=PosterFocusPress.Begin();e.Use();return false;
         }
-        if(posterClosePressed&&e.type==EventType.MouseUp&&e.button==0){
-            posterClosePressed=false;
-            bool close=exactPosterSize&&V107OpeningPoster.CloseBounds(area).Contains(e.mousePosition);
-            e.Use();return close;
+        if(posterPress!=null&&e.type==EventType.MouseUp&&e.button==0){
+            bool close=posterPress.Held&&exactPosterSize&&V107OpeningPoster.CloseBounds(area).Contains(e.mousePosition);
+            EndPosterPress();e.Use();return close;
         }
         long coverStart=coverDurations!=null&&e.type==EventType.Repaint&&!hasPaintedRect?Stopwatch.GetTimestamp():0;
         if(startupCover!=null&&!hasPaintedRect){
@@ -688,10 +689,15 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             ViewportMatches(displayEpoch,UI.screenWidth,UI.screenHeight,actualScale);
     }
 
+    void EndPosterPress(){
+        posterPress?.Dispose();
+        posterPress=null;
+    }
+
     bool ConsumeResizeInput(Event e){
         bool close=e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape;
         if(e.type==EventType.MouseUp&&e.button==0){
-            posterClosePressed=false;
+            EndPosterPress();
             if(pointerDown)ReleasePointerOutside();
         }
         if(e.type==EventType.KeyUp&&heldGuestKeys.Contains(e.keyCode))RouteChromiumInput(e,paintedRect);
@@ -949,6 +955,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     void DisposeSession(bool writeDiagnostics){
         if(disposed)return;
         Volatile.Write(ref disposed,true);
+        EndPosterPress();
         try{
             try{
                 // Every complete Apply accepted before teardown belongs to this page.
