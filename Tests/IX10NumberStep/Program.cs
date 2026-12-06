@@ -16,6 +16,8 @@ Check("opposite clicks clear the pending badge",book.draft.Pending==0);
 book.Apply();
 Check("returning to the saved value leaves Apply disabled",book.Writes==1&&book.Saves==1&&book.Saved==.10f);
 
+if(args.Contains("--roundtrip"))return failures==0?0:1;
+
 foreach(float saved in new[]{.07f,MathF.BitIncrement(.1f)}){
     var legacy=new BookHost(saved,.05f);
     for(int i=0;i<6;i++)legacy.Step(1);

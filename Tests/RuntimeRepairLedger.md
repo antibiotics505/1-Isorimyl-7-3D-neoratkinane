@@ -1,3 +1,51 @@
+# IX author replay, round 11
+
+Both candidates use `fix/runtime-architecture-regressions-r10`. The R10 control pair is Ratkin `befe9a7ce6cc0fbef44ac66e59904d7a770335c9` and Stereoisomer `4f2bcca9a9f2993eb7e8cab5639ac12ccb754150`. The paired product changes are [Ratkin R11](https://github.com/antibiotics505/1-Isorimyl-7-3D-neoratkinane/commit/ade045f9c0b077de688f56736fd811ec6a4523dd) and [Stereoisomer R11](https://github.com/antibiotics505/Stereoisomer/commit/2b43948281b07983ee52903372e4c4730fdb5671).
+
+**RK-MOTION-ABSOLUTE-TICK-PRECISION** is the open R10 diagnostic promoted to an author-side fix. Adjacent native integer ticks can produce the same absolute `float`. A spring then sees zero elapsed time even when the character moved, an attachment can stay on the preceding sample, and a job transition can miss its handoff. The live clock keeps the integer game tick and the existing bounded render fraction. Consumers subtract before rounding elapsed intervals or evaluating a periodic phase. The shared V1 retains its published float entry and gains a typed precise entry. One key covers these manifestations. Independent deduplication and Windows game acceptance remain open.
+
+| A/B entry | R10 passes | R11 passes | Actual production outputs observed in the host |
+| --- | ---: | ---: | --- |
+| `elastic` | 7/15 | 15/15 | Root, transient pose input and idle signal on first draw, pause/resume, transfer and clock replacement |
+| `idle` | 0/3 | 3/3 | Both shared idle channels and pulse order across 900 consecutive ticks at three start times |
+| `spring` | 6/14 | 14/14 | Body spring integrations and displayed position for 60 Hz and 30 Hz quality |
+| `tail` | 18/32 | 32/32 | Optional evaluator arguments, interpolation, submitted skinned vertices and staggered mesh upload schedule at three camera distances |
+| `hair` | 2/6 | 6/6 | Attached-head translation and twist, before surface contact and material binding |
+| `daily` | 9/14 | 14/14 | Submitted hands and the carried-book anchor while reading, releasing and playing horseshoes |
+| `gait` | 3/6 | 6/6 | Native gait sample consumed by the walking, pausing and stopping hands |
+| `tool` | 4/7 | 7/7 | Ten-tick work-tool transition, complementary native decision, paused release and next tick of hand easing |
+| `combat` | 8/17 | 17/17 | Successful ability callback, body recoil and free-hand blend through figure drawing; repeated same-tick callbacks and draw ownership |
+| `fx` | 7/18 | 18/18 | Native flash event and same-tick trail sampling through the actual two-layer submission, with recorded vertex alpha |
+| `stance` | 6/22 | 22/22 | Main-part position and rotation, inventory first draw, aim, native melee cooldown and mount-to-grip timing |
+
+Run from the directory containing both full checkouts with Python 3 and .NET 9. The runner creates disposable checkouts and matches the R10 exit code, each named failure, the entire set of predicates and the selected pair's successful output. On a full replay it also compiles the R10 consumer against the R10 V1 assembly and runs that binary after replacing only the engine DLL (4/4). Use `--case` followed by a table entry for one replay.
+
+```powershell
+py -3 Ratkin/Tests/run_ix11.py Stereoisomer Ratkin
+dotnet run --project Ratkin/Tests/MotionClock -- --long-save
+py -3 Ratkin/Tests/IX11Acceptance/run.py number
+py -3 Ratkin/Tests/IX11Acceptance/run.py bed
+py -3 Ratkin/Tests/run_ix10.py Stereoisomer Ratkin --case RK-SETTINGS-POSTER-RELEASE --desktop
+py -3 Ratkin/Tests/run_ix10.py Stereoisomer Ratkin --case RK-SETTINGS-INPUT-BACKPRESSURE-RELEASE
+```
+
+The native settings and first-caregiver commands each compare UAT, R10 and the selected candidate. The other historical suites remain executable with `run_ix10.py` and `run_ix10_port.py` from the preceding round. The desktop selector requires an interactive Windows desktop.
+
+### Paired Windows game run
+
+Build Stereoisomer first and then Ratkin against that output in the existing RimWorld 1.7 build configuration. Compare the R10 pair and this pair using the same save, seed, pawn, camera, quality, game build and mod order. The public checkouts supply managed replay projects. Record the two source SHAs, loaded DLL hashes, actual load order and optional animation/renderer mods for each run.
+
+1. Use a copy of a naturally long-running save. At normal speed track a visible standing pawn starting to walk, moving and turning near the camera. Capture `Find.TickManager.TicksGame`, render frame, input root, `ElasticMotion52.Current` and the trunk/hand/tail draws on consecutive integer ticks and sub-tick repaints. Repeat immediately below and across 16,777,216 if the save permits. The numeric boundary only appears in the test data. In the managed level-ground control the same 0.04-cell move gives zero on R10 at 16,777,216 → 16,777,217 and −0.018935174 on R11 at both tick 120 and the late tick. In game compare equivalent inputs and timestamps; the amplitude depends on the live root. Record the walking-to-still transition too.
+2. Pause after motion has actually started, repaint repeatedly, wait with the window paused, then resume. The nonzero sample and its fraction hold until simulation time next advances. Repaint a different map while paused and return. Separately load the save and record the first eligible draw and following tick on the new game clock. When the same pawn actually transfers maps, record the map ID, pawn, job and order of the source and destination draws. An ordinary camera switch preserves the stationary world's history. Under real optional DG, capture the endpoint ticks and visible ear/tail output at close, middle and far zoom. Repeat without DG to confirm the existing neutral optional-source behavior.
+3. Start a real work job with an offered tool, observe the tenth working tick and both render owners, then cancel while paused and advance once. Repeat with a carried reading prop, whose world position can be compared against the two submitted hand centres. For a successfully activated ordinary game ability, capture the first subsequent body's recoil, the hand contact blend and repeated paused draws. Replays supply the game inputs and stub native rendering; game scheduling, optional providers, native gait, the drawn mesh and backend consumption require the installed pair. Capture the flash at its sixth tick and the two-layer ordinary melee trail from tick one. Compare mount-to-grip, ready-to-aim and native melee cooldown in separate runs, recording the current part matrix, native stance start and tick fraction.
+4. **Native settings.** Open the native book with the optional web surface absent and the visual provider ready. Under Visual → Intensity, enter 10%, press Enter and Apply. Press + once and − once. Capture 15%, then 10% with Apply disabled and the pending badge gone. A writer tracepoint should report only the initial save. **Bed first draw.** With feeding or tending active, move the patient from A to B. Pause at transfer and capture the caregiver's first draw while B is current and the patient has yet to publish its B body. Both hands must use native B. After a successful patient publication the next caregiver draw may use it. Check the actual draw order; a patient-first capture exercises a different control. [Two short replays and detailed steps](IX11Acceptance/README.md)
+
+The latest apparel UAT files were compared by Git blob identity against this pair (six Ratkin paths and four Stereoisomer paths). Clothing-specific sway, carry/wear and veil clocks remain outside this round. A synthetic same-tick transfer of one pawn between maps can preserve its previous gait; an immediate work-tool replacement additionally requires a live destination offer. The public pair does not establish that host scheduling. A camera-only map A/B/A sequence with separate pawns preserves the original gait. The game acceptance distinguishing these cases should include the pawn and map IDs and the first native offer and draw in the destination.
+
+The old and new spring quality levels have the same authored rates, tuning, transfer windows and waveform. An early-save sample on the exact boundary of a fixed integration step can move by a rounding unit in time; identical float positions on every such frame are not a requirement of the A/B. In the four-tick 60 Hz fixture R10 already grouped some steps unevenly on the young trace. The corrected young and long traces each integrate four times.
+
+Waylith cross-frame consumption remains unobserved. The reference-retaining mock and the copying mock still distinguish the two possible backend behaviors. Only the actual vertex/material copy or read on the installed backend can decide it. A forced later Harmony finalizer throw continues to lack a natural installed-provider trace. Neither is counted. [Waylith capture](IX4EquipmentRoot/WindowsFrameBoundary.md)
+
 # IX runtime repair, round 10
 
 Both candidates start at the updated public UAT, on branch `fix/runtime-architecture-regressions-r10`. Ratkin starts at `5126839fd92cb984569fc9a7d41723572f21e9ce`. Its companion [Stereoisomer 4f2bcca](https://github.com/antibiotics505/Stereoisomer/commit/4f2bcca9a9f2993eb7e8cab5639ac12ccb754150) starts at `00096011a00ba23bb57d876812c9c96cce39c1aa`. The R9 pair remains available on the original candidate branch for historical controls. One new author-side UI cause is awaiting independent review and Windows acceptance. The other three keys continue earlier causes.

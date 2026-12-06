@@ -21,7 +21,7 @@ static partial class Program {
     }
     // Start the native job off-camera while the patient is already in the new
     // bed. The first visible doctor pass can precede the patient's redraw.
-    static (Vector3 L,Vector3 R) Care(Pawn patient,bool meal,Vector3 origin,int duration=24){
+    static Pawn Doctor(Pawn patient,bool meal,Vector3 origin){
         var doctor=new Pawn{Spawned=true,Map=patient.Map,DrawPos=origin};
         var action=meal?DailyHands.Act.Feed:DailyHands.Act.Tend;
         int style=DailyHands.StyleFor(new Pawn{thingIDNumber=111},action);
@@ -33,20 +33,61 @@ static partial class Program {
         }else doctor.CurJob.targetA.Thing=patient;
         doctor.jobs.curDriver.Current=new Toil{debugName=meal?"ChewIngestible":"Wait",
             handlingFacing=true,tickIntervalAction=()=>{},defaultCompleteMode=ToilCompleteMode.Delay};
+        return doctor;
+    }
+    static (Vector3 L,Vector3 R) CareFrame(Pawn doctor,int tick){
         var f=new FigureFrame{Pawn=doctor};
         (Vector3 L,Vector3 R) points=default;
         Graphics.OnSubmit=(mesh,at)=>{if(mesh==0)points.L=at;if(mesh==2)points.R=at;};
-        int start=Find.TickManager.TicksGame+1;
-        foreach(int elapsed in duration==1?new[]{0,1}:new[]{0,12,24}){
-            Time.frameCount++;BodyPartMotion.Clock=Find.TickManager.TicksGame=start+elapsed;
-            HandPoses.Draw(f,Matrix4x4.Translate(origin),new MaterialPropertyBlock());
-        }
+        Time.frameCount++;BodyPartMotion.Clock=Find.TickManager.TicksGame=tick;
+        HandPoses.Draw(f,Matrix4x4.Translate(doctor.DrawPos),new MaterialPropertyBlock());
         if(points.L.sqrMagnitude==0||points.R.sqrMagnitude==0)throw new Exception("No two submitted hand meshes");
         return points;
+    }
+    static (Vector3 L,Vector3 R) Care(Pawn patient,bool meal,Vector3 origin,int duration=24){
+        var doctor=Doctor(patient,meal,origin);
+        int start=Find.TickManager.TicksGame+1;
+        CareFrame(doctor,start);
+        if(duration!=1)CareFrame(doctor,start+12);
+        return CareFrame(doctor,start+duration);
+    }
+    static int FirstDraw(){
+        foreach(bool meal in new[]{false,true}){
+            string action=meal?"feeding":"tending";
+            var old=Bed(-3);var current=Bed(0);var origin=new Vector3(0,0,.05f);
+            var patient=Patient(old,0);
+            DrawPatient(patient);
+            var doctor=Doctor(patient,meal,origin);
+            var control=Doctor(patient,meal,origin);
+            Find.TickManager.Paused=false;
+            int start=Find.TickManager.TicksGame+1;
+            foreach(int age in new[]{0,12,24}){
+                var actual=CareFrame(doctor,start+age);
+                var reference=CareFrame(control,start+age);
+                if(!Same(actual,reference))throw new Exception("Caregivers did not reach the same pre-transfer pose");
+            }
+            // Both providers enter the transfer with the same established contact and phase.
+            // The reference targets a new patient in B whose body has never been published.
+            Find.TickManager.Paused=true;
+            int tick=Find.TickManager.TicksGame;
+            SetBed(patient,current,0);
+            (meal?control.CurJob.targetB:control.CurJob.targetA).Thing=Patient(current,0);
+            var first=CareFrame(doctor,tick);
+            var native=CareFrame(control,tick);
+            Console.WriteLine(FormattableString.Invariant(
+                $"{action} first hand centres x={first.L.x:F4},{first.R.x:F4}; native B={native.L.x:F4},{native.R.x:F4}; tick={tick}"));
+            Check(action+" first post-transfer hand submissions use native B",Same(first,native));
+            Check(action+" a second paused pass preserves both centres",Same(first,CareFrame(doctor,tick)));
+            DrawPatient(patient);
+            var published=CareFrame(doctor,tick);
+            Check(action+" the next pass follows the published patient at the frozen tick",!Same(published,native)&&Find.TickManager.TicksGame==tick);
+        }
+        return failed==0?0:1;
     }
     public static int Main(string[] args){
         Find.TickManager.TicksGame=500;
         Forms.Height=_=>.35f;
+        if(args.Contains("--first-draw"))return FirstDraw();
         if(args.Contains("--publication"))return Publication();
         foreach(bool meal in new[]{false,true}){
             string action=meal?"feeding":"tending";

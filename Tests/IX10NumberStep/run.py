@@ -23,4 +23,4 @@ with TemporaryDirectory(prefix="ix10-number-") as temp:
         "void Controls(SettingRow row,Rect r,float now){float v=draft.Get(row.Id);\n"+controls+"\n}"
         "\nvoid Footer(float now){var apply=new Rect();"+footer+"\n}}",encoding="utf-8")
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",work,
-                             "-p:NuGetAudit=false"]).returncode)
+                             "-p:NuGetAudit=false","--",*sys.argv[2:]]).returncode)
