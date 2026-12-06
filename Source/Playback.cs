@@ -168,7 +168,7 @@ public partial class PlaybackMod:Mod {
  }
  static void InitWithCompatibleStereoisomer(){
   if(!HasStereoisomerBehaviorContract()){
-   Log.ErrorOnce("[RatkinFacePlayback] Stereoisomer does not provide the required apparel contact V1 and fit cache V2 contracts. Install a compatible Stereoisomer package. The original renderer remains active.",unchecked((int)0xA97C9762));
+   Log.ErrorOnce("[RatkinFacePlayback] Install a compatible Stereoisomer package with apparel wear chronology, contact V1 and fit cache V2. The original renderer remains active.",unchecked((int)0xA97C9762));
    return;
   }
   Init();
@@ -183,6 +183,8 @@ public partial class PlaybackMod:Mod {
   var method=contact.GetMethod("FitRigid",BindingFlags.Public|BindingFlags.Static,null,parameterTypes,null);
   var result=typeof(ValueTuple<,,,,>).MakeGenericType(typeof(Vector3[]),typeof(Vector3[]),diagnostic.MakeArrayType(),typeof(bool),typeof(string));
   if(method?.ReturnType!=result)return false;
+  var apparel=contact.Assembly.GetType("SharedFigureRuntime.Contracts.ApparelV1",throwOnError:false);
+  if(apparel?.GetMethod("WearRevision",BindingFlags.Public|BindingFlags.Static,null,new[]{typeof(Pawn)},null)?.ReturnType!=typeof(long))return false;
   var storage=contact.Assembly.GetType("SharedFigureRuntime.Contracts.FitCacheDatabaseV2",throwOnError:false);
   var codec=contact.Assembly.GetType("SharedFigureRuntime.Contracts.FitPayloadCodecV2",throwOnError:false);
   var busy=contact.Assembly.GetType("SharedFigureRuntime.Contracts.FitCacheBusyException",throwOnError:false);

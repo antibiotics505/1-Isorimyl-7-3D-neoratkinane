@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using UnityEngine;
 using Verse;
@@ -41,7 +42,8 @@ static partial class AutomaticClothingFit59 {
  static readonly Dictionary<(string,string),Part> downed=new();
  static readonly HashSet<(string,string)> incompatibleDownedLayout=new();
  static readonly Dictionary<(string,string),string> profileKeys=new();
- static readonly Dictionary<Part,GarmentEnvelope59> envelopes=new();
+ // Contact selection may query a fitted lower layer that lives only as long as its outfit.
+ static readonly ConditionalWeakTable<Part,GarmentEnvelope59> envelopes=new();
  static readonly Dictionary<string,Result> cache=new();
  public static void Remove(string def){
   profiles.Remove(def);
@@ -123,9 +125,8 @@ static partial class AutomaticClothingFit59 {
  public static bool Has(string def,string shape)=>sources.ContainsKey((def,shape));
  public static Profile Constraints(string def)=>profiles[def];
  public static Part UnwornSource(string def,string shape)=>sources.GetValueOrDefault((def,shape));
- public static GarmentEnvelope59 Envelope(Part part){
-  if(!envelopes.TryGetValue(part,out var e)){e=new GarmentEnvelope59(part,fitSurface:true);envelopes.Add(part,e);}return e;
- }
+ public static GarmentEnvelope59 Envelope(Part part)=>
+  envelopes.GetValue(part,static source=>new GarmentEnvelope59(source,fitSurface:true));
  public static Result Fit(string def,string shape,Part body,IReadOnlyList<Part> lower,Part sourceOverride=null,bool? coveredTailRootOverride=null,ClothingCache.OutfitKey outfit=default,string selectedVariant=null,Action changed=null,Func<ClothingCache.FitReceipt> receipt=null){
   var source=sourceOverride??sources[(def,shape)];var p=profiles[def];
   bool covered=coveredTailRootOverride??p.coveredTailRoot;
