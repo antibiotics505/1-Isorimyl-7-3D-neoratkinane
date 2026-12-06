@@ -30,6 +30,7 @@ with TemporaryDirectory(prefix="composite-refresh-") as tmp:
         "static partial class EmoteComposite {\n" + "\n".join(parts) + "\n}", encoding="utf-8")
     shutil.copyfile(repo / "Source/EmoteBudget.cs", out / "EmoteBudget.cs")
     shutil.copyfile(here.parent / "EmoteEpisodes/Regression.csproj", out / "Regression.csproj")
-    for file in ("Host.cs", "Proof.cs"):
+    proof = "DepthProof.cs" if sys.argv[2:] == ["--depth"] else "Proof.cs"
+    for file in ("Host.cs", proof):
         shutil.copyfile(here / file, out / file)
     sys.exit(subprocess.run([os.environ.get("DOTNET", "dotnet"), "run", "--project", str(out / "Regression.csproj")]).returncode)

@@ -11,7 +11,7 @@ internal static class EmoteComposite
     const int Size=320, MaxDraws=4096;
     readonly record struct Surface(Mesh Mesh, Matrix4x4 Matrix, Material Ink);
     readonly record struct CompositeInputs(Camera Camera,Matrix4x4 Projection,Matrix4x4 View,Rect Viewport,
-        int Width,int Height,float UiScale,int SurfaceCount);
+        int Width,int Height,float UiScale,int SurfaceFrame,int SurfaceCount);
     static CompositeInputs lastComposite;
     sealed class Slot
     {
@@ -863,7 +863,7 @@ internal static class EmoteComposite
         EmoteBudget.Refresh();var src=Find.Camera;
         if(src==null)return;
         var inputs=new CompositeInputs(src,src.projectionMatrix,src.worldToCameraMatrix,src.pixelRect,
-            Screen.width,Screen.height,Prefs.UIScale,surfaces.Count);
+            Screen.width,Screen.height,Prefs.UIScale,surfaceFrame,surfaces.Count);
         if(!update && inputs!=lastComposite)
             for(int i=0;i<count;i++)slots[i].RenderedFrame=-1;
         lastComposite=inputs;

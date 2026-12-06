@@ -40,11 +40,17 @@ namespace UnityEngine {
         public static Material Current;
         public static RenderTexture Target;
         public static void DrawMeshNow(Mesh mesh,Matrix4x4 pose){
-            if(Current.shader?.name=="TerrainHard")Target.DepthDraws++;
+            if(Current.shader?.name=="TerrainHard"){
+                Target.DepthDraws++;
+                Target.LastSurface=(mesh,pose,Current);
+            }
             if(Current.mainTexture!=null)Target.Art=Current.mainTexture.Id;
         }
     }
-    class RenderTexture {public int Art,Renders,DepthDraws;}
+    class RenderTexture {
+        public int Art,Renders,DepthDraws;
+        public (Mesh, Matrix4x4, Material)? LastSurface;
+    }
     enum CameraClearFlags { Color }
     record struct Color {public static Color clear=>default;}
     class Camera {
@@ -64,7 +70,8 @@ namespace UnityEngine {
     static class GUI {
         public static readonly List<(int Art,float X)> Draws=new();
         public static int LastDepth;
-        public static void DrawTexture(Rect rect,RenderTexture target){Draws.Add((target.Art,rect.x));LastDepth=target.DepthDraws;}
+        public static (Mesh, Matrix4x4, Material)? LastSurface;
+        public static void DrawTexture(Rect rect,RenderTexture target){Draws.Add((target.Art,rect.x));LastDepth=target.DepthDraws;LastSurface=target.LastSurface;}
     }
 }
 namespace Verse {
@@ -129,16 +136,17 @@ namespace RatkinFacePlaybackTest {
             slots.Clear();GUI.Draws.Clear();EmoteBudget.Reset();PlaybackMod.Preferences.MaxEmotes=capacity;
             for(int i=0;i<capacity;i++)slots.Add(new Slot{Target=new RenderTexture(),Art=new Material()});
             camera.Render=()=>{
-                camera.targetTexture.DepthDraws=0;
+                camera.targetTexture.DepthDraws=0;camera.targetTexture.LastSurface=null;
                 Graphics.Target=camera.targetTexture;
                 Submit(camera);
                 camera.targetTexture.Renders++;
             };
         }
         public static int Generation=>ViewGeneration;
-        public static void CaptureDepth(){
+        public static void CaptureDepth()=>CaptureDepth(new Mesh(),Matrix4x4.identity,new Material{shader=new("TerrainHard")});
+        public static void CaptureDepth(Mesh mesh,Matrix4x4 pose,Material ink){
             Enter(true,out var previous);
-            Capture(new Mesh(),Matrix4x4.identity,new Material{shader=new("TerrainHard")});
+            Capture(mesh,pose,ink);
             structural=previous;
         }
         public static int Renders=>slots.Sum(slot=>slot.Target.Renders);
