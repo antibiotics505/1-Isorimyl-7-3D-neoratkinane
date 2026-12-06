@@ -24,6 +24,7 @@ class Case:
     red: set[str]
     args: tuple = ()
     extra_control: str = ""
+    paired: bool = False
 
 
 CASES = {
@@ -53,6 +54,10 @@ def replay(engine, ratkin, sdk, work, cases, *, definitions=CASES, base=BASE):
     subprocess.run(["git", "-C", engine, "cat-file", "-e", ENGINE + "^{commit}"], check=True)
     historical = work / "historical"
     subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", ratkin, historical], check=True)
+    historical_engine = work / "historical-engine"
+    if any(definitions[key].paired for key in cases):
+        subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", engine, historical_engine], check=True)
+        subprocess.run(["git", "-C", historical_engine, "checkout", "--quiet", "--detach", ENGINE], check=True)
     env = dict(os.environ, DOTNET=sdk, PYTHONDONTWRITEBYTECODE="1", DOTNET_CLI_TELEMETRY_OPTOUT="1")
     failures = 0
     for key in cases:
@@ -67,6 +72,8 @@ def replay(engine, ratkin, sdk, work, cases, *, definitions=CASES, base=BASE):
                 subprocess.run(["git", "-C", historical, "checkout", "--quiet", "--detach", revision], check=True)
                 source = historical
             command = [sys.executable, ratkin / "Tests" / case.suite / "run.py", source, *case.args]
+            if case.paired:
+                command.append(historical_engine if revision else engine)
             passed, names = verify(key, command, work, env, revision[:10] if revision else "candidate",
                                    baseline, case.count, case.red, names)
             failures += int(not passed)
