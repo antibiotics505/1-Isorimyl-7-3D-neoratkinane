@@ -299,7 +299,10 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                     if(size<2||size>8192)throw new InvalidDataException("Invalid Chromium settings message");
                     var payload=new byte[size];
                     await pipe.ReadExactlyAsync(payload,cancellation).ConfigureAwait(false);
-                    if(!incomingSettings.Writer.TryWrite(payload))throw new InvalidDataException("Too many pending guest settings requests");
+                    if(!incomingSettings.Writer.TryWrite(payload)){
+                        if(Volatile.Read(ref disposed))return;
+                        throw new InvalidDataException("Too many pending guest settings requests");
+                    }
                     continue;
                 }
                 if(parkedOpening&&signature==0x3152564E){
@@ -938,10 +941,13 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     }
     public void DiscardUnappliedAndDispose()=>DisposeSession(writeDiagnostics:true);
     void DisposeSession(bool writeDiagnostics){
-        if(disposed)return;disposed=true;
+        if(disposed)return;
+        Volatile.Write(ref disposed,true);
         try{
             try{
-                if(Volatile.Read(ref browserClose)!=0)HandleSettingsRequests(closing:true);
+                // Every complete Apply accepted before teardown belongs to this page.
+                incomingSettings.Writer.TryComplete();
+                HandleSettingsRequests(closing:true);
             }finally{nativePhoto?.Dispose();}
             if(writeDiagnostics)WriteCloseDiagnostics();
             Send(new{type="quit"});

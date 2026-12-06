@@ -126,7 +126,7 @@ namespace RatkinSettingsEntryProof {
         Rect paintedRect;Vector2 lastPointer;
         public readonly List<EventType> Routed=new();
         public int NativePhotoUpdates,DirectoryPaints;
-        internal class Photo { public void Update(object aperture,int revision,int width,int height){} public int Hides;public void Hide()=>Hides++; }
+        internal class Photo { public void Dispose(){} public void Update(object aperture,int revision,int width,int height){} public int Hides;public void Hide()=>Hides++; }
         Photo nativePhoto=new();
         public int HiddenPhotos=>nativePhoto.Hides;
         int hostW,hostH,observedW,observedH,nextRevision;
@@ -147,7 +147,9 @@ namespace RatkinSettingsEntryProof {
             return packets;
         }
         void WriteOpenTimings(){}
+#if !APPLY_CLOSE
         void HandleSettingsRequests(bool closing=false){}
+#endif
         readonly SurfaceEpoch initial;
         bool openingClaimed=true,posterClosePressed;
         public void UseDirectSettingsPage()=>openingClaimed=false;
@@ -214,11 +216,13 @@ namespace RatkinSettingsEntryProof {
             finally{initial.Pool.Return(frame.Rgba);}
         }
         public bool WroteCloseDiagnostics;
+#if !APPLY_CLOSE
         void DisposeSession(bool writeDiagnostics){
             Disposed=disposed=true;WroteCloseDiagnostics=writeDiagnostics;
             receiveEpoch.Frames.End(receiveEpoch.Owner);
             presenter.Dispose();openingPosterPresenter?.Dispose();retainedPoster?.Dispose();
         }
+#endif
         public void DiscardUnappliedAndDispose()=>DisposeSession(writeDiagnostics:true);
     }
 }
