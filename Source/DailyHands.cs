@@ -14,7 +14,7 @@ static class DailyHands {
   public JobDriver Driver;public Building Station;public CellRect StationRect;public float StationHeight; public Thing Ingredient;
   public int Toil=-1, Start, Style, SocialTick=-1000, Installed=-1000,FireHit=-1000, ToolFrame=-1, DrawnFrame=-1, ClaimFrame=-1, HoldFrame=-1;
   public bool Speaker;public Vector3 EventSpot;public Pawn DosePatient;public int DoseTick=-1000;
-  public Plant FieldTarget;public Vector3 FieldStep;public Pawn Partner,Held;public int AimTick=-1000;public float Facing,CarryYaw;public Vector3 HipOffset,ShoulderOffset;public bool MeasuredPassenger;public Vector3 PalmA,PalmB;public float PalmRadius,PassengerError;
+  public Plant FieldTarget;public Vector3 FieldStep;public Pawn Partner;public Thing Held;public int AimTick=-1000;public float Facing,CarryYaw;public Vector3 HipOffset,ShoulderOffset;public bool MeasuredPassenger;public Vector3 PalmA,PalmB;public float PalmRadius,PassengerError;
   public Model Source;public ModelHandle Tool;public Vector3 Tip,WorkContact;public float WorkContactGap;public bool MeasuredContact;
   public Vector3 Left,Right,Hold,ApproachOffset,ApproachGoal;
   public float PlatformHeight,LiftGoal,MealScale,AimYaw;
@@ -63,7 +63,7 @@ static class DailyHands {
  static readonly ConditionalWeakTable<HandPlacement.Result,BackContacts> backs=new();
  internal static BackContacts BackOf(HandPlacement.Result fit)=>backs.GetValue(fit,static f=>new BackContacts(f));
  internal static Matrix4x4 PassengerBody(FigureFrame f,Matrix4x4 body){
-  if(f.Pawn.CarriedBy is not {} carrier||!states.TryGetValue(carrier,out var s)||s.Held!=f.Pawn||s.HoldFrame!=Time.frameCount)return body;
+  if(f.Pawn.CarriedBy is not {} carrier||!states.TryGetValue(carrier,out var s)||s.Held!=f.Pawn||!CurrentHold(carrier,s))return body;
   var fit=Clothing59.HandPlacementFor(f.Pawn);if(fit==null)return body;
   var physical=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*body;
   var scale=new Vector3(physical.MultiplyVector(Vector3.right).magnitude,physical.MultiplyVector(Vector3.up).magnitude,physical.MultiplyVector(Vector3.forward).magnitude);
@@ -74,7 +74,7 @@ static class DailyHands {
   return Matrix4x4.Scale(new Vector3(1,1/Api.HeightSquash,1))*Matrix4x4.TRS(s.Hold,turn,scale)*Matrix4x4.Translate(new Vector3(0,-fit.BodySize.y*.565f,0));
  }
  internal static void Passenger(FigureFrame f,Matrix4x4 body){
-  if(f.Pawn.CarriedBy is not {} carrier||!states.TryGetValue(carrier,out var s)||s.Held!=f.Pawn||s.HoldFrame!=Time.frameCount)return;
+  if(f.Pawn.CarriedBy is not {} carrier||!states.TryGetValue(carrier,out var s)||s.Held!=f.Pawn||!CurrentHold(carrier,s))return;
   var outfit=Clothing59.HandPlacementFor(f.Pawn);if(outfit==null)return;
   var rest=BackOf(outfit);
   var physical=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*body;
@@ -187,7 +187,7 @@ static class DailyHands {
   }
  }
  internal static bool DrawHeldItem(Pawn p,Vector3 location,float yaw){
-  if(!states.TryGetValue(p,out var s)||s.HoldFrame!=Time.frameCount||s.Kind is not (Act.Eat or Act.Feed or Act.Offer or Act.Read or Act.Build or Act.Tend or Act.Dose))return false;
+  if(!states.TryGetValue(p,out var s)||!CurrentHold(p,s)||s.Kind is not (Act.Eat or Act.Feed or Act.Offer or Act.Read or Act.Build or Act.Tend or Act.Dose))return false;
   Thing t=p.carryTracker?.CarriedThing;if(t==null||s.Kind is not (Act.Read or Act.Tend or Act.Build or Act.Dose)&&!t.def.IsIngestible)return false;
   if(s.Kind==Act.Read){
    var open=OpenBooks.For(t);if(open==null)return false;
@@ -195,7 +195,7 @@ static class DailyHands {
    DynamicModels.Draw(open,location,yaw,Vector3.one*size,SpriteColors.MeanFor(t),null);return true;
   }
   var vanilla=p.DrawPos;bool flip=false;
-  if(p.jobs.curDriver.ModifyCarriedThingDrawPos(ref vanilla,ref flip)&&vanilla.ToIntVec3() is var cell&&cell!=p.Position&&cell.InBounds(p.Map)&&cell.HasEatSurface(p.Map))return false;
+  if(p.jobs?.curDriver?.ModifyCarriedThingDrawPos(ref vanilla,ref flip)==true&&vanilla.ToIntVec3() is var cell&&cell!=p.Position&&cell.InBounds(p.Map)&&cell.HasEatSurface(p.Map))return false;
   var form=Forms.For(t.def);
   if(form.form==Form3D.Model&&form.model?.HasModel==true){
    var m=form.model.Pick(t);float size=s.MealScale/Math.Max(.01f,Math.Max(m.maxX-m.minX,m.maxZ-m.minZ));
@@ -205,8 +205,15 @@ static class DailyHands {
   return SpriteSolids.DrawLying(t,location,Mathf.Clamp(Forms.ItemThickness(t.def)*k,.015f,.08f),k);
  }
  internal static bool ReplacedTool(Pawn p)=>states.TryGetValue(p,out var s)&&s.ClaimFrame==Time.frameCount;
+
+ // Native carried draws may follow a second figure pass or a job/item transfer in the same frame.
+ static bool CurrentHold(Pawn p,State s)=>
+  PlaybackMod.Enabled&&PlaybackMod.DailyActive&&PlaybackMod.ShowHands&&s.HoldFrame==Time.frameCount&&
+  s.Held!=null&&ReferenceEquals(s.Held,p.carryTracker?.CarriedThing)&&
+  ReferenceEquals(s.Driver,p.jobs?.curDriver)&&s.Toil==(p.jobs?.curDriver?.CurToilIndex??-1);
+
  internal static bool HeldAnchor(Pawn p,ref Vector3 hold){
-  if(!states.TryGetValue(p,out var s)||s.HoldFrame!=Time.frameCount)return false;
+  if(!states.TryGetValue(p,out var s)||!CurrentHold(p,s))return false;
   hold=s.Hold;return true;
  }
 
@@ -276,6 +283,10 @@ static class DailyHands {
  internal static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,Act a,bool busy,ref Vector3 left,ref Vector3 right){
   var p=f.Pawn;int tick=Find.TickManager.TicksGame;
   states.TryGetValue(p,out var s);
+  if(s!=null){
+   s.HoldFrame=-1;
+   if(!ReferenceEquals(s.Held,p.carryTracker?.CarriedThing)){s.Held=null;s.MeasuredPassenger=false;}
+  }
   if((f.Dead||f.Carried||!p.Spawned)){if(s!=null){s.Weight=0;s.Kind=Act.None;s.LiftGoal=0;s.ApproachGoal=Vector3.zero;}return false;}
   if(a==Act.None&&s!=null&&tick-s.SocialTick is >=0 and <54&&!p.pather.Moving&&!p.Drafted)a=s.Speaker?Act.Speak:Act.Listen;
   if(p.jobs?.curDriver?.asleep==true||(f.Lying&&a is not (Act.None or Act.Watch or Act.Pray or Act.Read))||busy){if(s!=null){s.Weight=0;s.Kind=Act.None;s.LiftGoal=0;s.ApproachGoal=Vector3.zero;}return false;}
@@ -493,8 +504,7 @@ static class DailyHands {
      float lower=a==Act.Lift?1:Mathf.InverseLerp(2,.65f,(job.targetB.Cell.ToVector3Shifted()-p.DrawPos).MagnitudeHorizontal());
      lead.y=support.y=h*(.61f-.15f*lower);lead.z=support.z=z+r*1.10f;lead.y+=r*.20f;
      if(a==Act.Rescue||a==Act.Lift&&p.carryTracker?.CarriedThing!=null){
-      var passenger=p.carryTracker.CarriedThing as Pawn;
-      if(s.Held!=passenger){s.Held=passenger;s.MeasuredPassenger=false;}
+      if(s.Held!=p.carryTracker.CarriedThing){s.Held=p.carryTracker.CarriedThing;s.MeasuredPassenger=false;}
       s.CarryYaw=f.Yaw;
       var middle=(lead+support)*.5f;
       s.Hold=physical.MultiplyPoint3x4(middle+Vector3.up*r*.80f);
@@ -567,7 +577,8 @@ static class DailyHands {
    }
    // Native carried items are rendered after the figure. Place the held food/book
    // at its support hand unless the native job explicitly sets it on a table.
-   if(p.carryTracker?.CarriedThing!=null&&a is Act.Eat or Act.Feed or Act.Offer or Act.Read or Act.Build or Act.Tend or Act.Dose){
+   if(p.carryTracker?.CarriedThing is {} item&&a is Act.Eat or Act.Feed or Act.Offer or Act.Read or Act.Build or Act.Tend or Act.Dose){
+    s.Held=item;
     s.MealScale=physical.MultiplyVector(Vector3.right).magnitude*(hand*2+r*1.65f);
     s.Hold=physical.MultiplyPoint3x4(a==Act.Read?(lead+support)*.5f+Vector3.up*r*.5f:support+Vector3.up*r*.80f);s.HoldFrame=Time.frameCount;
    }
