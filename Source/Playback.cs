@@ -297,7 +297,10 @@ public partial class PlaybackMod:Mod {
     state=state with {FitValidated=EarAssetCatalog.HasFit(f.Pawn),GearAdapted=Clothing59.HeadgearAdapted(f.Pawn),GearShown=state.GearShown&&!Clothing59.SkipsHead(f.Pawn)};
     var route=EarVisibilityPolicy.Resolve(state);EarAssetCatalog.LastRoute[f.Pawn.thingIDNumber]=route;
     earSides=EarVisibilityPolicy.DrawSides(state);EarAssetCatalog.LastDrawn[f.Pawn.thingIDNumber]=earSides;
-    if(route==EarRenderRoute.OriginalRenderer&&(state.ForeignRendererClaimsPawn||!state.PawnInWorld))return;
+    // Head and addons are claimed together below. Preserve the host figure when
+    // its visible addon cannot be identified, even if the authored fit exists.
+    if(route==EarRenderRoute.OriginalRenderer&&
+       (state.ForeignRendererClaimsPawn||!state.PawnInWorld||!state.HeadSuppressed&&!state.SourceKnown))return;
    }
    var face=FaceLive47.Read(f.Pawn);if(face!=null&&!face.valid)face=null;
    if(f.Lying)BedRest.PrepareFigure(f,BodyProfile53.UnposedRoot(f));

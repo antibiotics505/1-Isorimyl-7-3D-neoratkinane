@@ -9,7 +9,7 @@ namespace RatkinFacePlaybackTest;
 // Follow the installed game's real render-node workers, including mod patches.
 // Cache only node identity/ancestry, never the mutable visibility decision.
 static class EarSourceVisibility {
- sealed class Nodes { public PawnRenderNode Root; public PawnRenderNode[] Left,Right; public AlienPartGenerator.BodyAddon LeftDef,RightDef; public bool DefsRead,SourceMismatch; public string Variant="Round"; }
+ sealed class Nodes { public PawnRenderNode Root; public PawnRenderNode[] Left,Right; public AlienPartGenerator.BodyAddon LeftDef,RightDef; public bool DefsRead; public string ExpectedLeft,ExpectedRight; public string Variant="Round"; }
  static readonly ConditionalWeakTable<Pawn,Nodes> cache=new();
  delegate void AdjustCall(PawnRenderTree tree,ref PawnDrawParms parms);
  static readonly AdjustCall adjust=CreateAdjust();
@@ -48,11 +48,15 @@ static class EarSourceVisibility {
    // Missing body parts deliberately have no graphic. Bind identity to the
    // source addon definition, then let CanDrawNow decide the current visibility.
    string texture=addonNode.props.addon.path;
-   if(texture==SourceDef(result,true)){result.Left=path.ToArray();result.LeftDef=addonNode.props.addon;if(addonNode.PrimaryGraphic!=null&&addonNode.PrimaryGraphic.path!=SourceGraphic(result,true))result.SourceMismatch=true;}
-   if(texture==SourceDef(result,false)){result.Right=path.ToArray();result.RightDef=addonNode.props.addon;if(addonNode.PrimaryGraphic!=null&&addonNode.PrimaryGraphic.path!=SourceGraphic(result,false))result.SourceMismatch=true;}
+   if(texture==SourceDef(result,true)){result.Left=path.ToArray();result.LeftDef=addonNode.props.addon;}
+   if(texture==SourceDef(result,false)){result.Right=path.ToArray();result.RightDef=addonNode.props.addon;}
   }
   if(node.children!=null)foreach(var child in node.children)Walk(child,path,result);
   path.RemoveAt(path.Count-1);
+ }
+ static bool SourceMatches(PawnRenderNode[] path,string expected){
+  var graphic=((AlienPawnRenderNode_BodyAddon)path[^1]).PrimaryGraphic;
+  return graphic==null||graphic.path==expected;
  }
  static bool Drawn(PawnRenderNode[] path,PawnDrawParms parms){
   // Parent suppression is essential: an addon worker alone can say true while
@@ -76,10 +80,11 @@ static class EarSourceVisibility {
    if(tree?.Resolved==true&&tree.rootNode!=null){
     var n=cache.GetOrCreateValue(p);
     if(n.Root!=tree.rootNode){
-     n.DefsRead=false;n.LeftDef=n.RightDef=null;n.SourceMismatch=false;n.Variant="Round";
+     n.DefsRead=false;n.LeftDef=n.RightDef=null;
      // Genes select the expected source family only. Actual HAR graphics below
      // must agree; an unknown patched graphic falls back instead of guessing.
      n.Variant=ExpectedVariant(p);
+     n.ExpectedLeft=SourceGraphic(n,true);n.ExpectedRight=SourceGraphic(n,false);
     }
     if(!n.DefsRead){
      n.DefsRead=true;
@@ -103,6 +108,7 @@ static class EarSourceVisibility {
      parms.posture=p.GetPosture();parms.bed=p.CurrentBed();parms.facing=p.Rotation;
      parms.flags=PawnRenderFlags.Clothes|PawnRenderFlags.Headgear;
      adjust(tree,ref parms);if(omittedHeadwear)parms.skipFlags&=~(ulong)RenderSkipFlagDefOf.Head;left=n.Left!=null&&Drawn(n.Left,parms);right=n.Right!=null&&Drawn(n.Right,parms);
+     known=(!left||SourceMatches(n.Left,n.ExpectedLeft))&&(!right||SourceMatches(n.Right,n.ExpectedRight));
     }
    }
   }
