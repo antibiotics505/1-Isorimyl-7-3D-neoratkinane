@@ -3,7 +3,7 @@ using Verse;
 using System.Runtime.CompilerServices;
 namespace RatkinFacePlaybackTest;
 
-// Separate custom hand and eye meshes currently have no fitted artificial variants.
+// Natural hand and eye meshes require the corresponding anatomy. Artificial variants are not fitted.
 internal static class UnsupportedParts
 {
     sealed class Mask { internal int Bits; }
@@ -15,7 +15,7 @@ internal static class UnsupportedParts
     {
         var result=new Mask();
         foreach(var hediff in set.hediffs){
-            if(hediff is not Hediff_AddedPart || hediff.Part is not {} part)continue;
+            if(hediff is not (Hediff_AddedPart or Hediff_MissingPart) || hediff.Part is not {} part)continue;
             var name=part.untranslatedCustomLabel??part.customLabel;
             result.Bits|=(part.def.defName,name) switch{
                 ("Shoulder","left shoulder") or ("Arm","left arm") or ("Hand","left hand")=>1,
