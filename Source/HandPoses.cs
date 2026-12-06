@@ -132,15 +132,20 @@ static class HandPoses {
      hidesIdleHands,gripped||leftHeld||rightHeld||f.Crawling||CarryWearHands.LastWeight>0||
      !f.Dead&&!f.Carried&&(action!=DailyHands.Act.None||f.Pawn.carryTracker?.CarriedThing!=null)))return;
   skin.SetFloat("_SkinMode",PlaybackMod.SkinMode);skin.SetFloat("_SkinLightMode",PlaybackMod.SkinLightMode);
+  int unsupported=UnsupportedParts.For(f.Pawn),submittedHands=0;
   for(int i=0;i<4;i++){
-   if((UnsupportedParts.For(f.Pawn) & (i<2?1:2))!=0)continue;
+   int hand=i<2?1:2;
+   if((unsupported&hand)!=0)continue;
    bool shell=(i&1)==1;if(shell&&!PlaybackMod.ShowCharacterOutline)continue;
    var target=i<2?LastLeft:LastRight;
    var matrix=body*Matrix4x4.Translate(target)*Matrix4x4.Scale(Vector3.one*((shell?shellScale:1)*placement.Scale))*Matrix4x4.Translate(-centres[i]);
    if(i==2)WeaponEquipment59.ObserveDrawnRightHand(f.Pawn,matrix.MultiplyPoint3x4(centres[i]));
    var block=shell?PlaybackMod.SkinOutlineProperties:colour;
    if(gripped||(i<2?leftHeld:rightHeld)){block.SetVector("_Elastic52",FaceSelfShadowOwners.Pack(Vector4.zero));Graphics.DrawMesh(hands[i].mesh,matrix,shell?outline:skin,0,null,0,block);}
-   else ElasticMotion52.Draw(hands[i].mesh,matrix,shell?outline:skin,0,null,0,block);Draws++;
+   else ElasticMotion52.Draw(hands[i].mesh,matrix,shell?outline:skin,0,null,0,block);
+   Draws++;
+   if(!shell)submittedHands|=hand;
   }
+  if(daily)DailyHands.ConfirmHold(f.Pawn,submittedHands);
  }
 }

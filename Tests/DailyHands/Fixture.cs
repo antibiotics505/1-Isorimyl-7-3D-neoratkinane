@@ -29,7 +29,7 @@ class Pawn : Thing {
 }
 enum PawnPosture { Standing }
 class FigureFrame {
-    public Pawn Pawn; public bool Dead, Carried, Lying, Seated; public float Yaw, Size=1;
+    public Pawn Pawn; public bool BodyShown=true,Crawling; public bool Dead, Carried, Lying, Seated; public float Yaw, Size=1;
     public void AttachToBody(ModelHandle m, Matrix4x4 x, Color c, string material) => throw new NotSupportedException();
 }
 readonly record struct IntVec3(int x=0, int z=0) {
@@ -69,10 +69,11 @@ struct Matrix4x4 {
     public static Matrix4x4 identity=>default;
     public static Matrix4x4 Scale(Vector3 v)=>v.x==1 && v.y==1 && v.z==1?default:throw new NotSupportedException();
     public static Matrix4x4 TRS(Vector3 v,Quaternion q,Vector3 s)=>throw new NotSupportedException();
-    public static Matrix4x4 Translate(Vector3 v)=>throw new NotSupportedException();
-    public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>default;
+    public static Matrix4x4 Translate(Vector3 v)=>new(){offset=v};
+    Vector3 offset;
+    public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>new(){offset=a.offset+b.offset};
     public Matrix4x4 inverse=>default;
-    public Vector3 MultiplyPoint3x4(Vector3 v)=>v; public Vector3 MultiplyVector(Vector3 v)=>v;
+    public Vector3 MultiplyPoint3x4(Vector3 v)=>v+offset; public Vector3 MultiplyVector(Vector3 v)=>v;
 }
 static class Mathf {
     public const float PI=MathF.PI, Rad2Deg=180/PI;
@@ -88,7 +89,8 @@ static class Mathf {
     public static float SmoothStep(float a,float b,float t){ t=Clamp01(t);return Lerp(a,b,t*t*(3-2*t)); }
     public static float MoveTowards(float a,float b,float d)=>a+Math.Clamp(b-a,-d,d);
 }
-class HandPlacement { public class Result {
+partial class HandPlacement { public class Result {
+    public float Scale=1;
     public Vector3 BodySize=new(.6f,1,.4f), MotionScale=Vector3.one;
     public Vector3 SleepHighRight,SleepHighLeft,SleepLowLeft,SleepLowRight,MotionRight,MotionLeft,NarrowRight,NarrowLeft,RaisedRight,RaisedLeft;
     public float WorkFront=.25f, Radius=.05f, TransitFront=.4f, TransitLeftX=-.4f, TransitRightX=.4f;
@@ -115,15 +117,15 @@ class TickManager { public int TicksGame; public bool Paused; }
 static class Find { public static TickManager TickManager=new(); }
 static class Time { public static int frameCount; }
 static class Api { public const float HeightSquash=1; }
-static class HandPoses { public static int LastPose; }
+static partial class HandPoses { public static int LastPose; }
 static class BodyPartMotion { public static float Clock; }
 static class ChildBody57 { public static bool IsChild(Pawn p)=>false; public static Matrix4x4 Head=>default; }
-static class BedRest { public static bool InBed(Pawn p)=>false; }
+static class BedRest { public static bool InBed(Pawn p)=>false; public static float AngleFor(Pawn p)=>0; }
 static class BodyProfile53 { public static float Relative(Pawn p)=>1; }
 static class Gen { public static int HashOffset(Pawn p)=>p.thingIDNumber; }
 static class BenchTops { public static float TopOf(Building b)=>throw new NotSupportedException(); }
 static class JobDefOf { public static Def HaulToContainer=new(), Lessontaking=new(); }
-static class PlaybackMod { public static bool ShowHands=true, DailyActive=true, Enabled=true;
+static partial class PlaybackMod { public static bool ShowHands=true, DailyActive=true, Enabled=true;
     public static bool TryGetBodyFrame(Pawn p,out Matrix4x4 m){m=default;return false;}
 }
 static partial class DailyHands {

@@ -7,6 +7,8 @@ out = pathlib.Path(sys.argv[2])
 out.mkdir(exist_ok=True, parents=True)
 daily = (source/'DailyHands.cs').read_text()
 motion = (source/'HandMotion.cs').read_text()
+poses = (source/'HandPoses.cs').read_text()
+playback = (source/'Playback.cs').read_text()
 
 def block(code, signature):
     pos = code.index(signature)
@@ -31,5 +33,19 @@ members = [
 ]
 if 'static bool CurrentHold(' in daily:
     members.append(daily[daily.index('static bool CurrentHold('):daily.index(';',daily.index('static bool CurrentHold('))+1])
+# Older revisions lack the two render lifecycle events. Keep their sampling behavior as shipped.
+for signature in ('internal static void BeginFigure(Pawn pawn)', 'internal static void ConfirmHold(Pawn pawn,int submittedHands)'):
+    members.append(block(daily, signature) if signature in daily else signature + '{}')
+members.append(line(daily, 'bool OwnsItem('))
 (out/'Daily.production.cs').write_text('using System.Runtime.CompilerServices;\nnamespace Fixture;\nstatic partial class DailyHands {\n' + '\n'.join(members) + '\n}\n')
-(out/'HandMotion.production.cs').write_text('namespace Fixture;\nstatic class HandMotion {\n'+line(motion,'static float Smooth(')+'\n'+block(motion,'public static Vector3 TransitionFromSide(')+'\n'+block(motion,'public static Vector3 Transition(')+'\n}')
+(out/'HandMotion.production.cs').write_text('namespace Fixture;\nstatic partial class HandMotion {\n'+line(motion,'static float Smooth(')+'\n'+block(motion,'public static Vector3 TransitionFromSide(')+'\n'+block(motion,'public static Vector3 Transition(')+'\n}')
+
+(out/'HandPoses.production.cs').write_text('namespace Fixture;\nstatic partial class HandPoses {\n' +
+    block(poses, 'public static void Draw(FigureFrame f,') + '\n}\n')
+
+# Preserve the real figure-entry code through its first eligibility return. The
+# fixture replaces body rendering between that guard and the hand pass.
+start = playback.index('static void Draw(FigureFrame f){')
+guard = playback[start:playback.index('  try{', start)]
+(out/'FigureEntry.production.cs').write_text('namespace Fixture;\nstatic partial class PlaybackMod {\npublic ' +
+    guard + 'HandPoses.Draw(f,Matrix4x4.identity,new MaterialPropertyBlock());\n}\n}\n')

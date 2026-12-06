@@ -11,7 +11,10 @@ Vector3 leftStart=new(-.4f,.2f,0),rightStart=new(.4f,.2f,0);
 Vector3 left,right;
 bool Sample(DailyHands.Act act){
     left=leftStart;right=rightStart;
-    return DailyHands.Apply(frame,fit,Matrix4x4.identity,act,false,ref left,ref right);
+    DailyHands.BeginFigure(p);
+    bool applied=DailyHands.Apply(frame,fit,Matrix4x4.identity,act,false,ref left,ref right);
+    if(applied)DailyHands.ConfirmHold(p,3);
+    return applied;
 }
 bool Anchor()=>DailyHands.HeldAnchor(p,ref hold);
 Find.TickManager.TicksGame=731; Time.frameCount=45; BodyPartMotion.Clock=731;
@@ -85,4 +88,5 @@ Next(1);
 Check("running release retains the ordinary return gesture",Sample(DailyHands.Act.None)&&!Anchor()&&!Near(left,leftStart));
 Fresh();
 Check("uncommitted gesture starts from the previous hand pose",!Sample(DailyHands.Act.Pray)&&Near(left,leftStart));
+DrawCases.Run(Check);
 return failures==0?0:1;

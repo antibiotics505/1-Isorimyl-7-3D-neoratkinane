@@ -13,6 +13,7 @@ static class DailyHands {
   public Act Kind;
   public JobDriver Driver;public Building Station;public CellRect StationRect;public float StationHeight; public Thing Ingredient;
   public int Toil=-1, Start, Style, SocialTick=-1000, Installed=-1000,FireHit=-1000, ToolFrame=-1, DrawnFrame=-1, ClaimFrame=-1, HoldFrame=-1;
+  public bool HoldSubmitted;
   public bool Speaker;public Vector3 EventSpot;public Pawn DosePatient;public int DoseTick=-1000;
   public Plant FieldTarget;public Vector3 FieldStep;public Pawn Partner;public Thing Held;public int AimTick=-1000;public float Facing,CarryYaw;public Vector3 HipOffset,ShoulderOffset;public bool MeasuredPassenger;public Vector3 PalmA,PalmB;public float PalmRadius,PassengerError;
   public Model Source;public ModelHandle Tool;public Vector3 Tip,WorkContact;public float WorkContactGap;public bool MeasuredContact;
@@ -206,9 +207,19 @@ static class DailyHands {
  }
  internal static bool ReplacedTool(Pawn p)=>states.TryGetValue(p,out var s)&&s.ClaimFrame==Time.frameCount;
 
+ // Publish a hold only after all the skin meshes needed to support it were drawn.
+ internal static void BeginFigure(Pawn pawn){
+  if(states.TryGetValue(pawn,out var state))state.HoldSubmitted=false;
+ }
+ internal static void ConfirmHold(Pawn pawn,int submittedHands){
+  if(!states.TryGetValue(pawn,out var state)||state.HoldFrame!=Time.frameCount)return;
+  int required=state.Kind is Act.Read or Act.Rescue or Act.Lift?3:state.Style==1?2:1;
+  state.HoldSubmitted=(submittedHands&required)==required;
+ }
+
  // Native carried draws may follow a second figure pass or a job/item transfer in the same frame.
  static bool CurrentHold(Pawn p,State s)=>
-  PlaybackMod.Enabled&&PlaybackMod.DailyActive&&PlaybackMod.ShowHands&&s.HoldFrame==Time.frameCount&&
+  PlaybackMod.Enabled&&PlaybackMod.DailyActive&&PlaybackMod.ShowHands&&s.HoldSubmitted&&s.HoldFrame==Time.frameCount&&
   s.Held!=null&&ReferenceEquals(s.Held,p.carryTracker?.CarriedThing)&&
   ReferenceEquals(s.Driver,p.jobs?.curDriver)&&s.Toil==(p.jobs?.curDriver?.CurToilIndex??-1);
 
