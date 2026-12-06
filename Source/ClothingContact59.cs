@@ -452,10 +452,13 @@ static partial class CapeCollarCoverage59 {
  // The final narrow-phase uses both participants' actual triangle footprints. A small
  // lower face can cross the interior of a much larger outer face without hitting its samples.
   public static Part SettleOuter(Part upper,Part source,IReadOnlyList<Part> supports,bool[] flexibleSlots=null,
-   bool exactResidual=false,bool rigidEnvelope=false){
+   bool exactResidual=false,bool rigidEnvelope=false,float localTravel=float.PositiveInfinity,bool projectedResidual=false){
   if(supports.Count==0||source==null||upper.basis.Length!=source.basis.Length)return upper;
   var geometry=GarmentTopology59.GeometryFor(upper);var points=geometry.Points;
   var distance=new float[points.Length];var receiving=recesses.GetValue(upper,p=>new Recess(p));
+  var directRigidContact=rigidEnvelope?new bool[points.Length]:null;
+  var visibleTravel=projectedResidual?new float[points.Length]:null;
+  var visibleDirections=projectedResidual?new Vector3[points.Length]:null;
   static void Samples(GarmentTopology59.Geometry g,Action<Vector3,int,int,int> check){
    var p=g.Points;var t=g.Faces;
    for(int i=0;i<p.Length;i++)check(p[i],i,i,i);
@@ -466,6 +469,10 @@ static partial class CapeCollarCoverage59 {
   foreach(var part in supports){
    if(rigidEnvelope){
     var rigid=recesses.GetValue(part,p=>new Recess(p));
+    if(projectedResidual){
+     MeasureVisibleRigidOverlap(geometry,receiving,rigid,2*localTravel,distance,visibleTravel,visibleDirections);
+     continue;
+    }
     // Only cloth actually present at the same height and bearing can yield.
     // Measure the full rigid clearance instead of sampling its grazing band.
     Samples(geometry,(vertex,a,b,c)=>{
@@ -474,8 +481,10 @@ static partial class CapeCollarCoverage59 {
      // Apply a common displacement to the outer sheet and its lining.
      // Driving both to the same absolute radius collapses their depth gap.
      float shellRadius=Math.Max(radius,receiving.Touch(vertex,true,null,skin:true));
-     if(surface<=shellRadius)return;
-     float needed=surface-shellRadius+.0025f;
+     // Include existing gaps that are smaller than the same clearance.
+     float needed=surface+.0025f-shellRadius;
+     if(surface<=0||needed<=1e-5f)return;
+     if(a==b&&b==c)directRigidContact[a]=true;
      distance[a]=Math.Max(distance[a],needed);
      distance[b]=Math.Max(distance[b],needed);
      distance[c]=Math.Max(distance[c],needed);
@@ -529,8 +538,11 @@ static partial class CapeCollarCoverage59 {
     CountEdge(a,b);CountEdge(b,c);CountEdge(c,a);
    }
    foreach(var (key,count) in use)if(count==1){
-    fixedPoints[key.Item1]=true;
-    fixedPoints[key.Item2]=true;
+    // Only a witnessed overlap may move a free edge. A projection seeded
+    // by a panel enclosed in the view cone is direct contact as well.
+    // Propagated smoothing alone does not release the edge.
+    if(directRigidContact?[key.Item1]!=true&&!(visibleTravel?[key.Item1]>1e-5f))fixedPoints[key.Item1]=true;
+    if(directRigidContact?[key.Item2]!=true&&!(visibleTravel?[key.Item2]>1e-5f))fixedPoints[key.Item2]=true;
    }
   }
   var reference=new Vector3[points.Length];var mapped=new bool[points.Length];
@@ -545,8 +557,8 @@ static partial class CapeCollarCoverage59 {
    float already=Math.Max(0,Vector3.Dot(points[i]-reference[i],radial));
    float limit=exactResidual?.022f:.014f;
    if(exactResidual)ramp=1;
-   if(!rigidEnvelope)
-    distance[i]=Math.Min(distance[i]*ramp*ramp*(3-2*ramp),Math.Max(0,limit-already));
+   if(rigidEnvelope)distance[i]=Math.Min(distance[i],Math.Max(localTravel,visibleTravel?[i]??0));
+   else distance[i]=Math.Min(distance[i]*ramp*ramp*(3-2*ramp),Math.Max(0,limit-already));
   }
   if(!distance.Any(d=>d>1e-6f))return upper;
   var faces=geometry.Faces;var tri=geometry.Triangles;var damp=new bool[points.Length];
@@ -557,50 +569,17 @@ static partial class CapeCollarCoverage59 {
    return upper.basis[vertex]+(fitted[weld]-points[weld]);
   }
   if(rigidEnvelope){
-   // Keep the last valid position of each welded point. Moving one point
-   // makes each adjacent face's signed area linear in that move, so one
-   // constrained crease cannot force a rollback of the whole garment.
-   Array.Copy(points,fitted,points.Length);
-   var incident=new List<int>[points.Length];
-   for(int j=0;j<faces.Length;j+=3){
-    for(int corner=0;corner<3;corner++){
-     int vertex=faces[j+corner];
-     (incident[vertex]??=new()).Add(j);
-    }
-   }
    var moving=Enumerable.Range(0,points.Length).Where(i=>distance[i]>1e-6f)
     .OrderByDescending(i=>distance[i]).ToArray();
-   var targets=points.Select((p,i)=>p+new Vector3(p.x,0,p.z).normalized*distance[i]).ToArray();
-   for(int pass=0;pass<4;pass++){
-    bool advanced=false;
-    foreach(int i in moving){
-     var current=fitted[i];
-     var delta=targets[i]-current;
-     if(delta.sqrMagnitude<=1e-12f)continue;
-     float scale=1;
-     foreach(int face in incident[i]){
-      int a=tri[face],b=tri[face+1],c=tri[face+2];
-      var begin=Vector3.Cross(FittedVertex(b)-FittedVertex(a),FittedVertex(c)-FittedVertex(a));
-      fitted[i]=targets[i];
-      var end=Vector3.Cross(FittedVertex(b)-FittedVertex(a),FittedVertex(c)-FittedVertex(a));
-      fitted[i]=current;
-      void Limit(Vector3 normal){
-       if(normal.sqrMagnitude<=1e-14f)return;
-       float before=Vector3.Dot(begin,normal),after=Vector3.Dot(end,normal);
-       if(after>=before)return;
-       float floor=Math.Min(before,.025f*normal.sqrMagnitude);
-       if(after<floor)
-        scale=Math.Min(scale,Math.Max(0,(before-floor)/(before-after)));
-      }
-      Limit(Vector3.Cross(upper.basis[b]-upper.basis[a],upper.basis[c]-upper.basis[a]));
-      Limit(Vector3.Cross(source.basis[b]-source.basis[a],source.basis[c]-source.basis[a]));
-     }
-     if(scale<=1e-5f)continue;
-     fitted[i]=current+delta*scale;
-     advanced=true;
-    }
-    if(!advanced)break;
-   }
+   var targets=points.Select((p,i)=>{
+    var radial=new Vector3(p.x,0,p.z).normalized;
+    // Oblique travel acts on the residual only. Radial fit is already
+    // committed and supplies the physical support to this pass.
+    var direction=visibleTravel!=null&&visibleTravel[i]>1e-5f?
+     Vector3.Lerp(radial,visibleDirections[i],.75f).normalized:radial;
+    return p+direction*distance[i];
+   }).ToArray();
+   AdvanceLinkedVertices(upper,source,geometry,points,targets,fitted,moving);
   }else for(int sweep=0;sweep<32;sweep++){
    for(int i=0;i<points.Length;i++){var dir=new Vector3(points[i].x,0,points[i].z);fitted[i]=points[i]+dir.normalized*distance[i];}
    Array.Clear(damp);bool bad=false;
@@ -631,6 +610,139 @@ static partial class CapeCollarCoverage59 {
 
 
 
+
+  // A skirt or shoulder may clear a horizontal ray while an oblique
+  // sightline still puts its rigid backing in front of the cloth. Seed
+  // the existing deformable fit with the actual projected depth order.
+  static void MeasureVisibleRigidOverlap(GarmentTopology59.Geometry geometry,Recess shell,Recess backing,
+   float reach,float[] distance,float[] visibleTravel,Vector3[] visibleDirections){
+   const float cell=.04f,clearance=.0025f;
+   static int Cell(float value)=>(int)MathF.Floor(value/cell);
+   var points=geometry.Points;
+   var faces=geometry.Faces;
+   foreach(var facing in new[]{Vector3.forward,Vector3.back,Vector3.left,Vector3.right}){
+    var axis=(facing+Vector3.up*.28f).normalized;
+    var right=Vector3.Cross(Vector3.up,facing);
+    var up=Vector3.Cross(axis,right);
+    Vector3 Project(Vector3 p)=>new(Vector3.Dot(p,right),Vector3.Dot(p,up),Vector3.Dot(p,axis));
+    bool NearSide(Vector3 p)=>Vector3.Dot(p,facing)>.35f*new Vector2(p.x,p.z).magnitude;
+    var panels=backing.ProjectedContactFaces(Project,NearSide);
+    var projected=points.Select(Project).ToArray();
+    var cells=new Dictionary<(int,int),List<int>>();
+    for(int i=0;i<panels.Length;i++){
+     var face=panels[i];
+     if(Math.Abs(face.Scale)<1e-9f)continue;
+     for(int x=Cell(face.Min.x);x<=Cell(face.Max.x);x++)
+      for(int y=Cell(face.Min.y);y<=Cell(face.Max.y);y++){
+       if(!cells.TryGetValue((x,y),out var list))cells.Add((x,y),list=new());
+       list.Add(i);
+      }
+    }
+    var queried=new HashSet<int>();
+    var coverCandidates=new HashSet<int>();
+    var enclosure=new Dictionary<int,bool>();
+    Vector3 Lift(Vector3 p)=>right*p.x+up*p.y+axis*p.z;
+    for(int j=0;j<faces.Length;j+=3){
+     int a=faces[j],b=faces[j+1],c=faces[j+2];
+     var center=(points[a]+points[b]+points[c])/3;
+     if(!NearSide(center))continue;
+     var textile=new OrderFace(projected[a],projected[b],projected[c]);
+     var radial=new Vector3(center.x,0,center.z).normalized;
+     float alignment=Vector3.Dot(axis,radial);
+     if(alignment<=.30f||Math.Abs(textile.Scale)<1e-9f)continue;
+     queried.Clear();
+     float need=0;
+     for(int x=Cell(textile.Min.x);x<=Cell(textile.Max.x);x++)
+      for(int y=Cell(textile.Min.y);y<=Cell(textile.Max.y);y++){
+       if(!cells.TryGetValue((x,y),out var list))continue;
+       foreach(int id in list){
+        if(!queried.Add(id))continue;
+        var panel=panels[id];
+        if(panel.Height<=textile.Floor||panel.Floor>textile.Height+reach)continue;
+        if(!panel.Overlap(textile,out _,out float depth,out _,out var contact)||
+           depth<=need||depth>reach)continue;
+        // Only the near cloth sheet can receive visible pressure.
+        var clothPoint=right*contact.x+up*contact.y+axis*textile.Depth(contact);
+        float hit=shell.FirstProjection(clothPoint+axis*reach,-axis,0,reach+clearance);
+        if(float.IsFinite(hit)&&hit<reach-clearance)continue;
+        if(!enclosure.TryGetValue(id,out var covered)){
+         var p=Lift(panel.A);var q=Lift(panel.B);var r=Lift(panel.C);
+         var left=(axis-right*.20f).normalized;var rightward=(axis+right*.20f).normalized;
+         enclosure[id]=covered=shell.CoversVisibleContactFootprint(p,q,r,axis,reach,coverCandidates)&&
+          shell.CoversVisibleContactFootprint(p,q,r,left,reach,coverCandidates)&&
+          shell.CoversVisibleContactFootprint(p,q,r,rightward,reach,coverCandidates);
+        }
+        if(covered)need=depth;
+       }
+      }
+     if(need<=1e-5f)continue;
+     // A narrow contact at a lining or aperture must not inflate the
+     // silhouette: only the enveloped patch can drive sizing. Use the
+     // same complete footprint test as the covered-panel reconciliation.
+
+     float travel=Math.Min(reach,(need+clearance)/alignment);
+     foreach(int i in new[]{a,b,c}){
+      distance[i]=Math.Max(distance[i],travel);
+      if(travel>visibleTravel[i]){
+       visibleTravel[i]=travel;
+       visibleDirections[i]=axis;
+      }
+     }
+    }
+   }
+  }
+
+ static void AdvanceLinkedVertices(Part upper,Part source,GarmentTopology59.Geometry geometry,
+  Vector3[] points,Vector3[] targets,Vector3[] fitted,int[] moving){
+  var faces=geometry.Faces;
+  var tri=geometry.Triangles;
+  Vector3 FittedVertex(int vertex){
+   int weld=geometry.Weld[vertex];
+   return upper.basis[vertex]+(fitted[weld]-geometry.Points[weld]);
+  }
+   // Keep the last valid position of each welded point. Moving one point
+   // makes each adjacent face's signed area linear in that move, so one
+   // constrained crease cannot force a rollback of the whole garment.
+   Array.Copy(points,fitted,points.Length);
+   var incident=new List<int>[points.Length];
+   for(int j=0;j<faces.Length;j+=3){
+    for(int corner=0;corner<3;corner++){
+     int vertex=faces[j+corner];
+     (incident[vertex]??=new()).Add(j);
+    }
+   }
+   for(int pass=0;pass<4;pass++){
+    bool advanced=false;
+    foreach(int i in moving){
+     var current=fitted[i];
+     var delta=targets[i]-current;
+     if(delta.sqrMagnitude<=1e-12f)continue;
+     float scale=1;
+     if(incident[i] is not { } adjacent)continue;
+     foreach(int face in adjacent){
+      int a=tri[face],b=tri[face+1],c=tri[face+2];
+      var begin=Vector3.Cross(FittedVertex(b)-FittedVertex(a),FittedVertex(c)-FittedVertex(a));
+      fitted[i]=targets[i];
+      var end=Vector3.Cross(FittedVertex(b)-FittedVertex(a),FittedVertex(c)-FittedVertex(a));
+      fitted[i]=current;
+      void Limit(Vector3 normal){
+       if(normal.sqrMagnitude<=1e-14f)return;
+       float before=Vector3.Dot(begin,normal),after=Vector3.Dot(end,normal);
+       if(after>=before)return;
+       float floor=Math.Min(before,.025f*normal.sqrMagnitude);
+       if(after<floor)
+        scale=Math.Min(scale,Math.Max(0,(before-floor)/(before-after)));
+      }
+      Limit(Vector3.Cross(upper.basis[b]-upper.basis[a],upper.basis[c]-upper.basis[a]));
+      Limit(Vector3.Cross(source.basis[b]-source.basis[a],source.basis[c]-source.basis[a]));
+     }
+     if(scale<=1e-5f)continue;
+     fitted[i]=current+delta*scale;
+     advanced=true;
+    }
+    if(!advanced)break;
+   }
+ }
 
  // Transfer overlapping sheets together across a crease. The controls are fractions
  // of measured radius, sampled only where the actual two garments meet.
@@ -1827,7 +1939,20 @@ static partial class CapeCollarCoverage59 {
  // An enclosed crossing can lie between all the vertices and a triangle's
  // center. Compare the actual overlapping faces before deforming their
  // shared vertices. The outer pose and all material partitions are fixed.
- static bool RelievePanelFootprints(GarmentTopology59.Geometry geom,Vector3[] pose,Recess shell,Recess skin,float maxMotion,float clearance){
+ static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,Part>>> coveredPanelResiduals=new();
+ internal static Part FitCoveredPanelResidual(Part installed,Part cover,Part body)=>
+  coveredPanelResiduals.GetOrCreateValue(installed).GetOrCreateValue(cover).GetValue(body,_=>{
+   var geometry=GarmentTopology59.GeometryFor(installed);
+   var pose=(Vector3[])geometry.Points.Clone();
+   var shell=recesses.GetValue(cover,p=>new Recess(p));
+   var skin=recesses.GetValue(body,p=>new Recess(p));
+   if(!RelievePanelFootprints(geometry,pose,shell,skin,.035f*body.mesh.bounds.size.y,.0025f,preserveExposed:true))
+    return installed;
+   var positions=installed.basis.Select((p,i)=>p+pose[geometry.Weld[i]]-geometry.Points[geometry.Weld[i]]).ToArray();
+   return WithMovedSurface(installed,positions,installed.mesh.name+"_CoveredResidual");
+  });
+
+ static bool RelievePanelFootprints(GarmentTopology59.Geometry geom,Vector3[] pose,Recess shell,Recess skin,float maxMotion,float clearance,bool preserveExposed=false){
   var faces=geom.Faces;
   var changed=false;
   var original=(Vector3[])pose.Clone();
@@ -1923,6 +2048,22 @@ static partial class CapeCollarCoverage59 {
      amounts[b]=Math.Max(amounts[b],distance);
      amounts[c]=Math.Max(amounts[c],distance);
     }
+    if(preserveExposed){
+     var pin=new bool[pose.Length];
+     for(int f=0;f<faces.Length;f+=3){
+      int a=faces[f],b=faces[f+1],c=faces[f+2];
+      if(amounts[a]<=0&&amounts[b]<=0&&amounts[c]<=0)continue;
+      var pa=pose[a];var pb=pose[b];var pc=pose[c];
+      // A welded vertex can participate in both a covered contact and a
+      // visible rim. Leave that rim at its installed position.
+      if(Facing((pa+pb+pc)/3)&&shell.CoversVisibleContactFootprint(pa,pb,pc,axis,maxMotion,footprints)&&
+         shell.CoversVisibleContactFootprint(pa,pb,pc,(axis-right*.30f).normalized,maxMotion,footprints)&&
+         shell.CoversVisibleContactFootprint(pa,pb,pc,(axis+right*.30f).normalized,maxMotion,footprints))continue;
+      pin[a]=pin[b]=pin[c]=true;
+     }
+     for(int i=0;i<pin.Length;i++)if(pin[i])amounts[i]=0;
+
+    }
     if(!amounts.Any(x=>x>0))break;
     var next=pose.Select((p,i)=>p-axis*amounts[i]).ToArray();
     GarmentTopology59.GuardTurnovers(pose,next,faces,stablePose:pose);
@@ -1987,15 +2128,16 @@ static partial class CapeCollarCoverage59 {
  }
 
 
-  static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,Part>>> placedShoulders=new();
+  static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,Part>>> placedShoulders=new(),sizedOverRigidSupport=new();
 
   // Fit the shoulder envelope while assembling the outer garment. A smooth
   // section field transports the original seams, lining and trim together.
   // Each section is measured through the actual two surfaces, not their boxes.
-  internal static Part PlaceShoulders(Part outer,Part support,Part body)=>
-   placedShoulders.GetOrCreateValue(outer).GetOrCreateValue(support).GetValue(body,_=>FitShoulderEnvelope(outer,support,body));
+  internal static Part PlaceShoulders(Part outer,Part support,Part body,bool sizeOverRigidSupport=false)=>
+   (sizeOverRigidSupport?sizedOverRigidSupport:placedShoulders).GetOrCreateValue(outer).GetOrCreateValue(support)
+    .GetValue(body,_=>FitShoulderEnvelope(outer,support,body,sizeOverRigidSupport));
 
-  static Part FitShoulderEnvelope(Part outer,Part support,Part body){
+  static Part FitShoulderEnvelope(Part outer,Part support,Part body,bool sizeOverRigidSupport){
    const int Bands=10,Angles=24;
    var bodyBounds=body.mesh.bounds;
    float length=bodyBounds.size.y;
@@ -2008,15 +2150,122 @@ static partial class CapeCollarCoverage59 {
    var cover=recesses.GetValue(outer,p=>new Recess(p));
    var inner=recesses.GetValue(support,p=>new Recess(p));
    var required=new float[Bands,Angles];
+   var transverse=new List<float>[Bands];var depthwise=new List<float>[Bands];
    for(int band=1;band<Bands-1;band++)for(int angle=0;angle<Angles;angle++){
     float bearing=angle*2*MathF.PI/Angles,y=start+step*band;
     var ray=new Vector3(MathF.Sin(bearing),y,MathF.Cos(bearing));
     float target=inner.Touch(ray,true,null,skin:true);
     float existing=cover.Touch(ray,true,null,skin:true);
-    if(existing<=0||target<=existing+.002f)continue;
+    if(existing<=0||target<=0)continue;
+    if(sizeOverRigidSupport){
+     float increase=Math.Max(0,(target+.0025f-existing)/Math.Max(existing,.05f));
+     if(Math.Abs(ray.x)>.80f)(transverse[band]??=new()).Add(increase);
+     if(Math.Abs(ray.z)>.80f)(depthwise[band]??=new()).Add(increase);
+    }
+    if(target<=existing+.002f)continue;
     required[band,angle]=Math.Min(maxEase,(target-existing)*.90f);
    }
 
+   if(sizeOverRigidSupport){
+    // Choose coherent garment dimensions from the completed support. Multiple
+    // intersections in a section must agree before scaling the author shape.
+    // Local panel contact is resolved afterwards on the placed garment.
+    float Section(List<float> observations){
+     if(observations==null||observations.Count<3)return 0;
+     observations.Sort();
+     return Math.Min(.70f,observations[Math.Max(0,observations.Count-2)]);
+    }
+    float[] BroadSize(List<float>[] observations){
+     var raw=observations.Select(Section).ToArray();
+     var sizing=new float[Bands];
+     for(int h=1;h<Bands-1;h++)
+      sizing[h]=(raw[Math.Max(1,h-2)]+2*raw[Math.Max(1,h-1)]+3*raw[h]+
+       2*raw[Math.Min(Bands-2,h+1)]+raw[Math.Min(Bands-2,h+2)])/9;
+     return sizing;
+    }
+    var across=BroadSize(transverse);var depth=BroadSize(depthwise);
+    if(!across.Any(x=>x>1e-5f)&&!depth.Any(x=>x>1e-5f))return outer;
+    var bounds=outer.mesh.bounds;
+    float ChooseSize(float[] sections){
+     var supported=sections.Where(s=>s>1e-5f).OrderBy(s=>s).ToArray();
+     return supported.Length<2?0:supported[supported.Length*3/4];
+    }
+    // The fitted bulk follows one measured size. Only the binding neckline
+    // and the distant free drape fade back to their authored dimensions.
+    // The shoulder and its neighboring folds keep their relative curves.
+    float sizeX=ChooseSize(across),sizeZ=ChooseSize(depth);
+    float scaleStart=start-.19f*bounds.size.y;
+    Vector3 Resize(Vector3 p){
+     float band=Math.Clamp((p.y-start)/step,1,Bands-1);
+     int h=Math.Min((int)band,Bands-2);
+     float blend=band-h;
+     float neck=Mathf.SmoothStep(0,1,Math.Clamp((bounds.max.y-p.y)/(.115f*bounds.size.y),0,1));
+     float bulk=Mathf.SmoothStep(0,1,Math.Clamp((p.y-scaleStart)/(.14f*bounds.size.y),0,1));
+     float x=Mathf.Lerp(Mathf.Lerp(across[h],across[h+1],blend),sizeX,bulk)*neck;
+     float z=Mathf.Lerp(Mathf.Lerp(depth[h],depth[h+1],blend),sizeZ,bulk)*neck;
+     return new Vector3(p.x*(1+x),p.y,p.z*(1+z));
+    }
+    var placed=outer.basis.Select(Resize).ToArray();
+    var topology=GarmentTopology59.GeometryFor(outer);
+    GarmentTopology59.GuardTurnovers(outer.basis,placed,topology.Triangles,stablePose:outer.basis);
+    var sized=placed.SequenceEqual(outer.basis)?outer:WithMovedSurface(outer,placed,outer.mesh.name+"_SupportSize");
+    var envelope=recesses.GetValue(sized,p=>new Recess(p));
+    var skin=recesses.GetValue(body,p=>new Recess(p));
+    float shoulderDepth=.17f*bounds.size.y;
+    float firstShoulder=bounds.max.y-1.3f*shoulderDepth;
+    float clearance=.0025f;
+    var observed=new float[Angles];
+    for(int angle=0;angle<Angles;angle++){
+     float bearing=angle*2*MathF.PI/Angles;
+     var direction=new Vector3(MathF.Sin(bearing),0,MathF.Cos(bearing));
+     // An outer cloth section must already be present at this bearing.
+     // Find an earlier section with the right width to rest on the panel.
+     for(int h=1;h<=5;h++){
+      float y=firstShoulder+shoulderDepth*h/5;
+      var ray=direction+Vector3.up*y;
+      float armor=inner.Touch(ray,true,null,skin:true);
+      float fabric=envelope.Touch(ray,true,null,skin:true);
+      if(fabric<=.025f||armor<=fabric+clearance)continue;
+      for(int advance=1;advance<=5;advance++){
+       float lift=shoulderDepth*advance/5;
+       float available=envelope.Touch(ray-Vector3.up*lift,true,null,skin:true);
+       if(available<armor+clearance)continue;
+       observed[angle]=Math.Max(observed[angle],lift);
+       break;
+      }
+     }
+    }
+    var liftByBearing=new float[Angles];
+    for(int a=0;a<Angles;a++){
+     float left=observed[(a+Angles-1)%Angles],right=observed[(a+1)%Angles];
+     liftByBearing[a]=(left+2*observed[a]+right)*.25f;
+    }
+    if(!liftByBearing.Any(lift=>lift>1e-5f))return sized;
+    var lifted=new Vector3[placed.Length];
+    for(int i=0;i<placed.Length;i++){
+     var p=placed[i];
+     var horizontal=new Vector3(p.x,0,p.z);
+     float radius=horizontal.magnitude,delta=0;
+     if(radius>.025f&&p.y>firstShoulder-shoulderDepth){
+      float ang=MathF.Atan2(p.x,p.z)*Angles/(2*MathF.PI);
+      if(ang<0)ang+=Angles;
+      int a=(int)ang%Angles;
+      float t=Mathf.SmoothStep(0,1,ang-(int)ang);
+      float requested=Mathf.Lerp(liftByBearing[a],liftByBearing[(a+1)%Angles],t);
+      // The ring next to the body stays on its authored attachment.
+      // Move the outer shoulder before the later contact correction.
+      float bodyRadius=skin.Touch(p,true,null,skin:true);
+      float shoulder=Mathf.SmoothStep(0,1,Math.Clamp((radius-bodyRadius-.16f*shoulderDepth)/shoulderDepth,0,1));
+      float blendIn=Mathf.SmoothStep(0,1,Math.Clamp((p.y-firstShoulder+shoulderDepth)/(1.4f*shoulderDepth),0,1));
+      float blendOut=Mathf.SmoothStep(0,1,Math.Clamp((bounds.max.y-p.y)/(.33f*shoulderDepth),0,1));
+      delta=requested*shoulder*blendIn*blendOut;
+     }
+     lifted[i]=p+Vector3.up*delta;
+    }
+    GarmentTopology59.GuardTurnovers(placed,lifted,topology.Triangles,stablePose:placed);
+    var draped=lifted.SequenceEqual(placed)?sized:WithMovedSurface(sized,lifted,sized.mesh.name+"_PlacedShoulder");
+    return PlacePanelSections(draped,support,body);
+   }
    var ease=new float[Bands,Angles];
    for(int band=1;band<Bands-1;band++)for(int angle=0;angle<Angles;angle++){
     // Blend neighboring sections to avoid sculpting every individual panel
@@ -2049,6 +2298,74 @@ static partial class CapeCollarCoverage59 {
    GarmentTopology59.GuardTurnovers(outer.basis,positions,geom.Triangles,stablePose:outer.basis);
    if(positions.SequenceEqual(outer.basis))return outer;
    return WithMovedSurface(outer,positions,outer.mesh.name+"_ShoulderPlacement");
+  }
+
+  static Part PlacePanelSections(Part outer,Part panel,Part body){
+   // Finish sizing against the assembled panels before the local fit
+   // checks individual contacts. Each section moves as a continuous band.
+   const int Sectors=48;
+   var bounds=outer.mesh.bounds;
+   float garmentHeight=bounds.size.y;
+   float low=bounds.min.y+.32f*garmentHeight;
+   float high=bounds.max.y-.12f*garmentHeight;
+   const int Bands=13;
+   float step=(high-low)/(Bands-1);
+   if(step<=1e-5f)return outer;
+   var cover=recesses.GetValue(outer,p=>new Recess(p));
+   var support=recesses.GetValue(panel,p=>new Recess(p));
+   var skin=recesses.GetValue(body,p=>new Recess(p));
+   var hit=new float[Bands,Sectors];
+   for(int band=1;band<Bands-1;band++){
+    float y=low+step*band;
+    for(int angle=0;angle<Sectors;angle++){
+     float theta=angle*MathF.Tau/Sectors;
+     var ray=new Vector3(MathF.Sin(theta),y,MathF.Cos(theta));
+     float cloth=cover.Touch(ray,true,null,skin:true);
+     if(cloth<=.025f)continue;
+     float backing=support.Touch(ray,true,null,skin:true);
+     if(backing<=cloth+.004f)continue;
+     hit[band,angle]=Math.Min(backing+.004f-cloth,.12f*garmentHeight);
+    }
+   }
+   if(!hit.Cast<float>().Any(n=>n>0))return outer;
+   var ease=new float[Bands,Sectors];
+   for(int band=1;band<Bands-1;band++)for(int angle=0;angle<Sectors;angle++){
+    if(hit[band,angle]<=0)continue;
+    float average=0;
+    int supportCount=0;
+    for(int row=-1;row<=1;row++)for(int adjacent=-1;adjacent<=1;adjacent++){
+     float value=hit[band+row,(angle+adjacent+Sectors)%Sectors];
+     if(value<=0)continue;
+     supportCount++;
+     average+=value;
+    }
+    if(supportCount>=4)ease[band,angle]=Math.Min(hit[band,angle],average/supportCount);
+   }
+   var fitted=new Vector3[outer.basis.Length];
+   for(int i=0;i<outer.basis.Length;i++){
+    var p=outer.basis[i];
+    fitted[i]=p;
+    if(p.y<=low||p.y>=high)continue;
+    var radial=new Vector3(p.x,0,p.z);
+    float radius=radial.magnitude;
+    if(radius<=.025f)continue;
+    float angle=MathF.Atan2(p.x,p.z)*Sectors/MathF.Tau;
+    if(angle<0)angle+=Sectors;
+    int sector=(int)angle%Sectors,next=(sector+1)%Sectors;
+    float u=Mathf.SmoothStep(0,1,angle-(int)angle);
+    float y=(p.y-low)/step;
+    int band=Math.Min((int)y,Bands-2);
+    float v=Mathf.SmoothStep(0,1,y-band);
+    float travel=Mathf.Lerp(Mathf.Lerp(ease[band,sector],ease[band,next],u),Mathf.Lerp(ease[band+1,sector],ease[band+1,next],u),v);
+    if(travel<=1e-6f)continue;
+    float bodyRadius=skin.Touch(p,true,null,skin:true);
+    float drape=Mathf.SmoothStep(0,1,Math.Clamp((radius-bodyRadius)/(.06f*garmentHeight),0,1));
+    fitted[i]+=radial*(travel*drape/radius);
+   }
+   if(fitted.SequenceEqual(outer.basis))return outer;
+   var topology=GarmentTopology59.GeometryFor(outer);
+   GarmentTopology59.GuardTurnovers(outer.basis,fitted,topology.Triangles,stablePose:outer.basis);
+   return fitted.SequenceEqual(outer.basis)?outer:WithMovedSurface(outer,fitted,outer.mesh.name+"_PanelSection");
   }
 
   static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,Dictionary<string,Part>>>> rigidFootprintFits=new();
@@ -2159,16 +2476,23 @@ static partial class CapeCollarCoverage59 {
    return new Part(source,positions,normals,name);
   }
 
- public static Part FitCoveringLayer(Part outer,Part inner,bool[] flexible){
+ public static Part FitCoveringLayer(Part outer,Part inner,bool[] flexible,bool rigidSupport=false){
   if(flexible!=null&&flexible.Length!=outer.Topology.Length)return outer;
   var entries=coveringFits.GetOrCreateValue(outer).GetOrCreateValue(inner);
-  var key=flexible==null?"cloth":string.Concat(flexible.Select(canMove=>canMove?'1':'0'));
+  var key=(rigidSupport?"rigid:":"cloth:")+(flexible==null?"all":string.Concat(flexible.Select(canMove=>canMove?'1':'0')));
   if(!entries.TryGetValue(key,out var result)){
    var supports=new[]{inner};
-   var trial=ShareSections(outer,supports,null,true,out _,flexibleSlots:flexible);
-   // Re-evaluate the incident triangles of the settled inner sheet against
-   // the new outer layer before it becomes support for another item.
-   entries[key]=result=SettleOuter(trial,outer,supports,flexible);
+   var trial=rigidSupport?outer:ShareSections(outer,supports,null,true,out _,flexibleSlots:flexible);
+   // The outer fabric yields to finished rigid geometry over its real
+   // footprint. Preserve the fabric's open edges and the solved armor.
+   float travel=rigidSupport?Math.Max(.006f,.060f*outer.mesh.bounds.size.y):float.PositiveInfinity;
+   var radial=SettleOuter(trial,outer,supports,flexible,
+    exactResidual:rigidSupport,rigidEnvelope:rigidSupport,localTravel:travel);
+   // Commit the physical fit first. Projected residuals are measured on
+   // that surface and cannot compete with its original vertex advances.
+   entries[key]=result=rigidSupport?
+    SettleOuter(radial,outer,supports,flexible,exactResidual:true,rigidEnvelope:true,localTravel:travel,projectedResidual:true):
+    radial;
   }
   return result;
  }
@@ -2460,38 +2784,8 @@ static partial class CapeCollarCoverage59 {
   // actually sent to the renderer, including material and UV seams whose
   // near-coincident positions remain distinct.
   var renderedTriangles=geometry.Triangles;
-  Vector3 RenderedPoint(int i,Vector3[] pose){
-   int shared=geometry.Weld[i];
-   return inner.basis[i]+(pose[shared]-points[shared]);
-  }
-  bool Inverted(int triangle,Vector3[] pose){
-   int a=renderedTriangles[triangle],b=renderedTriangles[triangle+1],c=renderedTriangles[triangle+2];
-   var before=Vector3.Cross(inner.basis[b]-inner.basis[a],inner.basis[c]-inner.basis[a]);
-   var origin=RenderedPoint(a,pose);
-   var after=Vector3.Cross(RenderedPoint(b,pose)-origin,RenderedPoint(c,pose)-origin);
-   return before.sqrMagnitude>1e-14f&&after.sqrMagnitude>1e-14f&&Vector3.Dot(before,after)<0;
-  }
-  bool GuardRenderedWinding(Vector3[] pose,Vector3[] stable){
-   bool[] attenuate=null;
-   for(int sweep=0;sweep<=16;sweep++){
-    bool inverted=false;
-    if(attenuate!=null)Array.Clear(attenuate);
-    for(int f=0;f<renderedTriangles.Length;f+=3){
-     if(!Inverted(f,pose))continue;
-     if(sweep==16)return false;
-     inverted=true;
-     attenuate??=new bool[pose.Length];
-     attenuate[geometry.Weld[renderedTriangles[f]]]=true;
-     attenuate[geometry.Weld[renderedTriangles[f+1]]]=true;
-     attenuate[geometry.Weld[renderedTriangles[f+2]]]=true;
-    }
-    if(!inverted)return true;
-    for(int i=0;i<pose.Length;i++){
-     if(attenuate[i])pose[i]=sweep==15?stable[i]:Vector3.Lerp(stable[i],pose[i],.5f);
-    }
-   }
-   return false;
-  }
+  bool Inverted(int triangle,Vector3[] pose)=>RenderedTurnover(inner,geometry,triangle,pose);
+  bool GuardRenderedWinding(Vector3[] pose,Vector3[] stable)=>KeepRenderedWinding(inner,geometry,pose,stable);
   if(!GuardRenderedWinding(target,points))return inner;
   if(GuardRenderedWinding(projected,target))target=projected;
   // A curved shoulder can overlap a sheet along its normal while staying
@@ -3383,9 +3677,40 @@ static partial class CapeCollarCoverage59 {
   for(int i=0;i<normals.Length;i++)normals[i]=normals[i].sqrMagnitude>1e-10f?normals[i].normalized:inner.normals[i];
   return new Part(inner,positions,normals,inner.mesh.name+"_Covered");
  }
+ static bool RenderedTurnover(Part source,GarmentTopology59.Geometry geometry,int face,Vector3[] pose){
+  var triangles=geometry.Triangles;
+  int a=triangles[face],b=triangles[face+1],c=triangles[face+2];
+  Vector3 Point(int vertex){
+   int shared=geometry.Weld[vertex];
+   return source.basis[vertex]+(pose[shared]-geometry.Points[shared]);
+  }
+  var before=Vector3.Cross(source.basis[b]-source.basis[a],source.basis[c]-source.basis[a]);
+  var origin=Point(a);
+  var after=Vector3.Cross(Point(b)-origin,Point(c)-origin);
+  return before.sqrMagnitude>1e-14f&&after.sqrMagnitude>1e-14f&&Vector3.Dot(before,after)<0;
+ }
+ static bool KeepRenderedWinding(Part source,GarmentTopology59.Geometry geometry,Vector3[] pose,Vector3[] stable){
+  bool[] attenuate=null;
+  var triangles=geometry.Triangles;
+  for(int pass=0;pass<=16;pass++){
+   if(attenuate!=null)Array.Clear(attenuate);
+   bool inverted=false;
+   for(int f=0;f<triangles.Length;f+=3){
+    if(!RenderedTurnover(source,geometry,f,pose))continue;
+    if(pass==16)return false;
+    inverted=true;
+    attenuate??=new bool[pose.Length];
+    for(int corner=0;corner<3;corner++)attenuate[geometry.Weld[triangles[f+corner]]]=true;
+   }
+   if(!inverted)return true;
+   for(int i=0;i<pose.Length;i++)
+    if(attenuate[i])pose[i]=pass==15?stable[i]:Vector3.Lerp(stable[i],pose[i],.5f);
+  }
+  return false;
+ }
  static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,Dictionary<(string,Part),Part>>>>> settledInner=new();
- public static Part FitLowerLip(Part inner,Part outer,Part body,Part source,bool[] flexible){
-  if(ReferenceEquals(inner,source)||source.basis.Length!=inner.basis.Length||
+ public static Part FitLowerLip(Part inner,Part outer,Part body,Part source,bool[] flexible,bool placementOnly=false,bool sizeAlreadyPlaced=false){
+  if((!placementOnly&&ReferenceEquals(inner,source))||source.basis.Length!=inner.basis.Length||
     (flexible!=null&&flexible.Length!=inner.Topology.Length))return inner;
   var geometry=GarmentTopology59.GeometryFor(inner);
   var original=geometry.Points;
@@ -3425,9 +3750,87 @@ static partial class CapeCollarCoverage59 {
    travel[e.B]=Math.Max(travel[e.B],Radius(rest[e.A])-Radius(original[e.A]));
   }
   bool changed=false;
-  for(int i=0;i<pose.Length;i++){
+  var outerBounds=outer.mesh.bounds;
+  float lip=outerBounds.min.y;
+  float shortDrapeLimit=.125f*Math.Min(outerBounds.size.y,source.mesh.bounds.size.y);
+  float extension=lip-source.mesh.bounds.min.y;
+  if(!sizeAlreadyPlaced&&extension>=.008f&&extension<=shortDrapeLimit){
+   // Use the lowest continuous ring of the already placed outer cloth.
+   // Following the ring from underneath avoids folding a soft hem up into
+   // a narrow line. An unsupported opening provides no shaping constraint.
+   const int sectors=64;
+   var rim=new (float Height,float Radius)[sectors];
+   for(int s=0;s<sectors;s++){
+    float bearing=s*(MathF.Tau/sectors);
+    var direction=new Vector3(MathF.Sin(bearing),0,MathF.Cos(bearing));
+    var offset=new Vector3(direction.z,0,-direction.x)*.004f;
+    for(float height=lip+.004f;height<=lip+shortDrapeLimit;height+=.004f){
+     var p=direction*.10f+Vector3.up*height;
+     float middle=receiving.Touch(p,false,null,skin:true);
+     float a=receiving.Touch(p+offset,false,null,skin:true),b=receiving.Touch(p-offset,false,null,skin:true);
+     if(Math.Min(middle,Math.Min(a,b))<=.025f||receiving.Touch(p+Vector3.up*.004f,false,null,skin:true)<=.025f)continue;
+     rim[s]=(height,Math.Max(middle,Math.Max(a,b)));break;
+    }
+   }
+   var sectionRatios=new float[sectors];
+   Array.Fill(sectionRatios,1f);
+   int Sector(Vector3 p){
+    float angle=MathF.Atan2(p.x,p.z)*(sectors/MathF.Tau);
+    if(angle<0)angle+=sectors;
+    return (int)angle%sectors;
+   }
+   for(int i=0;i<rest.Length;i++){
+    if(pinned[i]||rest[i].y>lip+shortDrapeLimit*.35f)continue;
+    int sector=Sector(rest[i]);
+    float radius=Radius(rest[i]),available=rim[sector].Radius-gap;
+    if(radius>.025f&&available>.025f)
+     sectionRatios[sector]=Math.Min(sectionRatios[sector],available/radius);
+   }
+   var represented=sectionRatios.Where(r=>r<.99f).OrderBy(r=>r).ToArray();
+   var fitted=(Vector3[])pose.Clone();
+   if(rim.Count(section=>section.Radius>.025f)>=sectors*7/8&&represented.Length>=sectors/8){
+    float scale=Math.Clamp(represented[represented.Length/3],.38f,1);
+    float transition=.30f*inner.mesh.bounds.size.y;
+    // Transport the authored edge and neighboring folds together. Using
+    // the already-compressed vertices as the new reference compounds
+    // flattening at the lip, even if every local move is individually valid.
+    var target=(Vector3[])pose.Clone();
+    for(int i=0;i<pose.Length;i++){
+     var p=pose[i];var authored=rest[i];
+     float radius=Radius(authored);
+     if(pinned[i]||radius<=.025f||p.y>lip+transition)continue;
+     int sector=Sector(authored);
+     var a=rim[sector];var b=rim[(sector+1)%sectors];
+     float coverage=a.Radius>.025f&&b.Radius>.025f?1:0;
+     if(coverage==0){
+      int left=1,right=1;
+      while(left<7&&rim[(sector+sectors-left)%sectors].Radius<=.025f)left++;
+      while(right<7&&rim[(sector+right)%sectors].Radius<=.025f)right++;
+      if(left+right<=7)coverage=Mathf.SmoothStep(.42f,.86f,1-(Math.Min(left,right)-1)/3f);
+     }
+     if(coverage<=0)continue;
+     float weight=1f-Mathf.SmoothStep(0,1,Math.Clamp((authored.y-lip)/transition,0,1));
+     var resized=new Vector3(authored.x*Mathf.Lerp(1,scale,coverage),authored.y,authored.z*Mathf.Lerp(1,scale,coverage));
+     var placed=Vector3.Lerp(p,resized,weight);
+     float bodyRadius=floor.Touch(placed,false,null,skin:true);
+     if(bodyRadius>.025f&&Radius(placed)<bodyRadius+gap)continue;
+     target[i]=placed;
+    }
+    // Prefer the coherent authored fold motion. A single-vertex move can be
+    // blocked by its adjacent faces even when their shared motion is valid.
+    var coherent=(Vector3[])target.Clone();
+    if(KeepRenderedWinding(inner,geometry,coherent,pose))fitted=coherent;
+    else{
+     var moving=Enumerable.Range(0,pose.Length).Where(i=>(target[i]-pose[i]).sqrMagnitude>1e-12f)
+      .OrderByDescending(i=>(target[i]-pose[i]).sqrMagnitude).ToArray();
+     if(moving.Length!=0)AdvanceLinkedVertices(inner,source,geometry,pose,target,fitted,moving);
+    }
+   }
+   if(!fitted.SequenceEqual(pose)){pose=fitted;changed=true;}
+  }
+  if(!placementOnly)for(int i=0;i<pose.Length;i++){
    if(pinned[i]||travel[i]<2*gap||receiving.Touch(rest[i],false,null,skin:true)<=.025f)continue;
-   var p=original[i];
+   var p=pose[i];
    float pressure=Pressure(p);
    if(pressure<=0)continue;
    var inward=new Vector3(-p.x,0,-p.z).normalized;
@@ -3443,7 +3846,7 @@ static partial class CapeCollarCoverage59 {
     pose[i]=p;
    }
   }
-  if(!changed)return inner;
+  if(!changed||!KeepRenderedWinding(inner,geometry,pose,original)||pose.SequenceEqual(original))return inner;
   var positions=inner.basis.Select((p,i)=>p+pose[geometry.Weld[i]]-original[geometry.Weld[i]]).ToArray();
   var normals=new Vector3[positions.Length];var triangles=geometry.Triangles;
   for(int j=0;j<triangles.Length;j+=3){
@@ -3465,6 +3868,50 @@ static partial class CapeCollarCoverage59 {
   if(!entries.TryGetValue(identity,out var result))
    entries[identity]=result=SettleCoveredInner(inner,outer,body,completeBody,flexible,identity.Item2);
   return result;
+ }
+
+ // Later contact may move an already hidden fold, but cannot expose it
+ // through a region that was completely covered by a committed outer face.
+ internal static Part PreserveCommittedCoverage(Part current,Part proposed,IReadOnlyList<Part> covers){
+  if(current.basis.Length!=proposed.basis.Length||covers.Count==0)return proposed;
+  var topology=GarmentTopology59.GeometryFor(current);
+  var corners=topology.Triangles;
+  var start=current.basis;var end=proposed.basis;
+  var constrained=new bool[topology.Points.Length];
+  var surfaces=covers.Where(cover=>cover.mesh.bounds.Intersects(current.mesh.bounds))
+   .Select(cover=>recesses.GetValue(cover,part=>new Recess(part))).ToArray();
+  if(surfaces.Length==0)return proposed;
+  var candidates=new HashSet<int>();
+  for(int i=0;i<corners.Length;i+=3){
+   int a=corners[i],b=corners[i+1],c=corners[i+2];
+   if((start[a]-end[a]).sqrMagnitude+(start[b]-end[b]).sqrMagnitude+(start[c]-end[c]).sqrMagnitude<1e-10f)continue;
+   var middle=(start[a]+start[b]+start[c])/3f;
+   var radial=new Vector3(middle.x,0,middle.z).normalized;
+   if(radial.sqrMagnitude<.5f)continue;
+   var side=new Vector3(radial.z,0,-radial.x);
+   for(int sweep=-1;sweep<=1;sweep++){
+    var view=(radial+Vector3.up*.28f+side*(.55f*sweep)).normalized;
+    if(!surfaces.Any(cover=>cover.CoversVisibleContactFootprint(start[a],start[b],start[c],view,0,candidates)))continue;
+    if(surfaces.Any(cover=>cover.CoversVisibleContactFootprint(end[a],end[b],end[c],view,0,candidates)))continue;
+    constrained[topology.Weld[a]]=constrained[topology.Weld[b]]=constrained[topology.Weld[c]]=true;
+    break;
+   }
+  }
+  if(!constrained.Any(t=>t))return proposed;
+  var target=(Vector3[])topology.Points.Clone();
+  for(int i=0;i<start.Length;i++){
+   int weld=topology.Weld[i];
+   if(!constrained[weld])target[weld]=topology.Points[weld]+(end[i]-start[i]);
+  }
+  GarmentTopology59.GuardTurnovers(topology.Points,target,topology.Faces,stablePose:topology.Points,iterations:24);
+  var positions=new Vector3[start.Length];var normals=new Vector3[start.Length];
+  for(int i=0;i<start.Length;i++){
+   int weld=topology.Weld[i];
+   var delta=target[weld]-topology.Points[weld];
+   positions[i]=start[i]+delta;
+   normals[i]=(positions[i]-end[i]).sqrMagnitude<1e-10f?proposed.normals[i]:current.normals[i];
+  }
+  return new Part(proposed,positions,normals,proposed.mesh.name+"_CommittedCoverage");
  }
 
  static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,ConditionalWeakTable<Part,Dictionary<string,Part>>>>> coveredMixedFits=new();

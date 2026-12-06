@@ -36,11 +36,10 @@ static partial class Clothing59 {
  }
  static int Order(Apparel a)=>a.def.apparel.layers.Count==0?0:a.def.apparel.layers.Max(l=>l.drawOrder);
 
- static string MissingReason(Pawn p,Apparel a,List<Apparel> worn,string shape){
+ static string MissingReason(Pawn p,Apparel a,string shape){
   if(MissingFixture)return "test-missing-fit";
   if(!assets.TryGetValue(a.def.defName,out var asset))return RegistrationFailure(a.def.defName);
   asset=ForShape(asset,shape);
-  if(asset.Occupies.Length>0&&SharedApparel.SlotFailure(p,a,worn) is {} slotReason)return slotReason;
   // An optional fit basis is never an admission requirement.
   if(!AutomaticClothingFit59.Has(a.def.defName,shape)&&!asset.Fits.ContainsKey(shape)&&
      (asset.BaseModel==null||asset.BaseModel.anchor!="head"&&BodyVariants53.ReferenceBody(shape)==null))
@@ -50,10 +49,11 @@ static partial class Clothing59 {
  static string RegistrationFailure(string name)=>unavailableRegistrations.Contains(name)?"invalid-asset-registration":"unregistered";
  static bool MissingModel(string reason)=>reason is "unregistered" or "missing-body-fit" or "missing-selected-mesh" or "test-missing-fit";
  static bool RejectedFit(string reason)=>reason is "fit-rejected"||reason.StartsWith("layer fit rejected:",StringComparison.Ordinal);
- sealed record NativeOutfit(Apparel[] Worn,BodyTypeDef Body,Apparel[] Visible) {
+ sealed record NativeOutfit(Apparel[] Worn,BodyTypeDef Body,Apparel[] Visible,int Slots,long WearSequence) {
   internal bool Matches(Pawn pawn) {
    var current=pawn.apparel?.WornApparel;
-   if(current==null||current.Count!=Worn.Length||pawn.story?.bodyType!=Body)return false;
+   if(current==null||current.Count!=Worn.Length||pawn.story?.bodyType!=Body||
+    Slots!=SharedApparel.Revision()||WearSequence!=SharedApparel.WearRevision(pawn))return false;
    for(int i=0;i<Worn.Length;i++)if(current[i]!=Worn[i])return false;
    return true;
   }
@@ -69,19 +69,22 @@ static partial class Clothing59 {
   state.RejectedOriginals.Clear();
   state.Replacements.Clear();
   var available=selection.Worn.Where(a=>!missing.ContainsKey(a)).ToList();
-  foreach(var a in available)if(MissingReason(p,a,available,shape) is { } reason)missing[a]=reason;
+  foreach(var a in available)if(MissingReason(p,a,shape) is { } reason)missing[a]=reason;
+  IReadOnlyDictionary<Apparel,string> rejectedSlots;
   while(true){
-   // Retained-apparel-layer uses this resolver on the surviving appearance.
-   // This candidate only draws original styles, so the ordinary overload suffices.
-   var shown=missing.Count==0?original.ToList():ApparelVisibility59.Resolve(
-    selection.Worn.Where(a=>!missing.ContainsKey(a)).ToList()).Visible;
+   // Reallocate after a failed fit so losing an unavailable winner does
+   // not reserve its slots or leave the next valid garment invisible.
+   available=selection.Worn.Where(a=>!missing.ContainsKey(a)).ToList();
+   rejectedSlots=SharedApparel.ResolveSlots(p,available);
+   var shown=missing.Count==0&&rejectedSlots.Count==0?original.ToList():ApparelVisibility59.Resolve(
+    available.Where(a=>!rejectedSlots.ContainsKey(a)).ToList()).Visible;
    // A healthy retained layer still draws alongside the missing garment’s carton.
    state.Box=!state.UseCartonForMissing||!CartonReady(shape)||selection.BedOnly?null:
     original.Where(a=>missing.TryGetValue(a,out var reason)&&MissingModel(reason)&&Major(a,p)).OrderBy(Order).LastOrDefault();
    state.Print=state.Box==null?default:FrontArt(state.Box,p);
    if(state.Box!=null&&(!state.Print.Worn||state.Print.Area<=0)){state.Box=null;state.Print=default;}
    bool retry=false;
-   foreach(var a in shown)if(!state.Replacements.ContainsKey(a)&&MissingReason(p,a,shown,shape) is { } reason){missing[a]=reason;retry=true;}
+   foreach(var a in shown)if(!state.Replacements.ContainsKey(a)&&MissingReason(p,a,shape) is { } reason){missing[a]=reason;retry=true;}
    if(retry)continue;
    Build(p,shown,p.apparel.WornApparel,shape,baseBody,state);
    if(state.WaitingForFit){state.Shown=shown;break;}
@@ -89,7 +92,9 @@ static partial class Clothing59 {
    if(state.Items.FirstOrDefault(i=>i.Part==null) is { } empty){missing[empty.Apparel]="missing-selected-mesh";continue;}
    state.Shown=shown;break;
   }
-  state.Omitted=missing;state.Source=selection.Visible;state.Fault=MissingFixture;
+  state.Omitted=new Dictionary<Apparel,string>(missing);
+  foreach(var rejected in rejectedSlots)state.Omitted[rejected.Key]=rejected.Value;
+  state.Source=selection.Visible;state.Fault=MissingFixture;
   state.DrawItems=state.RejectedOriginals.Count==0?state.Items:state.Items.Concat(state.RejectedOriginals).ToArray();
   state.SkippedHead=selection.Worn.Any(a=>HeadCover(a)&&!state.Shown.Contains(a))&&!state.HasHeadgear;
   state.Style=state.Box?.StyleDef;state.PrintPath=state.Box?.WornGraphicPath;state.NativeBody=p.story?.bodyType;
@@ -97,13 +102,15 @@ static partial class Clothing59 {
   state.Sway=new CartonSway();
   // The native map renderer owns the whole pawn until all visible replacements
   // are ready. The host does not compose its native card per garment.
-  state.Native=state.WaitingForFit||original.Any(a=>a!=state.Box&&missing.TryGetValue(a,out var reason)
+  state.Native=state.WaitingForFit||original.Any(a=>a!=state.Box&&!rejectedSlots.ContainsKey(a)&&missing.TryGetValue(a,out var reason)
     &&!RejectedFit(reason)&&reason!="unsupported-head-combination")
     ?new NativeOutfit(p.apparel.WornApparel.ToArray(),p.story?.bodyType,
-      ApparelVisibility59.Resolve(selection.Worn.Where(a=>!missing.TryGetValue(a,out var why)||!RejectedFit(why)||
-        state.RejectedOriginals.Any(item=>item.Apparel==a)).ToList()).Visible.ToArray())
+      ApparelVisibility59.Resolve(selection.Worn.Where(a=>!rejectedSlots.ContainsKey(a)&&
+        (!missing.TryGetValue(a,out var why)||!RejectedFit(why)||
+         state.RejectedOriginals.Any(item=>item.Apparel==a))).ToList()).Visible.ToArray(),
+      SharedApparel.Revision(),SharedApparel.WearRevision(p))
     :null;
-  foreach(var kv in missing)AssetCompatibility.Note("apparel",kv.Key.def.defName,kv.Key==state.Box?"carton":null);
+  foreach(var kv in state.Omitted)AssetCompatibility.Note("apparel",kv.Key.def.defName,kv.Key==state.Box?"carton":null);
  }
  internal static string RenderedStyle(Pawn p,Apparel a)=>Get(p).Replacements.GetValueOrDefault(a,a.def.defName);
  internal static List<Apparel> RenderedApparel(Pawn p)=>Scoped(p)?Get(p).Shown:ApparelVisibility59.Get(p).Visible;
@@ -112,7 +119,8 @@ static partial class Clothing59 {
  internal static bool AllowsNativeRequest(Pawn pawn,Apparel item){
   if(outfits.TryGetValue(pawn,out var outfit)&&outfit.Native is { } native&&native.Matches(pawn))
    return Array.IndexOf(native.Visible,item)>=0;
-  return ApparelVisibility59.VisibleNative(pawn,item);
+  return ApparelVisibility59.VisibleNative(pawn,item)&&
+   (!Scoped(pawn)||pawn.apparel==null||SharedApparel.SlotFailure(pawn,item,pawn.apparel.WornApparel)==null);
  }
  internal static bool ShowsNativeItem(Pawn p,Apparel a){
   if(outfits.TryGetValue(p,out var outfit)&&outfit.Native is { } native&&native.Matches(p))

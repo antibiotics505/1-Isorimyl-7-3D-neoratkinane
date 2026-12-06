@@ -29,7 +29,7 @@ static partial class Clothing59 {
   public bool UseCartonForMissing,ShowOriginalOnFitRejection;public Apparel Box,FailedItem;public PrintArt Print;public CartonSway Sway;
   public readonly List<Item> RejectedOriginals=new();
   public Item[] DrawItems=Array.Empty<Item>();
-  public bool WaitingForFit;public int RetryAfter,OccupancyRevision;public bool Fault,SkippedHead;public BodyTypeDef NativeBody;public Part BaseBody;public ThingStyleDef Style;public string PrintPath,Ear;public Item[] MountedItems=Array.Empty<Item>();public WornMount[] StowedMounts=Array.Empty<WornMount>();public Asset WearingBodyAsset;public HandPlacement.Result Hands;public string Shape,Hair;public int AgeYears;public Gender Gender;public bool HasHeadgear,AutoFailure;public Item[] Items=Array.Empty<Item>();public GarmentEnvelope59[] Envelopes=Array.Empty<GarmentEnvelope59>();}
+  public bool WaitingForFit;public int RetryAfter,OccupancyRevision;public long SlotWearRevision;public bool Fault,SkippedHead;public BodyTypeDef NativeBody;public Part BaseBody;public ThingStyleDef Style;public string PrintPath,Ear;public Item[] MountedItems=Array.Empty<Item>();public WornMount[] StowedMounts=Array.Empty<WornMount>();public Asset WearingBodyAsset;public HandPlacement.Result Hands;public string Shape,Hair;public int AgeYears;public Gender Gender;public bool HasHeadgear,AutoFailure;public Item[] Items=Array.Empty<Item>();public GarmentEnvelope59[] Envelopes=Array.Empty<GarmentEnvelope59>();}
  static readonly Dictionary<string,Asset> assets=new();
  internal static bool HasNativeDyeAsset(ThingDef def)=>def!=null&&(assets.ContainsKey(def.defName)||unavailableRegistrations.Contains(def.defName));
  static readonly HashSet<string> unavailableRegistrations=new();
@@ -248,11 +248,11 @@ static partial class Clothing59 {
   var baseBody=CurrentOutfitBody(p);
   if(state.WaitingForFit&&Time.frameCount>=state.RetryAfter||state.Source!=selection.Visible||shape!=state.Shape||state.Hair!=p.story?.hairDef?.defName||
       state.AgeYears!=(p.ageTracker?.AgeBiologicalYears??0)||state.Gender!=p.gender||
-     state.NativeBody!=p.story?.bodyType||state.OccupancyRevision!=EquipmentMountSlots59.OccupancyRevision||!ReferenceEquals(state.BaseBody,baseBody)||state.Fault!=MissingFixture||state.UseCartonForMissing!=UseCartonForMissing||
+     state.NativeBody!=p.story?.bodyType||state.OccupancyRevision!=EquipmentMountSlots59.OccupancyRevision||state.SlotWearRevision!=SharedApparel.WearRevision(p)||!ReferenceEquals(state.BaseBody,baseBody)||state.Fault!=MissingFixture||state.UseCartonForMissing!=UseCartonForMissing||
      state.ShowOriginalOnFitRejection!=ShowOriginalOnFitRejection||
      state.Style!=state.Box?.StyleDef||state.PrintPath!=state.Box?.WornGraphicPath||
      (state.HasHeadgear||state.SkippedHead)&&EarSourceVisibility.Variant(p) is { } ear&&state.Ear!=ear){
-   ResolveAppearance(p,selection,shape,baseBody,state);state.BaseBody=baseBody;state.OccupancyRevision=EquipmentMountSlots59.OccupancyRevision;
+   ResolveAppearance(p,selection,shape,baseBody,state);state.BaseBody=baseBody;state.OccupancyRevision=EquipmentMountSlots59.OccupancyRevision;state.SlotWearRevision=SharedApparel.WearRevision(p);
    return true;
   }
   return false;
@@ -263,7 +263,11 @@ static partial class Clothing59 {
   if(!Scoped(p)||p.apparel==null)return;
   var worn=new List<Apparel>(p.apparel.WornApparel);string shape=BodyProfile53.Read(p).Shape;
   var baseBody=CurrentOutfitBody(p);
-  void Prepare(){var visible=ApparelVisibility59.Resolve(worn).Visible;if(visible.All(a=>MissingReason(p,a,visible,shape)==null))Build(p,visible,worn,shape,baseBody,new Outfit());}
+  void Prepare(){
+   var rejected=SharedApparel.ResolveSlots(p,worn);
+   var visible=ApparelVisibility59.Resolve(worn.Where(item=>!rejected.ContainsKey(item)).ToList()).Visible;
+   if(visible.All(a=>MissingReason(p,a,shape)==null))Build(p,visible,worn,shape,baseBody,new Outfit());
+  }
   if(wear){
    // Native Wear drops incompatible garments in reverse worn order during its
    // delay. Warm those intermediate outfits as well as the final one.
@@ -359,6 +363,7 @@ static partial class Clothing59 {
    var body=selection.Body;var lower=new List<Part>();
    state.WearingBodyAsset=selection.BodyAsset;
    var clothingSupports=UnityData.IsInMainThread&&state.Box==null?new List<int>():null;
+   Dictionary<(int Lower,int Cover),Part> drapePlacements=null;
    // Contact changes for the free rim must remain within the attachment's
    // potential support chain. Reuse the actual layer order and authored bounds.
    var attachmentSupports=new bool[items.Length];
@@ -476,12 +481,13 @@ static partial class Clothing59 {
        var softCover=item.SurfaceDefinitions?.Select(surface=>OpaqueCloth(surface.material)&&surface.opacity==1).ToArray();
        if(!rigidOuter&&!(softCover?.Any(canMove=>canMove)??item.Asset.YieldingCloth))continue;
        bool attachmentOnArmor=rigidInner&&IsWornAttachment(item);
-       var covering=attachmentOnArmor?outerSource:CapeCollarCoverage59.PlaceShoulders(outerSource,innerSource,baseBody);
+       var covering=attachmentOnArmor?outerSource:CapeCollarCoverage59.PlaceShoulders(outerSource,innerSource,baseBody,
+        sizeOverRigidSupport:rigidInner&&!rigidOuter);
        // This is assembly, before the inner slot yields or any draw geometry
        // is cropped. Cloth may settle over rigid support while keeping its hem.
        if(!rigidOuter){
-         if(!attachmentOnArmor&&item.Variant=="base")
-          covering=CapeCollarCoverage59.FitCoveringLayer(covering,innerSource,softCover);
+         if(!attachmentOnArmor&&(rigidInner||item.Variant=="base"))
+          covering=CapeCollarCoverage59.FitCoveringLayer(covering,innerSource,softCover,rigidSupport:rigidInner);
          if(attachmentOnArmor)
           // A soft layer may already be shaped by the garment beneath the armor.
           // Use the solved armor as its next support, retaining earlier placement.
@@ -518,7 +524,11 @@ static partial class Clothing59 {
        }
        continue;
       }
-      var fitted=CapeCollarCoverage59.FitCoveredUnderlayer(innerSource,outerSource,body,baseBody,mixed?innerSlots:null);
+      var initial=innerSource;
+      if(!IsWornAttachment(item)&&FullyOpaqueCover(item,recognizeMaterialMasks:true))
+       initial=CapeCollarCoverage59.FitLowerLip(innerSource,outerSource,baseBody,innerSource,mixed?innerSlots:null,placementOnly:true);
+      if(!ReferenceEquals(initial,innerSource))(drapePlacements??=new())[(supportIndex,i)]=initial;
+      var fitted=CapeCollarCoverage59.FitCoveredUnderlayer(initial,outerSource,body,baseBody,mixed?innerSlots:null);
       if(!ReferenceEquals(innerSource,fitted)){
        lower[index]=fitted;
        inner.Part=fitted;
@@ -531,7 +541,7 @@ static partial class Clothing59 {
       // Keep the attachment shell for measured residual contact before the free-edge pass.
       var outerFit=IsWornAttachment(item)||attachmentSupports[i]?
        outerSource:CapeCollarCoverage59.FitCoveringLayer(outerSource,fitted,flexible);
-      var settled=CapeCollarCoverage59.SettleCoveredPair(fitted,outerFit,body,baseBody,mixed?innerSlots:null,innerSource);
+      var settled=CapeCollarCoverage59.SettleCoveredPair(fitted,outerFit,body,baseBody,mixed?innerSlots:null,initial);
       if(!ReferenceEquals(settled,fitted)){
        lower[index]=settled;
        inner.Part=settled;
@@ -540,12 +550,13 @@ static partial class Clothing59 {
        if(FollowsBreast(innerSource))breastParts.TryAdd(settled,breastMotionMarker);
       }
       outerFit=CapeCollarCoverage59.FitResidualCover(outerFit,outerSource,settled,flexible);
-      var lipFit=CapeCollarCoverage59.FitLowerLip(settled,outerFit,baseBody,innerSource,mixed?innerSlots:null);
+      var lipFit=CapeCollarCoverage59.FitLowerLip(settled,outerFit,baseBody,initial,mixed?innerSlots:null,
+       sizeAlreadyPlaced:!ReferenceEquals(initial,innerSource));
       // Solve contact using both settled surfaces. Ordering corrections at
       // commit cannot invalidate a previous contact stage or its cache.
       outerFit=CapeCollarCoverage59.ProtectCommittedSheetOrder(outerSource,outerFit);
-      lipFit=CapeCollarCoverage59.ProtectCommittedSheetOrder(innerSource,lipFit,outerFit);
-      lipFit=CapeCollarCoverage59.KeepProjectedClothOrder(innerSource,lipFit,outerFit,baseBody,mixed?innerSlots:null,flexible);
+      lipFit=CapeCollarCoverage59.ProtectCommittedSheetOrder(initial,lipFit,outerFit);
+      lipFit=CapeCollarCoverage59.KeepProjectedClothOrder(initial,lipFit,outerFit,baseBody,mixed?innerSlots:null,flexible);
       if(!ReferenceEquals(lipFit,settled)){
        lower[index]=lipFit;
        inner.Part=lipFit;
@@ -573,6 +584,7 @@ static partial class Clothing59 {
    }
    if(clothingSupports!=null&&!state.WaitingForFit&&!state.AutoFailure){
     var beforeReconciliation=items.Select(piece=>piece.Part).ToArray();
+    var committedCovers=new List<Part>[items.Length];
     foreach(var upperRow in selection.Ordered.Reverse()){
      var cover=items[upperRow.Index];
      if(cover.Part?.anchor!="body"||cover.Asset.Mount!=null||state.Replacements.ContainsKey(cover.Apparel)||
@@ -586,13 +598,26 @@ static partial class Clothing59 {
       bool rigid=IsRigidFit(below);
       if(rigid&&IsWornAttachment(cover))continue;
       if(panels!=null||rigid){
-       fit=CapeCollarCoverage59.FitPanelsUnderCloth(current,cover.Part,body,panels);
+       // Keep the installed silhouette when cloth encloses a rigid panel.
+       // After outer fitting, correct only the remaining enclosed contacts.
+       fit=IsRigidFit(cover)?CapeCollarCoverage59.FitPanelsUnderCloth(current,cover.Part,body,panels):
+        CapeCollarCoverage59.FitCoveredPanelResidual(current,cover.Part,baseBody);
       }else{
        var soft=surfaces?.Select(surface=>OpaqueCloth(surface.material)&&surface.opacity==1).ToArray();
        if(!(soft?.Any(x=>x)??below.Asset.YieldingCloth))continue;
-       fit=CapeCollarCoverage59.SettleCoveredPair(current,cover.Part,body,baseBody,soft,below.PreContactPart);
+       // Use the actual initial drape of this layer pair. Resetting its
+       // reference to the earlier unsized cloth can reopen the fitted hem.
+       var reference=drapePlacements?.GetValueOrDefault((belowIndex,upperRow.Index))??below.PreContactPart;
+       fit=CapeCollarCoverage59.SettleCoveredPair(current,cover.Part,body,baseBody,soft,reference);
         if(IsRigidFit(cover)&&FullyOpaqueCover(cover,recognizeMaterialMasks:true))
          fit=CapeCollarCoverage59.ResolveRigidFootprints(fit,cover.Part,baseBody,soft);
+      }
+      if(panels==null&&!rigid){
+       var earlier=committedCovers[belowIndex];
+       if(earlier!=null&&!ReferenceEquals(fit,current))
+        fit=CapeCollarCoverage59.PreserveCommittedCoverage(current,fit,earlier);
+       if(FullyOpaqueCover(cover))
+        (committedCovers[belowIndex]??=new()).Add(cover.Part);
       }
       if(ReferenceEquals(fit,current))continue;
       int index=lower.IndexOf(current);if(index>=0)lower[index]=fit;

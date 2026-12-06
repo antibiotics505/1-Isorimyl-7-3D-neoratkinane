@@ -60,7 +60,12 @@ public static partial class EquipmentMountSlots59 {
   Place(body,requests,nearby,null);
 
  internal static IReadOnlyList<EquipmentMountResult59> Place(EquipmentMountBody59 body,
-    IEnumerable<EquipmentMountRequest59> requests,IReadOnlyList<Bounds> nearby,Action<string> onPlacementFault){
+    IEnumerable<EquipmentMountRequest59> requests,IReadOnlyList<Bounds> nearby,Action<string> onPlacementFault)=>
+  PlaceCompletedOutfit(body,requests,nearby,onPlacementFault,null);
+
+ internal static IReadOnlyList<EquipmentMountResult59> PlaceCompletedOutfit(EquipmentMountBody59 body,
+    IEnumerable<EquipmentMountRequest59> requests,IReadOnlyList<Bounds> nearby,Action<string> onPlacementFault,
+    IReadOnlyList<Bounds> fittedLayers){
   ArgumentNullException.ThrowIfNull(requests);
   ArgumentNullException.ThrowIfNull(nearby);
   var occupiedPoints=new HashSet<string>(StringComparer.Ordinal);
@@ -97,6 +102,12 @@ public static partial class EquipmentMountSlots59 {
    try{
     var siblings=slot.Clearance==BackClearance?back.Where(other=>other.Area==slot.Area).ToArray():Array.Empty<PlacedBack>();
     bool clear=Compose(body,item,obstacles,siblings,out var placement);
+    if(!clear&&slot.Clearance==BackClearance&&fittedLayers!=null&&
+     TrySeatBehindFittedLayers(item.Rest,fittedLayers,out var seated)){
+     // Fit the mount to the actual lower layer first; its declared extra travel
+     // still limits clearance from other mounts and unrelated keep-out bounds.
+     clear=Compose(body,item with {Rest=seated},obstacles,siblings,out placement);
+    }
     if(!clear)placement=item.Rest;
     if(slot.ExclusivePoint!=null)occupiedPoints.Add(slot.ExclusivePoint);
     results.Add(new(item.Item.ItemId,item.Item.SlotId,placement,clear));
@@ -156,8 +167,39 @@ public static partial class EquipmentMountSlots59 {
 
  static bool Finite(Vector3 p)=>float.IsFinite(p.x)&&float.IsFinite(p.y)&&float.IsFinite(p.z);
 
+ const float ClearanceGap=.004f;
+ // Walk only the connected intersection interval containing the rest pose.
+ // A detached obstacle behind the nearest clear seat must not move that seat.
+ static bool TrySeatBehindFittedLayers(EquipmentMountPlacement59 rest,IReadOnlyList<Bounds> layers,
+   out EquipmentMountPlacement59 seated){
+  seated=default;
+  var intervals=new List<(float Start,float End)>();
+  foreach(var part in rest.Shape)
+   foreach(var layer in layers){
+    if(!Finite(layer.center)||!Finite(layer.size))continue;
+    var delta=part.center-layer.center;
+    var limit=part.extents+layer.extents;
+    if(Mathf.Abs(delta.x)>=limit.x+ClearanceGap||Mathf.Abs(delta.y)>=limit.y+ClearanceGap)continue;
+    float start=delta.z-limit.z-ClearanceGap,end=delta.z+limit.z+ClearanceGap;
+    if(end>0f&&float.IsFinite(start)&&float.IsFinite(end))intervals.Add((start,end));
+   }
+  intervals.Sort((a,b)=>a.Start.CompareTo(b.Start));
+  float rear=0f;
+  foreach(var interval in intervals){
+   if(interval.Start>=rear)break;
+   rear=Math.Max(rear,interval.End);
+  }
+  if(rear<=0f)return false;
+  // Step slightly beyond the contact plane to absorb float round-off, keeping
+  // that allowance tied to the existing clearance tolerance.
+  var shift=new Vector3(0,0,-rear-ClearanceGap/16f);
+  seated=new(rest.Anchor with {Position=rest.Anchor.Position+shift},
+   rest.Shape.Select(part=>new Bounds(part.center+shift,part.size)).ToArray());
+  return true;
+ }
+
  static bool Intersects(Bounds part,Vector3 shift,Bounds other){
-  const float gap=.004f;
+  const float gap=ClearanceGap;
   var distance=part.center+shift-other.center;
   var limit=part.extents+other.extents;
   return Mathf.Abs(distance.x)<limit.x+gap&&Mathf.Abs(distance.y)<limit.y+gap&&

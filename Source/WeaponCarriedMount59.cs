@@ -77,7 +77,7 @@ public static partial class WeaponEquipment59 {
      new State{Item=item,Asset=asset});
   }
   var accepted=new HashSet<string>(StringComparer.Ordinal);
-  var placements=EquipmentMountSlots59.Place(frame,requests,nearby,KeepAutomaticMount);
+  var placements=EquipmentMountSlots59.PlaceCompletedOutfit(frame,requests,nearby,KeepAutomaticMount,fittedLayers:nearby);
   foreach(var resolved in placements){
    accepted.Add(resolved.ItemId);
    if(apparelById.TryGetValue(resolved.ItemId,out var apparel)){
