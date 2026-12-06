@@ -10,10 +10,13 @@ internal static class EmoteComposite
 {
     const int Size=320, MaxDraws=4096;
     readonly record struct Surface(Mesh Mesh, Matrix4x4 Matrix, Material Ink);
+    readonly record struct CompositeInputs(Camera Camera,Matrix4x4 Projection,Matrix4x4 View,Rect Viewport,
+        int Width,int Height,float UiScale,int SurfaceCount);
+    static CompositeInputs lastComposite;
     sealed class Slot
     {
         internal RenderTexture Target;
-        internal Material Art; internal int WorldChatFrame=-1;
+        internal Material Art; internal int WorldChatFrame=-1,RenderedFrame=-1;
         internal Matrix4x4 Model;
         internal Vector4 Scale;
         internal Rect ScreenRect;
@@ -285,9 +288,17 @@ internal static class EmoteComposite
 
             s.CarryAnchor=anchor;
         }
-        s.Face=face;s.Start=face.emote.start;s.PawnId=pawn.thingIDNumber;s.Model=model;s.Scale=props.GetVector("_ScreenScale");
-        s.WorldChatFrame=-1;s.Row=face.emote.row;s.Phase=phase;s.Fallback=fallback;s.LegacyTile=props.GetVector("_Tile");
-        s.Art.SetFloat("_Opacity",props.GetFloat("_Opacity"));quad=mesh;
+        var scale=props.GetVector("_ScreenScale");
+        var tile=props.GetVector("_Tile");
+        float opacity=props.GetFloat("_Opacity");
+        // A later request can replace a slot between two repaints of the same game frame.
+        if(s.PawnId!=pawn.thingIDNumber || s.Face!=face || s.Start!=face.emote.start ||
+            s.Row!=face.emote.row || s.Phase!=phase || s.Fallback!=fallback || !s.LegacyTile.Equals(tile) ||
+            !s.Model.Equals(model) || !s.Scale.Equals(scale) || s.Art.GetFloat("_Opacity")!=opacity)
+            s.RenderedFrame=-1;
+        s.Face=face;s.Start=face.emote.start;s.PawnId=pawn.thingIDNumber;s.Model=model;s.Scale=scale;
+        s.WorldChatFrame=-1;s.Row=face.emote.row;s.Phase=phase;s.Fallback=fallback;s.LegacyTile=tile;
+        s.Art.SetFloat("_Opacity",opacity);quad=mesh;
     }
     static void ChangeMap(Map current)
     {
@@ -831,6 +842,12 @@ internal static class EmoteComposite
         if(update&&pawnLabelFrame==Time.frameCount&&externalDrawFrame==Time.frameCount)
             pawnLabels.AddRange(externalBubbleRects);
         EmoteBudget.Refresh();var src=Find.Camera;
+        if(src==null)return;
+        var inputs=new CompositeInputs(src,src.projectionMatrix,src.worldToCameraMatrix,src.pixelRect,
+            Screen.width,Screen.height,Prefs.UIScale,surfaces.Count);
+        if(!update && inputs!=lastComposite)
+            for(int i=0;i<count;i++)slots[i].RenderedFrame=-1;
+        lastComposite=inputs;
         for(int i=0;i<count;i++){
             var s=slots[i];
             if(!EmoteBudget.Owns(s.PawnId)||s.WorldChatFrame==Time.frameCount)continue;
@@ -838,7 +855,7 @@ internal static class EmoteComposite
             float w=s.Scale.x*Screen.width*.5f,h=s.Scale.y*Screen.height*.5f;
             var visible=new Rect(at.x+s.Scale.z*Screen.width*.5f-w*.5f,at.y-s.Scale.w*Screen.height*.5f-h*.5f,w,h);
             if(at.z<=0f || !src.pixelRect.Overlaps(visible))continue;
-            if(update){
+            if(s.RenderedFrame!=Time.frameCount){
                 ResolvePlacement(s,src,at,w,h,visible,pawnLabels,pawnLabelFrame==Time.frameCount,
                     out float x,out float y,out float screenX,out float screenY,out s.ScreenRect);
                 float rx=(float)Screen.width/Size,ry=(float)Screen.height/Size;
@@ -861,6 +878,7 @@ internal static class EmoteComposite
                     s.Art.mainTexture=null; // Keep the rendered target without retaining the source page.
                 }
                 if(view!=ViewGeneration || map!=Find.CurrentMap)return;
+                s.RenderedFrame=Time.frameCount;
             }
             if(s.ScreenRect.width<=0)continue;
             ref var tracker=ref s.Face.emote;
