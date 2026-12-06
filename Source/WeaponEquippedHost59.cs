@@ -206,10 +206,11 @@ public static partial class WeaponEquipment59 {
    var glow=typeof(Api).Assembly.GetType("IsoRim.IsoGlow",true);
    submitOwn=AccessTools.DeclaredMethod(models,"SubmitOwn",new[]{typeof(Mesh),typeof(Material),typeof(Matrix4x4),
     typeof(MaterialPropertyBlock),typeof(FigureMeshFlags),typeof(int),typeof(float)});
-   sceneDraw=AccessTools.DeclaredMethod(glow,"DrawLit",new[]{typeof(Mesh),typeof(Matrix4x4),typeof(Material),
+   var drawLit=AccessTools.DeclaredMethod(glow,"DrawLit",new[]{typeof(Mesh),typeof(Matrix4x4),typeof(Material),
     typeof(int),typeof(MaterialPropertyBlock),typeof(int),typeof(bool)});
-   if(submitOwn?.ReturnType!=typeof(void)||sceneDraw?.ReturnType!=typeof(void)||
-      PatchProcessor.GetOriginalInstructions(submitOwn).Count(i=>i.Calls(sceneDraw))!=1)return false;
+   sceneDraw=drawLit;
+   if(submitOwn?.ReturnType!=typeof(void)||drawLit?.ReturnType!=typeof(void)||
+      PatchProcessor.GetOriginalInstructions(submitOwn).Count(i=>i.Calls(drawLit))!=1)return false;
   harmony.Patch(submitOwn,prefix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(EnterSurface)){priority=Priority.First},
    finalizer:new HarmonyMethod(typeof(WeaponEquipment59),nameof(LeaveSurface)));
   harmony.Patch(sceneDraw,postfix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(RecordSceneSurface)));
