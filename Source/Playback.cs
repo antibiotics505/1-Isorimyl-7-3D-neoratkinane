@@ -168,7 +168,7 @@ public partial class PlaybackMod:Mod {
  }
  static void InitWithCompatibleStereoisomer(){
   if(!HasStereoisomerBehaviorContract()){
-   Log.ErrorOnce("[RatkinFacePlayback] Stereoisomer does not provide the required apparel contact V1 contract. Install a compatible Stereoisomer package. The original renderer remains active.",unchecked((int)0xA97C9762));
+   Log.ErrorOnce("[RatkinFacePlayback] Stereoisomer does not provide the required apparel contact V1 and fit cache V2 contracts. Install a compatible Stereoisomer package. The original renderer remains active.",unchecked((int)0xA97C9762));
    return;
   }
   Init();
@@ -182,7 +182,21 @@ public partial class PlaybackMod:Mod {
    typeof(IEnumerable<(object,Func<(Vector3[],int[])>)>),typeof(string),typeof(string),typeof(System.Threading.CancellationToken)};
   var method=contact.GetMethod("FitRigid",BindingFlags.Public|BindingFlags.Static,null,parameterTypes,null);
   var result=typeof(ValueTuple<,,,,>).MakeGenericType(typeof(Vector3[]),typeof(Vector3[]),diagnostic.MakeArrayType(),typeof(bool),typeof(string));
-  return method?.ReturnType==result;
+  if(method?.ReturnType!=result)return false;
+  var storage=contact.Assembly.GetType("SharedFigureRuntime.Contracts.FitCacheDatabaseV2",throwOnError:false);
+  var codec=contact.Assembly.GetType("SharedFigureRuntime.Contracts.FitPayloadCodecV2",throwOnError:false);
+  var busy=contact.Assembly.GetType("SharedFigureRuntime.Contracts.FitCacheBusyException",throwOnError:false);
+  if(storage==null||codec==null||busy?.GetProperty("ObservedEpoch")?.PropertyType!=typeof(long?))return false;
+  var bytes=typeof(byte[]);var text=typeof(string);var epoch=typeof(long);var integer=typeof(int);
+  var merge=typeof(Func<byte[],byte[]>);var token=typeof(System.Threading.CancellationToken);
+  return storage.GetConstructor(new[]{text})!=null&&
+   storage.GetMethod("ReadCurrent",new[]{text,text,integer,epoch.MakeByRefType(),bytes.MakeByRefType()})?.ReturnType==bytes&&
+   storage.GetMethod("WriteWithHistory",new[]{text,text,integer,epoch,bytes,bytes,bytes,bytes,token,typeof(bool),bytes,merge})?.ReturnType==typeof(bool)&&
+   storage.GetMethod("EnterLoadTransition",Type.EmptyTypes)?.ReturnType==typeof(IDisposable)&&
+   storage.GetMethod("ReceiptsWithHistory",new[]{epoch,text,integer})!=null&&
+   storage.GetMethod("MergeRecent",new[]{merge,epoch,token})!=null&&
+   codec.GetMethod("Pack",new[]{bytes,bytes})?.ReturnType==typeof(ValueTuple<byte[],byte[]>)&&
+   codec.GetMethod("Unpack",new[]{bytes,bytes})?.ReturnType==bytes;
  }
  static void Init(){try{
   var figureRace=BodyProfile53.FigureRace();if(figureRace==null)return;
@@ -277,6 +291,7 @@ public partial class PlaybackMod:Mod {
  }
  // Observe equipment after this provider has hidden the original body in the same figure pass.
  static void DrawOwnedFigure(FigureFrame frame){
+  if(Clothing59.Fallback(frame.Pawn))return;
   Draw(frame);
   if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame);
  }
@@ -292,7 +307,7 @@ public partial class PlaybackMod:Mod {
    EarSides earSides=EarSides.None;
    if(EarAssetCatalog.Requested){
     var state=EarSourceVisibility.Read(f,false,Clothing59.SkipsHead(f.Pawn));
-    state=state with {FitValidated=EarAssetCatalog.HasFit(f.Pawn),GearAdapted=Clothing59.HeadgearAdapted(f.Pawn),GearShown=state.GearShown&&!Clothing59.SkipsHead(f.Pawn)};
+    state=state with {FitValidated=EarAssetCatalog.HasFit(f.Pawn),GearAdapted=Clothing59.HeadgearAdapted(f.Pawn),GearShown=Clothing59.HeadgearVisible(f)&&!Clothing59.SkipsHead(f.Pawn)};
     var route=EarVisibilityPolicy.Resolve(state);EarAssetCatalog.LastRoute[f.Pawn.thingIDNumber]=route;
     earSides=EarVisibilityPolicy.DrawSides(state);EarAssetCatalog.LastDrawn[f.Pawn.thingIDNumber]=earSides;
     if(route==EarRenderRoute.OriginalRenderer&&(state.ForeignRendererClaimsPawn||!state.PawnInWorld))return;
@@ -333,7 +348,7 @@ public partial class PlaybackMod:Mod {
     var p=BodyVariants53.Resolve(FaceLive47.Resolve(originalPart,face),bodyVariant53);if(!FaceLive47.DrawVisible(p,face) || UnsupportedParts.HideEye(unsupported,originalPart.mesh.name))continue;
     var slot=p.module.Owner.slot;
     if(slot=="head")HeadwearRuntime59.HeadSurface(f.Pawn,BodyVariants53.Resolve(FaceLive47.ResolveHeadBinding(originalPart,face),bodyVariant53));
-    if((slot=="hair"&&!f.HairShown&&!HeadwearRuntime59.KeepHair&&!Clothing59.SkipsHead(f.Pawn))||
+    if((slot=="hair"&&!Clothing59.HairVisible(f)&&!HeadwearRuntime59.KeepHair&&!Clothing59.SkipsHead(f.Pawn))||
        HeadwearRuntime59.CoversSlot(slot)){
      if(slot=="hair")HairMotionRuntime.ClearHiddenHair(f.Pawn);
      continue;

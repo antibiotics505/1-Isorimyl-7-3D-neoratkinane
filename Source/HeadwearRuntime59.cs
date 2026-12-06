@@ -17,6 +17,8 @@ static class HeadwearRuntime59 {
  static readonly Dictionary<(Asset,Mesh,Part),Part> hats=new();
  static readonly Dictionary<(Asset,Part),Part> pins=new();
  sealed record Wearing(Part Standing,Part Downed,bool Pass);
+ sealed class DownedSupport { internal float Angle; internal Part Local; }
+ static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,DownedSupport> downedSupports=new();
  static readonly Dictionary<string,Wearing> outfits=new();
  public static bool Has(string def)=>assets.ContainsKey(def);
  internal static bool HasBodyDrape(string def,string shape)=>
@@ -94,6 +96,7 @@ static class HeadwearRuntime59 {
   ((a.Fit.rigidHelmet&&a.Fit.hairRim==null)||HairAssetCatalog.Selected(p)!=null)&&EarAssetCatalog.Requested&&(a.Ears.Count==0||a.Ears.ContainsKey(EarSourceVisibility.ExpectedVariant(p)));
  public static bool Supported(Pawn p,List<RimWorld.Apparel> worn)=>worn.All(a=>SupportsItem(p,a));
  public static void Begin(FigureFrame f){
+  Clothing59.ObserveHeadVisibility(f);
   activePawn=f.Pawn;active=null;activeShell=null;activeHead=null;activeShellSlots=0;activePlacement=Matrix4x4.identity;
   if(f.HeadHidden)return;
   foreach(var item in Clothing59.RenderedApparel(f.Pawn)
@@ -102,7 +105,7 @@ static class HeadwearRuntime59 {
    .OrderByDescending(item=>item.def.apparel.layers.Max(layer=>layer.drawOrder)).ThenBy(item=>item.thingIDNumber)){
    assets.TryGetValue(Clothing59.RenderedStyle(f.Pawn,item),out var profile);
    var shell=Clothing59.WornHeadwearPart(f.Pawn,item,profile?.Fit.rigidHelmet==true,out ulong slots);
-   if(!f.HeadgearShown&&(shell?.anchor!="body"||!f.BodyShown||!BedRest.BodyUnderCover(f)))continue;
+   if(!Clothing59.HeadgearVisible(f)&&(shell?.anchor!="body"||!f.BodyShown||!BedRest.BodyUnderCover(f)))continue;
    if(shell==null&&profile==null)continue;
    // A shell and its settings come from one equipped item. Face accessories
    // cannot supply a shell merely because their frames use opaque metal.
@@ -242,8 +245,11 @@ static class HeadwearRuntime59 {
    for(int i=0;i<output.Length;i++){int node=a.Drape.renderMap[i];var q=fitted[node];output[i]=new(q.X,q.Y,q.Z);if(a.Rest[node].Y<a.Drape.capHeight&&normals[node].LengthSquared()>1e-12f){var n=N.Normalize(normals[node]);outputNormals[i]=new(n.X,n.Y,n.Z);}}
    var result=new Part(source,output,outputNormals,source.mesh.name+"_"+hair.name+"_HairDrape");hats.Add((a,hair,source),result);GarmentBuilds++;return result;
  }
- public static bool TryFit(Pawn pawn,string def,Part source,Part body,Part[] visible,out Part standing,out Part downed){
-  standing=source;downed=null;if(!assets.TryGetValue(def,out var a)||a.Fit.rigidHelmet)return true;
+ public static bool TryFit(Pawn pawn,string def,Part source,Part body,Part[] visible,out Part standing,out Part downed)=>
+  TryFit(pawn,def,source,body,visible,out standing,out downed,null,out _);
+ internal static bool TryFit(Pawn pawn,string def,Part source,Part body,Part[] visible,out Part standing,out Part downed,
+    Action changed,out AutomaticClothingFit59.Result pending){
+  pending=null;standing=source;downed=null;if(!assets.TryGetValue(def,out var a)||a.Fit.rigidHelmet)return true;
   if(a.PinOffset is Vector3 offset){
    if(!pins.TryGetValue((a,source),out standing)){
     standing=new Part(source,source.basis.Select(v=>v+offset).ToArray(),source.normals,source.mesh.name+"_ScalpPin");
@@ -255,7 +261,8 @@ static class HeadwearRuntime59 {
   string shape=BodyProfile53.Read(pawn).Shape;if(!AutomaticClothingFit59.Has(def,shape))return true;
   string key=hat.mesh.GetInstanceID()+":"+body.mesh.GetInstanceID()+":"+string.Join(",",visible.Select(p=>p.mesh.GetInstanceID()));
   if(!outfits.TryGetValue(key,out var state)){
-   var up=AutomaticClothingFit59.Fit(def,shape,body,visible,hat,false);
+   var up=AutomaticClothingFit59.Fit(def,shape,body,visible,hat,false,changed:changed);
+   if(up.Pending){pending=up;return false;}
    // User deferred Veil downed deformation: preserve its fitted standing
    // shape and let the existing head matrix carry it rigidly in either posture.
    if(HasBodyDrape(def,shape)){
@@ -263,9 +270,20 @@ static class HeadwearRuntime59 {
     Log.Message("[Headwear59 body] "+def+"/"+pawn.story.hairDef.defName+" standing="+up.Pass+" downed=standing-shape reasons="+up.Reason);
    }else{
    var neck=new Vector3(0,1.744f*.46f,.014f);
-   var inverse=(Matrix4x4.Translate(neck)*Matrix4x4.Rotate(Quaternion.AngleAxis(PlaybackMod.DownedHeadTuck,Vector3.right))*Matrix4x4.Translate(-neck)).inverse;
-   Part Local(Part part)=>new Part(part,part.basis.Select(v=>inverse.MultiplyPoint3x4(v)).ToArray(),part.normals.Select(v=>inverse.MultiplyVector(v)).ToArray(),part.mesh.name+"_HeadwearDownedSupport");
-   var down=AutomaticClothingFit59.Fit(def,shape,Local(body),visible.Select(Local).ToArray(),hat,false);
+   float angle=PlaybackMod.DownedHeadTuck;
+   var inverse=(Matrix4x4.Translate(neck)*Matrix4x4.Rotate(Quaternion.AngleAxis(angle,Vector3.right))*Matrix4x4.Translate(-neck)).inverse;
+   Part Local(Part part){
+    // A pending fit requests these same rest meshes again on its repaint.
+    var support=downedSupports.GetValue(part,static _=>new DownedSupport());
+    if(support.Local==null||support.Angle!=angle){
+     support.Local=new Part(part,part.basis.Select(v=>inverse.MultiplyPoint3x4(v)).ToArray(),
+      part.normals.Select(v=>inverse.MultiplyVector(v)).ToArray(),part.mesh.name+"_HeadwearDownedSupport");
+     support.Angle=angle;
+    }
+    return support.Local;
+   }
+   var down=AutomaticClothingFit59.Fit(def,shape,Local(body),visible.Select(Local).ToArray(),hat,false,changed:changed);
+   if(down.Pending){pending=down;return false;}
    state=new Wearing(up.Part,down.Part,up.Pass&&down.Pass);
    Log.Message("[Headwear59 body] "+def+"/"+pawn.story.hairDef.defName+" standing="+up.Pass+" downed="+down.Pass+" reasons="+up.Reason+"/"+down.Reason);
    }

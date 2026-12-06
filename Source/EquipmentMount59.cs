@@ -36,8 +36,15 @@ static partial class Clothing59 {
  internal readonly record struct WornMount(Apparel Item,Matrix4x4 Rest,Vector3[] Points);
 
  internal static WornMount[] StowedApparel(Pawn pawn)=>
-  Scoped(pawn)&&pawn.apparel!=null&&!Fallback(pawn)?Get(pawn).StowedMounts:Array.Empty<WornMount>();
+  Scoped(pawn)&&pawn.apparel!=null&&Get(pawn) is {Native:null} outfit?(outfit.Frozen?outfit.LiveStowed:outfit.StowedMounts):Array.Empty<WornMount>();
 
+ static bool HoldsMount(FigureFrame frame){
+  var p=frame.Pawn;
+  return !frame.Dead&&!frame.Lying&&!p.Downed&&
+   (p.Drafted||p.InAggroMentalState||p.CurJob?.def.alwaysShowWeapon==true||p.mindState.duty?.def.alwaysShowWeapon==true);
+ }
+ static bool MountVisible(FigureFrame frame,bool held)=>frame.BodyShown&&!frame.Carried&&!frame.Dead&&
+  (held||frame.Pawn.GetPosture()==PawnPosture.Standing);
  sealed class EquipmentMount {
   public sealed class GripData {
    public float[] contact{get;set;}
@@ -104,9 +111,7 @@ static partial class Clothing59 {
   // Original CompExtraDrawer.ShouldShowOnArm and standing back branch, verified
   // with the installed original on the same pawn in both states.
   public bool Pose(FigureFrame frame,Item item,Matrix4x4 body,out Matrix4x4 matrix,out bool held,out HeldApparelPose authored){
-   var p=frame.Pawn;
-   held=!frame.Dead&&!frame.Lying&&!p.Downed&&
-    (p.Drafted||p.InAggroMentalState||p.CurJob?.def.alwaysShowWeapon==true||p.mindState.duty?.def.alwaysShowWeapon==true);
+   held=HoldsMount(frame);
    authored=new HeldApparelPose{Mount=held?heldPose:stowedPose,Left=held?left:null,Right=held?right:null};
    if(held&&HeldApparelAnimations.TryGet(item.Apparel.def.defName,out var animate)){
     if(item.AnimationFrame!=Time.frameCount){
@@ -115,7 +120,7 @@ static partial class Clothing59 {
     }else authored=item.AnimationPose;
    }
    matrix=body*authored.Mount;
-   if(!frame.BodyShown||frame.Carried||frame.Dead||(!held&&p.GetPosture()!=PawnPosture.Standing))return false;
+   if(!MountVisible(frame,held))return false;
    if(!held)matrix=body*WeaponEquipment59.ResolveWornStow(frame,body,item.Apparel,stowedPose);
    return true;
   }
@@ -131,6 +136,7 @@ static partial class Clothing59 {
   if(Scoped(frame.Pawn)&&frame.Pawn.apparel!=null&&!Fallback(frame.Pawn)){
    var outfit=Get(frame.Pawn);
    if(outfit.Hands!=null)foreach(var item in outfit.MountedItems){
+    if(!LiveApparel(frame.Pawn,outfit,item.Apparel))continue;
     if(!item.Asset.Mount.Pose(frame,item,body,out var pose,out bool held,out var authored)||!held||
        (!authored.Left.HasValue&&!authored.Right.HasValue))continue;
     apparel=new EquipmentGrips(item.Apparel,authored.Left?.World(pose,outfit.Hands.Radius),authored.Right?.World(pose,outfit.Hands.Radius));

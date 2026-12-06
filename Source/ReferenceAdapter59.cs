@@ -36,7 +36,7 @@ static partial class AutomaticClothingFit59 {
             var policy=new PanelFitKernel59.Policy(def,variant,covered,p.maxMove,ids,p.panels,p.joint);
             decisions=JsonSerializer.Serialize(policy);serialized[key]=decisions;
         }
-        input=new(PanelFitKernel59.Revision,typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId.ToString(),
+        input=new(PanelFitKernel59.Revision,FitEngineIdentity59.Text,
             decisions,outfit,Capture(source),Capture(body),lower.Select(Capture).ToImmutableArray());
         return true;
     }
@@ -51,6 +51,15 @@ static partial class AutomaticClothingFit59 {
         });
         return new(){Pending=true,Retry=state!=WorkState.Queued,Pass=false,Reason=state.ToString(),CacheKey=key};
     }
+    static Func<Func<FitOutput>> InstalledGeometry(Part part){
+        var weak=new WeakReference<Part>(part);
+        return ()=>{
+            if(!weak.TryGetTarget(out var current))return null;
+            var positions=current.basis;var normals=current.normals;
+            return ()=>new(true,positions.Select(PanelFitKernel59.ToNumber).ToImmutableArray(),
+                normals.Select(PanelFitKernel59.ToNumber).ToImmutableArray());
+        };
+    }
     static bool Transient(WorkState state)=>state is WorkState.Cancelled or WorkState.NoCapacity or WorkState.Unready or WorkState.Deadline;
     internal static Result InstallPanelFit(FitInput request,Part source,WorkResult onResult){
         Owner();
@@ -62,7 +71,8 @@ static partial class AutomaticClothingFit59 {
             var points=output.Positions.Select(PanelFitKernel59.ToGame).ToArray();
             var normals=output.Normals.Select(PanelFitKernel59.ToGame).ToArray();
             var part=new Part(source,points,normals,"Clothing59_Cached_"+key);
-            r=new(){Pass=true,Part=part,Envelope=envelope.Value,SourceSize=source.mesh.bounds.size,FittedSize=part.mesh.bounds.size,CacheKey=key,Origin=onResult.State.ToString()};
+            r=new(){Pass=true,Part=part,Envelope=envelope.Value,SourceSize=source.mesh.bounds.size,FittedSize=part.mesh.bounds.size,CacheKey=key,Origin=onResult.State.ToString(),WriteCompletion=onResult.WriteCompletion,WriteEpoch=onResult.WriteEpoch};
+            if(onResult.Publication!=null)onResult.Publication.Installed=InstalledGeometry(part);
             var policy=JsonSerializer.Deserialize<PanelFitKernel59.Policy>(request.Decisions);
             var sourceKey=(policy.Target,request.Outfit.Shape);
             if(downed.TryGetValue(sourceKey,out var pose)){

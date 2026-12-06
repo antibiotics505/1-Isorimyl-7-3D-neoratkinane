@@ -42,4 +42,5 @@
   <R3D_Book_ChangesToUndo>将撤销的更改</R3D_Book_ChangesToUndo>
   <R3D_Book_DefaultCaption>拉特金外观</R3D_Book_DefaultCaption>
   <R3D_Book_MainMenuOnly>仅主菜单可用</R3D_Book_MainMenuOnly>
+  <R3D_FitCacheMemoryOnly>本次运行有 {0} 次服装缓存写入因队列已满未入队，{1} 次写入失败。已解算的服装仍可绘制。</R3D_FitCacheMemoryOnly>
 </LanguageData>

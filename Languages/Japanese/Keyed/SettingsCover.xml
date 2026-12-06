@@ -42,4 +42,5 @@
   <R3D_Book_ChangesToUndo>元に戻す変更</R3D_Book_ChangesToUndo>
   <R3D_Book_DefaultCaption>ラットキンの外見</R3D_Book_DefaultCaption>
   <R3D_Book_MainMenuOnly>メインメニューでのみ使用可</R3D_Book_MainMenuOnly>
+  <R3D_FitCacheMemoryOnly>今回の起動中、待機列が満杯で登録できなかった衣服キャッシュの書き込みは {0} 回、書き込み失敗は {1} 回です。計算済みの衣服は引き続き描画できます。</R3D_FitCacheMemoryOnly>
 </LanguageData>

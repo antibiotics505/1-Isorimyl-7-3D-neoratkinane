@@ -42,4 +42,5 @@
   <R3D_Book_ChangesToUndo>Changes to undo</R3D_Book_ChangesToUndo>
   <R3D_Book_DefaultCaption>Ratkin appearance</R3D_Book_DefaultCaption>
   <R3D_Book_MainMenuOnly>Main menu only</R3D_Book_MainMenuOnly>
+  <R3D_FitCacheMemoryOnly>This session: {0} fit writes deferred by queue pressure, {1} writes failed. Finished fits remain available for drawing.</R3D_FitCacheMemoryOnly>
 </LanguageData>

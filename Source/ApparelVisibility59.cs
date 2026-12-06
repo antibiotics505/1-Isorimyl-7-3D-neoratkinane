@@ -56,7 +56,7 @@ static class ApparelVisibility59 {
    if((compared[i].hiddenBy==null)!=(selection.Decisions[i].hiddenBy==null))return false;
   return true;
  }
- internal static string[] VisibleIds(string[] ids)=>ApparelVisualRules59.Resolve(ids,rules).Where(d=>d.hiddenBy==null).Select(d=>ids[d.index]).ToArray();
+ internal static string[] VisibleIds(string[] ids)=>ApparelVisualRules59.VisibleIds(ids,rules);
  public static Selection Resolve(List<Apparel> worn)=>ResolveStyles(worn,null);
  internal static Selection ResolveStyles(List<Apparel> worn,Dictionary<Apparel,string> replacements){
   var decisions=ApparelVisualRules59.Resolve(worn.Select(a=>replacements?.GetValueOrDefault(a,a.def.defName)??a.def.defName).ToArray(),rules);

@@ -100,8 +100,8 @@ static partial class Clothing59 {
   state.Style=state.Box?.StyleDef;state.PrintPath=state.Box?.WornGraphicPath;state.NativeBody=p.story?.bodyType;
   state.Ear=EarSourceVisibility.Variant(p)??EarSourceVisibility.ExpectedVariant(p);
   state.Sway=new CartonSway();
-  // The native map renderer owns the whole pawn until all visible replacements
-  // are ready. The host does not compose its native card per garment.
+  // A waiting draft carries the current slot-filtered native snapshot for a first frame
+  // without a drawable predecessor. The presentation owner can still retain legal 3D.
   state.Native=state.WaitingForFit||original.Any(a=>a!=state.Box&&!rejectedSlots.ContainsKey(a)&&missing.TryGetValue(a,out var reason)
     &&!RejectedFit(reason)&&reason!="unsupported-head-combination")
     ?new NativeOutfit(p.apparel.WornApparel.ToArray(),p.story?.bodyType,
@@ -117,15 +117,19 @@ static partial class Clothing59 {
  // The native card may start building requests on a worker before an outfit
  // has been resolved on the game thread. Retain actual native visibility.
  internal static bool AllowsNativeRequest(Pawn pawn,Apparel item){
-  if(outfits.TryGetValue(pawn,out var outfit)&&outfit.Native is { } native&&native.Matches(pawn))
+  var outfit=Published(pawn);
+  if(outfit?.Native is { } native&&native.Matches(pawn))
    return Array.IndexOf(native.Visible,item)>=0;
   return ApparelVisibility59.VisibleNative(pawn,item)&&
    (!Scoped(pawn)||pawn.apparel==null||SharedApparel.SlotFailure(pawn,item,pawn.apparel.WornApparel)==null);
  }
  internal static bool ShowsNativeItem(Pawn p,Apparel a){
-  if(outfits.TryGetValue(p,out var outfit)&&outfit.Native is { } native&&native.Matches(p))
+  var outfit=Published(p);
+  if(outfit?.Native is { } native&&native.Matches(p))
    return Array.IndexOf(native.Visible,a)>=0;
-  return UnityData.IsInMainThread?RenderedApparel(p).Contains(a):outfit?.Shown.Contains(a)??true;
+  if(UnityData.IsInMainThread)outfit=Get(p);
+  if(outfit==null||outfit.Native!=null)return AllowsNativeRequest(p,a);
+  return LiveApparel(p,outfit,a)&&outfit.Shown.Contains(a)&&(!outfit.Frozen||ApparelVisibility59.VisibleNative(p,a));
  }
  static bool ShowWornExtras(Apparel __instance)=>!Api.Dev.View3DActive||__instance.Wearer is not { } pawn||
   !Scoped(pawn)||ShowsNativeItem(pawn,__instance);
@@ -254,7 +258,7 @@ static partial class Clothing59 {
   if(state.Print.Tex is {} tex){
    var uv=state.Print.UV;float aspect=tex.width*uv.z/(tex.height*uv.w);
    float width=Math.Min(cartonBounds.size.x*.80f,cartonBounds.size.y*.80f*aspect),height=width/aspect;
-   var c=state.Box.DrawColor;
+   var c=state.Frozen?state.BoxColor:(state.BoxColor=state.Box.DrawColor);
    inkBlock.SetVector("_HairTone",new(c.r,c.g,c.b,1));inkBlock.SetVector("_UvST",uv);inkBlock.SetTexture("_MainTex",tex);
    var panel=Matrix4x4.TRS(new(0,cartonBounds.center.y,cartonBounds.max.z+.00055f),Quaternion.identity,new(width*.5f,height*.5f,1));
    DrawMountedPart(print.mesh,matrix*panel,ink,0,inkBlock);

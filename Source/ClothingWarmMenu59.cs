@@ -37,48 +37,108 @@ internal static class ClothingWarmMenu59 {
     static IClothingWarmPlan59? plan;
     static string? waiting;
     static WorkResult? previous;
+    static FitInput? toSubmit;
+    sealed class WarmWrites {
+        public readonly List<Task<FitWriteOutcome>> Pending=new();
+        public bool Valid=true;
+    }
+    static WarmWrites? currentWrites;
+    static readonly List<WarmWrites> finishing=new();
+    static void ClosePlan(bool usable){
+        currentWrites!.Valid&=usable;
+        finishing.Add(currentWrites);currentWrites=null;
+        plan=null;previous=null;toSubmit=null;
+    }
+    static void CountDurableOutfits(){
+        for(int i=finishing.Count-1;i>=0;i--){
+            var outfit=finishing[i];
+            if(outfit.Pending.Any(t=>!t.IsCompleted))continue;
+            processed++;
+            if(outfit.Valid&&outfit.Pending.All(t=>t.IsCompletedSuccessfully&&t.Result==FitWriteOutcome.Saved))succeeded++;
+            finishing.RemoveAt(i);
+        }
+    }
+
     static bool warmActive;
     static float stopAt;
     static int total, processed, succeeded;
     static string notice="";
+    readonly record struct ReceiptVersion(long Writes,long Clears,bool Migrated);
     static Task<FitStore.ReceiptScan>? receiptRead;
-    static IReadOnlyList<string>? busyReceiptFiles;
-    static Queue<FitReceipt>? check;
-    static readonly FitNotice stale=new();
+    static string? receiptCursor;
+    static bool discardReceiptRead, stale;
+    static IReadOnlyList<FitReceipt>? check;
+    static int nextReceipt;
     static int lastSettingsFrame=-100;
     static System.WeakReference<Game>? lastGame;
     static bool wasPlaying;
-    static long checkedWrites=-1;
-    static float retryReceiptsAt;
+    static ReceiptVersion? scanningVersion,checkedVersion;
+    static float retryReceiptsAt,resumeMigrationAt;
+    static Task? migrationTask;
+
+    static void ResetReceiptScan(){
+        // An issued page may be in SQLite. Leave at most one read outstanding;
+        // its outcome no longer describes the new menu/clear generation.
+        discardReceiptRead=receiptRead!=null;
+        checkedVersion=scanningVersion=null;receiptCursor=null;check=null;
+        retryReceiptsAt=0;
+    }
+    static void PauseMaintenance(){
+        store?.PauseMigration();
+        resumeMigrationAt=Time.realtimeSinceStartup+2;
+        ResetReceiptScan();
+    }
+    static void TickMigration(){
+        if(store==null||store.MigrationComplete||warmActive||clearing!=null||
+           Time.realtimeSinceStartup<resumeMigrationAt||migrationTask is {IsCompleted:false})return;
+        if(Current.ProgramState==ProgramState.Playing?Current.Game==null:!AtMenu)return;
+        // Startup/transition work has priority. Once settled, a running save makes
+        // progress too, even for players who never visit the settings screen.
+        resumeMigrationAt=Time.realtimeSinceStartup+2;
+        migrationTask=store.StartMigration();
+    }
+    static Task<FitStore.ReceiptScan> ReadReceiptPage(FitStore disk,string? after)=>
+        Task.Run(()=>disk.ScanReceipts(disk.Epoch,after));
     static void TickReceipts(){
-        if(!AtMenu||Time.frameCount-lastSettingsFrame>2||store==null||catalog?.Ready!=true||warmActive)return;
-        long writes=Interlocked.Read(ref store.Commits);
-        if(receiptRead==null&&check==null&&(checkedWrites!=writes||busyReceiptFiles!=null)&&
-            Time.realtimeSinceStartup>=retryReceiptsAt){
-            var retry=checkedWrites==writes ? busyReceiptFiles : null;
-            var disk=store;
-            busyReceiptFiles=null;
-            checkedWrites=writes;
-            receiptRead=Task.Run(()=>disk.ScanReceipts(retry));
-        }
+        if(!AtMenu||Time.frameCount-lastSettingsFrame>2||store==null||catalog?.Ready!=true||warmActive||clearing!=null)return;
+        var version=new ReceiptVersion(Interlocked.Read(ref store.Commits),Interlocked.Read(ref store.EpochCommits),store.MigrationComplete);
         if(receiptRead!=null){
             if(!receiptRead.IsCompleted)return;
-            if(receiptRead.IsCompletedSuccessfully){
-                var result=receiptRead.Result;
-                check=new Queue<FitReceipt>(result.Found);
-                busyReceiptFiles=result.BusyFiles;
-            }else if(receiptRead.Exception?.GetBaseException() is IOException or UnauthorizedAccessException){
-                checkedWrites=-1;
-                busyReceiptFiles=null;
+            var done=receiptRead;receiptRead=null;
+            if(done.IsFaulted)_=done.Exception;
+            if(discardReceiptRead){discardReceiptRead=false;return;}
+            if(!done.IsCompletedSuccessfully){
+                ResetReceiptScan();retryReceiptsAt=Time.realtimeSinceStartup+5f;return;
             }
-            if(busyReceiptFiles!=null||checkedWrites==-1)retryReceiptsAt=Time.realtimeSinceStartup+5f;
-            receiptRead=null;
+            var page=done.Result;
+            check=page.Found;nextReceipt=0;receiptCursor=page.Next;
         }
-        if(check==null)return;
-        if(check.TryDequeue(out var r)){
-            var sig=catalog.Signature(r.Slot);
-            stale.Observe(r,sig);
-        }else check=null;
+        if(check!=null){
+            if(nextReceipt<check.Count){
+                var receipt=check[nextReceipt++];
+                var sig=catalog.Signature(receipt.Slot);
+                if(sig!=null&&(!receipt.SupportedFormat||sig!=receipt.Signature)){
+                    stale=true;checkedVersion=scanningVersion;scanningVersion=null;
+                    check=null;receiptCursor=null;
+                }
+                return;
+            }
+            check=null;
+            if(receiptCursor==null){
+                // A partial or changing store can prove one stale receipt, but an
+                // empty/clean page cannot withdraw an earlier warning for it.
+                if(scanningVersion==version&&version.Migrated)stale=false;
+                checkedVersion=scanningVersion;scanningVersion=null;
+            }
+        }
+        if(Time.realtimeSinceStartup<retryReceiptsAt)return;
+        if(scanningVersion==null){
+            if(checkedVersion==version)return;
+            scanningVersion=version;receiptCursor=null;
+        }
+        // Finish this walk before revisiting inserts behind its cursor. Restarting
+        // page one for every imported or newly solved row can starve later pages.
+        receiptRead=ReadReceiptPage(store,receiptCursor);
     }
     static readonly Dictionary<string,List<Action<WorkResult>>> callbacks=new();
 
@@ -105,7 +165,7 @@ internal static class ClothingWarmMenu59 {
         if(Current.ProgramState != ProgramState.Entry || __1 != "Play" || __2 != "LoadingLongEvent") return;
         for(var owner = __0?.Method.DeclaringType; owner != null; owner = owner.DeclaringType) {
             if(owner != typeof(GameDataSaveLoader)) continue;
-            __state = FitCacheStorageV1.EnterLoadTransition();
+            __state = FitCacheDatabaseV2.EnterLoadTransition();
             return;
         }
     }
@@ -120,21 +180,25 @@ internal static class ClothingWarmMenu59 {
         transition?.Dispose();
     }
     static void EndMenuWork() {
+        PauseMaintenance();
         clearCancellation?.Cancel();
         StopWarm("");
         work?.SuspendAndCancel();
+        AutomaticClothingFit59.CancelSheets();
         callbacks.Clear();
     }
     internal static void Bind(IClothingWarmCatalog59 liveCatalog,IFitKernel sharedKernel) {
         catalog=liveCatalog;
         store=ClothingFitCache59.Store;
         work=new FitWork(store,sharedKernel);
+        if(AtMenu)TickMigration();
+        else resumeMigrationAt=Time.realtimeSinceStartup+2;
     }
     // Return a cheap status to the render owner. Do not use old temporary geometry
     // as a completed fit. Commit accepted geometry on the existing renderer path.
     internal static WorkState EnqueueRuntime(FitInput input,Action<WorkResult> finish) {
         SyncGame();
-        if(work==null||catalog?.Ready!=true||clearing!=null) return WorkState.Unready;
+        if(work==null||catalog?.Ready!=true||clearing!=null&&Current.ProgramState!=ProgramState.Playing) return WorkState.Unready;
         string key=input.Key;
         if(callbacks.TryGetValue(key,out var listeners)) {
             if(listeners.Count>=24)return WorkState.NoCapacity;
@@ -149,12 +213,20 @@ internal static class ClothingWarmMenu59 {
         store?.Remember(key);
     }
     internal static bool IsWarming => warmActive;
+    static string PersistenceNotice(){
+        if(store==null)return "";
+        var writes=store.Writer.Snapshot();
+        long failed=writes.Failed+writes.MissingEpochWrites;
+        return writes.Rejected==0&&failed==0?"":"R3D_FitCacheMemoryOnly".Translate(writes.Rejected,failed);
+    }
     internal static string BookStatus() {
         if(!AtMenu) return "";
         lastSettingsFrame=Time.frameCount;
         string status=notice;
         if(warmActive) status=total==0?"Ratkin3D_FitCacheIndex".Translate():"Ratkin3D_FitCacheProgress".Translate(processed,total,succeeded);
-        if(stale.Count==0)return status;
+        string persistence=PersistenceNotice();
+        if(persistence.Length!=0)status=status.Length==0?persistence:status+"\n"+persistence;
+        if(!stale)return status;
         string warning="Ratkin3D_FitCacheChanged".Translate();
         return status.Length==0?warning:status+"\n"+warning;
     }
@@ -163,7 +235,9 @@ internal static class ClothingWarmMenu59 {
         list.Label("Ratkin3D_FitCacheTitle".Translate());
         list.Label("Ratkin3D_FitCacheScope".Translate());
         lastSettingsFrame=Time.frameCount;
-        if(stale.Count>0)list.Label("Ratkin3D_FitCacheChanged".Translate());
+        string persistence=PersistenceNotice();
+        if(persistence.Length!=0)list.Label(persistence);
+        if(stale)list.Label("Ratkin3D_FitCacheChanged".Translate());
         if(!AtMenu) {
             list.Label("Ratkin3D_FitCacheAtTitle".Translate());
             return;
@@ -185,8 +259,10 @@ internal static class ClothingWarmMenu59 {
     internal static void RequestClear() {
         SyncGame();
         if(!AtMenu||clearing!=null)return;
+        PauseMaintenance();
         StopWarm("Ratkin3D_FitCacheClearing".Translate());
         work?.SuspendAndCancel();
+        AutomaticClothingFit59.CancelSheets();
         AutomaticClothingFit59.ClearFittedParts();
         callbacks.Clear();
         var local=store??=ClothingFitCache59.Store;
@@ -206,13 +282,14 @@ internal static class ClothingWarmMenu59 {
         AutomaticClothingFit59.ClearFittedParts();
     }
     static void StartWarm() {
+        PauseMaintenance();
         warmActive=true;
         stopAt=Time.realtimeSinceStartup+30;
         total=processed=succeeded=0;
         assets.Clear();
         scan=DefDatabase<ThingDef>.AllDefsListForReading.Where(d=>d.IsApparel).GetEnumerator();
         var disk=store!;
-        recent=Task.Run(disk.ReadRecent);
+        recent=Task.Run(disk.ReadRecentForMenu);
         work!.StartWarm(TimeSpan.FromSeconds(30));
     }
     static void StopWarm(string message) {
@@ -222,7 +299,7 @@ internal static class ClothingWarmMenu59 {
         shortlist.Clear();
         recent=null;
         rank=null;
-        plan=null;
+        plan=null;toSubmit=null;currentWrites=null;finishing.Clear();
         waiting=null;
         previous=null;
         work?.CancelWarm();
@@ -238,11 +315,12 @@ internal static class ClothingWarmMenu59 {
     }
     static void Tick() {
         SyncGame();
-        if(clearing!=null) {
-            if(!clearing.IsCompleted)return;
+        // An old title-screen clear may still be unwinding I/O after a load.
+        // The new game's fit reads/ready callbacks have their own generation.
+        if(clearing is {IsCompleted:true}) {
             var partial=clearing.Exception?.InnerException as PartialClearException;
             if(clearing.IsCompletedSuccessfully || partial!=null){
-                stale.Clear();check=null;receiptRead=null;busyReceiptFiles=null;checkedWrites=-1;retryReceiptsAt=0;
+                stale=false;ResetReceiptScan();
                 notice=partial==null?"Ratkin3D_FitCacheCleared".Translate(clearing.Result):
                     "Ratkin3D_FitCacheClearPartial".Translate(partial.Deleted,partial.Remaining);
             }else notice=(clearing.IsCanceled?"Ratkin3D_FitCacheCancelled":"Ratkin3D_FitCacheClearFailed").Translate();
@@ -250,14 +328,20 @@ internal static class ClothingWarmMenu59 {
             clearCancellation?.Dispose();
             clearCancellation=null;
         }
+        TickMigration();
         if(work==null||catalog?.Ready!=true) return;
-        TickReceipts();
+        AutomaticClothingFit59.PumpSheets();
         if(warmActive && !AtMenu) EndMenuWork();
-        work.Pump((key,result)=>{
+        void Available(string key,WorkResult result){
             if(callbacks.Remove(key,out var listeners))
                 foreach(var callback in listeners)callback(result);
-            if(key==waiting){waiting=null;previous=result;}
-        });
+            if(key!=waiting)return;
+            waiting=null;previous=result;
+            if(result.WriteCompletion!=null)currentWrites!.Pending.Add(result.WriteCompletion);
+            else if(result.State is not (WorkState.Disk or WorkState.Solved))currentWrites!.Valid=false;
+        }
+        work.Pump(Available,Available);
+        TickReceipts();
         if(!warmActive)return;
         if(!AtMenu||Time.realtimeSinceStartup>=stopAt){StopWarm("Ratkin3D_FitCacheCancelled".Translate());return;}
         if(scan!=null) {
@@ -285,24 +369,26 @@ internal static class ClothingWarmMenu59 {
             rank=null;
             return;
         }
+        CountDurableOutfits();
         if(waiting!=null||work.DrainingPreviousWarm)return;
         if(plan==null) {
-            if(processed>=total||!shortlist.TryDequeue(out var key)){StopWarm("Ratkin3D_FitCacheFinished".Translate(succeeded,processed));return;}
+            if(processed+finishing.Count>=total||!shortlist.TryDequeue(out var key)){
+                if(finishing.Count==0)StopWarm("Ratkin3D_FitCacheFinished".Translate(succeeded,processed));
+                return;
+            }
             if(!Legal(key)) return; // Native compatibility checked only on owner.
             plan=catalog.Plan(key);
-            if(plan==null) return; // Unsupported capability consumes scanning time only, not a successful solve slot.
+            if(plan==null) return; // Unsupported capability consumes scanning time only.
+            currentWrites=new();
+
         }
-        if(previous is {State:not (WorkState.Disk or WorkState.Solved)}) {
-            processed++;
-            plan=null;
-            previous=null;
-            return;
-        }
-        FitInput? input;
-        try{input=plan.Next(previous);}catch(InvalidDataException){processed++;plan=null;previous=null;return;}
-        if(input==null){processed++;if(previous!=null)succeeded++;plan=null;previous=null;return;}
-        if(work.Submit(input,true)==WorkState.Queued){waiting=input.Key;previous=null;}
-        else {processed++;plan=null;previous=null;}
+        if(previous.HasValue&&previous.Value.Output==null){ClosePlan(false);return;}
+        try{toSubmit??=plan.Next(previous);}catch(InvalidDataException){ClosePlan(false);return;}
+        if(toSubmit==null){ClosePlan(previous.HasValue);return;}
+        // A completed lower mesh can feed the next layer while its cache write
+        // is awaiting durability. Success in the menu still requires every write.
+        var admission=work.Submit(toSubmit,true);
+        if(admission==WorkState.Queued){waiting=toSubmit.Key;toSubmit=null;previous=null;}
+        else if(admission!=WorkState.NoCapacity)ClosePlan(false);
     }
 }
-

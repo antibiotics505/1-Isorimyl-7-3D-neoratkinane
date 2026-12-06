@@ -123,12 +123,19 @@ public interface IFitKernel {
     string CacheContract {get;}
     FitOutput Solve(FitInput input, CancellationToken cancellation);
 }
-public enum WorkState { Queued, Disk, Solved, MemoryOnly, Rejected, Cancelled, Deadline, NoCapacity, Unready }
+public enum WorkState { Queued, Disk, Solved, MemoryOnly, Rejected, Cancelled, Deadline, NoCapacity, Unready, PersistenceQueued }
 public interface IFitInstallData {}
 public interface IFitPrepareInstall {
     IFitInstallData PrepareInstall(FitInput input,FitOutput output,CancellationToken token);
 }
-public readonly record struct WorkResult(WorkState State, FitOutput? Output, IFitInstallData? Install=null);
+public readonly record struct WorkResult(WorkState State, FitOutput? Output, IFitInstallData? Install=null){
+    internal Task<FitWriteOutcome>? WriteCompletion {get;init;}
+    internal long WriteEpoch {get;init;}
+    internal PanelWriteReplay? Publication {get;init;}
+    // Persistence bookkeeping is separate from the public result's value semantics.
+    public bool Equals(WorkResult other)=>State==other.State&&Equals(Output,other.Output)&&Equals(Install,other.Install);
+    public override int GetHashCode()=>HashCode.Combine(State,Output,Install);
+}
 public sealed class FitWork {
     readonly int owner = Environment.CurrentManagedThreadId;
     readonly FitStore store;
@@ -137,7 +144,16 @@ public sealed class FitWork {
     readonly Queue<(FitInput Input,string Key)> warm = new();
     readonly HashSet<string> queued = new();
     const int MaxQueued = 24;
-    Task<(string Key,WorkResult Result)>? running;
+    sealed record Solved(string Key,WorkResult Result,string? Address=null,long Epoch=-1,
+        PanelWriteReplay? Publication=null,Task<FitWriteOutcome>? Pending=null);
+    sealed record Writing(string Key,WorkResult Result,Task<FitWriteOutcome> Completion,
+        CancellationTokenSource Scope,bool Warm,long Generation);
+    readonly List<Writing> writing=new();
+    readonly Queue<PanelWriteReplay> replay=new();
+    long replayBytes;
+    internal int DeferredWrites=>replay.Count;
+    internal long DeferredBytes=>replayBytes;
+    Task<Solved>? running;
     CancellationTokenSource? activeCancellation;
     long warmUntil;
     long warmGeneration, activeWarmGeneration;
@@ -145,8 +161,11 @@ public sealed class FitWork {
     bool inWarmJob;
     string? activeKey;
     readonly HashSet<string> liveInterest=new();
-    internal bool DrainingPreviousWarm => running != null && inWarmJob && activeWarmGeneration != warmGeneration;
-    public int Remaining { get { OnOwner(); return warm.Count + (inWarmJob && !DrainingPreviousWarm ? 1:0); } }
+    readonly HashSet<string> waitingForReady=new();
+    internal bool DrainingPreviousWarm => running!=null&&inWarmJob&&activeWarmGeneration!=warmGeneration||
+        writing.Any(job=>job.Warm&&job.Generation!=warmGeneration);
+    public int Remaining { get { OnOwner(); return warm.Count+(inWarmJob&&activeWarmGeneration==warmGeneration?1:0)
+        +writing.Count(job=>job.Warm&&job.Generation==warmGeneration); } }
     public int Completed { get; private set; }
     public int Successful { get; private set; }
     public bool Warming => warming;
@@ -164,10 +183,14 @@ public sealed class FitWork {
         if (warmingJob && (!warming || Stopwatch.GetTimestamp() >= warmUntil)) return WorkState.Deadline;
         if (warmingJob && DrainingPreviousWarm) return WorkState.NoCapacity;
         var key=input.Key;
-        if (queued.Contains(key)){if(!warmingJob)liveInterest.Add(key);return WorkState.Queued;}
+        if(queued.Contains(key)){
+            if(!warmingJob){liveInterest.Add(key);waitingForReady.Add(key);}
+            return WorkState.Queued;
+        }
         if (queued.Count>=MaxQueued) return WorkState.NoCapacity;
         queued.Add(key);
         (warmingJob ? warm : runtime).Enqueue((input,key));
+        if(warmingJob)DispatchNext();else DispatchLive();
         return WorkState.Queued;
     }
     public void CancelWarm() {
@@ -177,75 +200,169 @@ public sealed class FitWork {
             if(liveInterest.Contains(row.Key))runtime.Enqueue(row);else queued.Remove(row.Key);
         }
         if (inWarmJob && activeKey!=null&&!liveInterest.Contains(activeKey)) activeCancellation?.Cancel();
+        foreach(var job in writing)if(job.Warm&&!liveInterest.Contains(job.Key))job.Scope.Cancel();
     }
     public void SuspendAndCancel() {
         OnOwner();
         CancelWarm();
         while (runtime.TryDequeue(out var row)) queued.Remove(row.Key);
-        liveInterest.Clear();
+        liveInterest.Clear();waitingForReady.Clear();
         activeCancellation?.Cancel();
+        foreach(var job in writing)job.Scope.Cancel();
+        while(replay.TryDequeue(out var item))item.End(FitWriteOutcome.Cancelled);
+        replayBytes=0;
+        store.Writer.CancelPending();
     }
     public int Clear() {
         SuspendAndCancel();
         return store.Clear();
     }
-    // Call once per UI/update frame. Never block waiting on worker; owner alone consumes results.
-    public void Pump(Action<string, WorkResult> completed) {
+    // Existing consumers receive final persistence state. The renderer uses the second
+    // callback to publish prepared geometry before disk admission or compression starts.
+    public void Pump(Action<string,WorkResult> completed)=>Pump(completed,null);
+    internal void Pump(Action<string,WorkResult> completed,Action<string,WorkResult>? ready){
         OnOwner();
-        if (warming && Stopwatch.GetTimestamp()>=warmUntil) CancelWarm();
-        if (running != null) {
-            if (!running.IsCompleted) return;
-            var row=running.GetAwaiter().GetResult();
-            if (activeCancellation?.IsCancellationRequested==true) row=(row.Key,new(WorkState.Cancelled,null));
-            queued.Remove(row.Key);liveInterest.Remove(row.Key);activeKey=null;
-            if (inWarmJob && warming && !DrainingPreviousWarm) {
-                Completed++;
-                if (row.Result.State is WorkState.Disk or WorkState.Solved) Successful++;
+        if(warming&&Stopwatch.GetTimestamp()>=warmUntil)CancelWarm();
+        DrainReplay();
+        if(CollectWrite(completed,ready)&&ready==null)return;
+        if(running is {IsCompleted:true}){
+            Solved row=running.GetAwaiter().GetResult();
+            var scope=activeCancellation!;
+            bool wasWarm=inWarmJob;
+            long generation=activeWarmGeneration;
+            // A long persistence backlog has its own cancellation policy. The original
+            // solve deadline only applies until the solver has produced a renderable result.
+            scope.CancelAfter(Timeout.InfiniteTimeSpan);
+            if(scope.IsCancellationRequested)row=new(row.Key,new(WorkState.Cancelled,null));
+            var publication=row.Publication;
+            Task<FitWriteOutcome>? pending=publication?.Completion??row.Pending;
+            if(pending!=null)row=row with {Result=row.Result with {WriteCompletion=pending,WriteEpoch=row.Epoch,Publication=publication}};
+            waitingForReady.Remove(row.Key);
+            if(row.Result.Output!=null)ready?.Invoke(row.Key,row.Result);
+            if(scope.IsCancellationRequested){
+                row=new(row.Key,new(WorkState.Cancelled,null));
+                publication?.End(FitWriteOutcome.Cancelled);
             }
-            running=null;
-            activeCancellation?.Dispose();
-            activeCancellation=null;
-            inWarmJob=false;
-            completed(row.Key,row.Result);
-            return; // One collection or one dispatch per owner frame.
+            running=null;inWarmJob=false;activeCancellation=null;activeKey=null;
+            if(row.Address!=null)RetireSuperseded(row.Address,row.Key,row.Epoch);
+            if(publication!=null&&!publication.Completion.IsCompleted&&!publication.Try(store)){
+                // Descriptors are bounded separately; a normal owner tick retries without
+                // needing the pawn to request the same outfit again.
+                if(replay.Count<128&&publication.DescriptorBytes<=256*1024-replayBytes){
+                    replay.Enqueue(publication);replayBytes+=publication.DescriptorBytes;
+                }else publication.End(FitWriteOutcome.Busy);
+            }
+            if(pending!=null&&(wasWarm||ready==null)){
+                writing.Add(new(row.Key,row.Result,pending,scope,wasWarm,generation));
+            }else{
+                scope.Dispose();
+                var result=row.Result;
+                if(pending!=null)result=result with {State=pending.IsCompleted?State(pending.Result):WorkState.PersistenceQueued};
+                Finish(row.Key,result,wasWarm,generation,completed);
+            }
+            if(ready!=null)DispatchNext();
+            return;
         }
-        inWarmJob=false;
-        if (!runtime.TryDequeue(out var next)) {
-            if (!warm.TryDequeue(out next)) return; // Menu may still be scanning or preparing its next layer.
-            inWarmJob=true;
+        if(running==null&&(ready!=null||writing.Count==0))DispatchNext();
+    }
+    void RetireSuperseded(string address,string key,long epoch){
+        for(int i=replay.Count;i>0;i--){
+            var item=replay.Dequeue();
+            if(item.Address!=address||item.Epoch!=epoch||item.Key==key){replay.Enqueue(item);continue;}
+            item.End(FitWriteOutcome.Retired);replayBytes-=item.DescriptorBytes;
         }
-        activeWarmGeneration = inWarmJob ? warmGeneration : 0;
-        activeCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    }
+    void DrainReplay(){
+        for(int i=0;i<4&&replay.TryPeek(out var item);i++){
+            if(!store.Writer.CanAdmit(item.RetainedBytes)||!item.Try(store))return;
+            replay.Dequeue();replayBytes-=item.DescriptorBytes;
+        }
+    }
+    bool CollectWrite(Action<string,WorkResult> completed,Action<string,WorkResult>? ready){
+        for(int i=0;i<writing.Count;i++){
+            var job=writing[i];
+            if(ready!=null&&waitingForReady.Remove(job.Key)&&!job.Scope.IsCancellationRequested)
+                ready(job.Key,job.Result);
+            if(!job.Scope.IsCancellationRequested&&!job.Completion.IsCompleted)continue;
+            var result=job.Scope.IsCancellationRequested?new WorkResult(WorkState.Cancelled,null):
+                job.Result with {State=State(job.Completion.Result)};
+            job.Scope.Dispose();writing.RemoveAt(i);
+            Finish(job.Key,result,job.Warm,job.Generation,completed);
+            return true;
+        }
+        return false;
+    }
+    void DispatchNext(){
+        if(DispatchLive()||running!=null||!warm.TryPeek(out var next)||writing.Count>=8)return;
+        long bytes=24L*next.Input.Source.Positions.Length;
+        foreach(var item in writing)bytes+=24L*(item.Result.Output?.Positions.Length??0);
+        if(writing.Count>0&&bytes>8L*1024*1024)return;
+        Dispatch(warm.Dequeue(),true);
+    }
+    bool DispatchLive(){
+        if(running!=null||!runtime.TryDequeue(out var next))return false;
+        Dispatch(next,false);return true;
+    }
+    void Dispatch((FitInput Input,string Key) next,bool fromWarm){
+        inWarmJob=fromWarm;
+        activeWarmGeneration=fromWarm?warmGeneration:0;
+        activeCancellation=new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var token=activeCancellation.Token;
         activeKey=next.Key;
-        var workStore=store;
-        var solver=kernel;
-        running=Task.Run(() => Execute(solver,workStore,next.Input,next.Key,token));
+        running=Task.Run(()=>Execute(kernel,store,next.Input,next.Key,token));
     }
-    static (string,WorkResult) Execute(IFitKernel solver, FitStore store,FitInput input,string key,CancellationToken token) {
-        try {
+    static WorkState State(FitWriteOutcome outcome)=>outcome switch{
+        FitWriteOutcome.Saved=>WorkState.Solved,
+        FitWriteOutcome.Cancelled=>WorkState.Cancelled,
+        _=>WorkState.MemoryOnly
+    };
+    void Finish(string key,WorkResult result,bool wasWarm,long generation,Action<string,WorkResult> completed){
+        queued.Remove(key);liveInterest.Remove(key);waitingForReady.Remove(key);
+        if(wasWarm&&warming&&generation==warmGeneration){
+            Completed++;if(result.State is WorkState.Disk or WorkState.Solved)Successful++;
+        }
+        completed(key,result);
+    }
+    static Solved Execute(IFitKernel solver,FitStore store,FitInput input,string key,CancellationToken token){
+        try{
             token.ThrowIfCancellationRequested();
-            if(input.Solver!=solver.CacheContract)return (key,new(WorkState.Rejected,null));
-            long epoch=-1;FitOutput? hit=null;
+            if(input.Solver!=solver.CacheContract)return new(key,new(WorkState.Rejected,null));
+            long epoch=-1;FitOutput? hit=null;bool verified=false;
             try{
-                epoch=store.Epoch;
-                hit=store.Read(key,input.Source.Positions.Length,epoch,input.Receipt?.Slot);
-            }catch(Exception error) when(error is IOException or UnauthorizedAccessException or FormatException){epoch=-1;}
+                hit=store.ReadCurrent(key,input.Source.Positions.Length,input.Receipt?.Slot,out epoch,token);
+                verified=true;
+            }catch(SharedFigureRuntime.Contracts.FitCacheBusyException e){
+                // A remembered epoch can only authorize a future transactional attempt.
+                // A peer may already have cleared it. Never serve a pending row on a hint.
+                epoch=e.ObservedEpoch??-1;
+            }catch(Exception e) when(e is IOException or UnauthorizedAccessException or FormatException){epoch=-1;}
             token.ThrowIfCancellationRequested();
             IFitInstallData? Prepare(FitOutput output)=>(solver as IFitPrepareInstall)?.PrepareInstall(input,output,token);
-            if (hit != null) return (key,new(WorkState.Disk,hit,Prepare(hit)));
+            string address=FitStore.WriteAddress(input.Receipt?.Slot,key);
+            Solved Publish(WorkResult result){
+                // Capture recent history at the original worker-side write point. The owner
+                // receives prepared geometry and a lightweight, already-priced reservation.
+                var publication=new PanelWriteReplay(store,address,key,epoch,input.Receipt,input.Source,result.Output!,token);
+                return new(key,result,address,epoch,publication);
+            }
+            bool differentKey=false;
+            if(verified&&store.Writer.TryPendingPanel(address,key,epoch,out var own,out var pending,out differentKey))
+                return new(key,new(WorkState.PersistenceQueued,own,Prepare(own!)),address,epoch,Pending:pending);
+            if(hit!=null){
+                var cached=new WorkResult(WorkState.Disk,hit,Prepare(hit));
+                // A -> B (pending) -> A: reuse the exact disk result, and publish A after B.
+                return differentKey?Publish(cached):new(key,cached,address,epoch);
+            }
             var fit=solver.Solve(input,token);
             token.ThrowIfCancellationRequested();
-            if (!fit.ValidFor(input.Source.Positions.Length)) return (key,new(WorkState.Rejected,null));
-            var prepared=Prepare(fit);
-            var written=epoch>=0&&store.Write(key,fit,input.Source.Positions.Length,epoch,token,input.Receipt);
-            token.ThrowIfCancellationRequested();
-            return (key,new(written ? WorkState.Solved : WorkState.MemoryOnly,fit,prepared));
-        } catch (OperationCanceledException) { return (key,new(WorkState.Cancelled,null)); }
-          catch (InvalidDataException){return (key,new(WorkState.Rejected,null));}
-          catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException) {
-              return (key,new(WorkState.Unready,null));
-          }
+            if(!fit.ValidFor(input.Source.Positions.Length))return new(key,new(WorkState.Rejected,null));
+            var result=new WorkResult(WorkState.MemoryOnly,fit,Prepare(fit));
+            return epoch<0?new(key,result with {WriteCompletion=store.Writer.MissingEpoch()}):Publish(result);
+        }catch(OperationCanceledException){return new(key,new(WorkState.Cancelled,null));}
+        catch(InvalidDataException){return new(key,new(WorkState.Rejected,null));}
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or FormatException){
+            return new(key,new(WorkState.Unready,null));
+        }
     }
     void OnOwner() {
         if (owner != Environment.CurrentManagedThreadId) throw new InvalidOperationException("FitWork owner thread required");

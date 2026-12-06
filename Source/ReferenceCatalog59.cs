@@ -155,12 +155,14 @@ static partial class Clothing59 {
         public FitReceipt Receipt(OutfitKey outfit,FitRow target){
             using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
             writer.Write(ClothingFitCache59.SolverRevision);
-            writer.Write(typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId.ToByteArray());
+            FitEngineIdentity59.AppendTo(writer);
             writer.Write(ClothingFitCache59.Fingerprint(Body));
             var supports=new List<double>();
             foreach(var row in Ordered){
                 if(row.Index!=target.Index&&row.Layer>=target.Layer)continue;
-                bool automatic=row.Automatic(outfit.Shape,supports.Count(layer=>layer<row.Layer));
+                int below=0;
+                foreach(double layer in supports)if(layer<row.Layer)below++;
+                bool automatic=row.Automatic(outfit.Shape,below);
                 var source=automatic?row.SolverSource(outfit.Shape):row.Materialized(outfit.Shape,Body);
                 bool adds=row.Supports(source);
                 if(adds||row.Index==target.Index){
@@ -179,9 +181,13 @@ static partial class Clothing59 {
             }
             writer.Flush();
             var visible=ApparelVisibility59.VisibleIds(outfit.OrderedDefs.Split('\n'));
-            int occurrence=Rows.Take(target.Index).Count(row=>row.Name==target.Name);
-            int canonicalIndex=Array.FindIndex(visible,name=>name==target.Name&&occurrence--==0);
-            return new(new(outfit,target.Name,"standing",canonicalIndex),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.ToArray())));
+            int occurrence=0;
+            for(int i=0;i<Rows.Length&&i<target.Index;i++)if(Rows[i].Name==target.Name)occurrence++;
+            int canonicalIndex=-1;
+            for(int i=0;i<visible.Length;i++){
+                if(visible[i]==target.Name&&occurrence--==0){canonicalIndex=i;break;}
+            }
+            return new(new(outfit,target.Name,"standing",canonicalIndex),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.GetBuffer().AsSpan(0,checked((int)stream.Length)))));
         }
         public FitSelection(string shape,string[] styles,ThingDef[] original,bool[] replaced,Part baseBody,bool useWornBodies){
             Body=baseBody;
