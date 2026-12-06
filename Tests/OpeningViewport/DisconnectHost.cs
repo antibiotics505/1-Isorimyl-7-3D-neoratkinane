@@ -23,14 +23,19 @@ partial class DevelopmentHtmlSession {
 
     // Anonymous pipes exercise the same PipeStream.ReadExactlyAsync EOF boundary
     // without requiring an OS socket or a Windows WGC renderer.
-    sealed class ReaderPipe() : IDisposable {
+    sealed partial class ReaderPipe() : IDisposable {
         readonly AnonymousPipeServerStream stream=new(PipeDirection.In);
         internal AnonymousPipeClientStream Writer()=>new(PipeDirection.Out,stream.ClientSafePipeHandle);
         internal bool IsConnected=>stream.IsConnected;
         internal Task WaitForConnectionAsync(CancellationToken token)=>Task.CompletedTask;
         internal ValueTask ReadExactlyAsync(byte[] buffer,CancellationToken token)=>stream.ReadExactlyAsync(buffer,token);
         internal void Write(byte[] value)=>throw new InvalidOperationException("Owned Chromium sends to its mailbox");
-        public void Dispose()=>stream.Dispose();
+        public void Dispose(){
+            stream.Dispose();
+#if RESULT_STALL
+            output.Dispose();
+#endif
+        }
     }
     ReaderPipe pipe;
     AnonymousPipeClientStream peer;

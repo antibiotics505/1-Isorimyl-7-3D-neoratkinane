@@ -46,7 +46,7 @@ with TemporaryDirectory() as folder:
         shutil.copyfile(here/"WindowsFocus/Desktop.cs",target/"Desktop.cs")
     else:
         shutil.copyfile(here/"PosterFocusHost.cs",target/"PosterFocusHost.cs")
-    if requested == "pipe-stall":
+    if requested in ("pipe-stall","apply-stall"):
         methods.append(method(session,"async Task WriteInput("))
     draw = method(session, "public bool Draw(Rect rect)")
     guard_start = draw.index("if(Volatile.Read(ref browserClose)")
@@ -57,8 +57,9 @@ with TemporaryDirectory() as folder:
     route = method(session, "void RouteChromiumInput(")
     methods.append(route.replace("Rect local){", "Rect local){if(e.type!=EventType.Repaint)Routed.Add(e.type);", 1))
     send = next(head for head in ("bool Send(object value,", "bool Send(object value)", "void Send(object value)") if head in session)
-    if "async Task QueueRelease(" in session:
-        methods.append(method(session,"async Task QueueRelease("))
+    for helper in ("async Task QueueRelease(", "async Task QueueWhenFull("):
+        if helper in session:
+            methods.append(method(session,helper))
     methods.extend(method(session, signature) for signature in (send, "bool RequestViewport("))
     methods.extend(row for row in session.splitlines() if "HashSet<KeyCode> heldGuestKeys=" in row or "bool pointerReleaseOutside;" in row)
     extent = session.index("internal static float RequiredViewportExtent(")
@@ -98,6 +99,8 @@ with TemporaryDirectory() as folder:
         }
         """ + dispatch + "return false;}")
     mode = "opening" if requested in ("pipe-stall", "poster-desktop") else requested
+    if requested == "apply-stall":
+        mode = "apply-result"
     if mode in ("poster-focus", "opening", "poster", "disconnect", "apply-close", "apply-result", "backpressure"):
         methods[-1] = draw
         methods.extend(method(session, signature) for signature in
@@ -139,15 +142,18 @@ with TemporaryDirectory() as folder:
         program = "PosterDesktopProgram.cs"
     if requested == "pipe-stall":
         program = "PipeStallProgram.cs"
+    if requested == "apply-stall":
+        program = "ApplyStallProgram.cs"
     shutil.copyfile(here/program,target/"Program.cs")
     for name in ("Host.cs","test.csproj"):
         shutil.copyfile(here/name,target/name)
     if mode == "apply-result":
+        shutil.copyfile(here/"SettingsResultStore.cs",target/"SettingsResultStore.cs")
         for name in ("SettingsBook.cs","V107SettingsData.cs"):
             shutil.copyfile(src/name,target/name)
         shot = next(line for line in (src/"PhotoPlayer.cs").read_text().splitlines() if "record struct PhotoShot(" in line)
         (target/"PhotoShot.cs").write_text("namespace SettingsPresentation;\n"+shot)
-    if mode == "backpressure" or requested == "pipe-stall":
+    if mode == "backpressure" or requested in ("pipe-stall","apply-stall"):
         host = (target/"Host.cs").read_text()
         field = next(line for line in session.splitlines() if "Channel<byte[]> outgoing=" in line)
         fixture = next(line for line in host.splitlines() if "Channel<byte[]> outgoing=" in line)
@@ -156,6 +162,8 @@ with TemporaryDirectory() as folder:
     if mode in ("poster-focus", "apply-close", "apply-result"):
         flags = ["-p:DefineConstants=LIVE_PIPE%3BAPPLY_CLOSE" +
                  ("%3BDIRECT_DISPOSE" if "void DisposeSession(" not in session else "")]
+    if requested == "apply-stall":
+        flags[0]+="%3BRESULT_STALL"
     if requested == "pipe-stall":
         flags = ["-p:DefineConstants=SLOW_PIPE"]
     if mode == "poster-focus":
