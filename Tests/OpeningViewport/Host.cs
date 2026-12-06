@@ -131,7 +131,7 @@ namespace RatkinSettingsEntryProof {
         public int HiddenPhotos=>nativePhoto.Hides;
         int hostW,hostH,observedW,observedH,nextRevision;
         float hostScale,observedScale,measureChangedAt;
-#if !LIVE_PIPE
+#if !LIVE_PIPE && !SLOW_PIPE
         sealed class Pipe { public bool IsConnected=>true;public void Write(byte[] ignored){} }
         readonly Pipe pipe=new();
         readonly Task receiveFrames=new TaskCompletionSource().Task;

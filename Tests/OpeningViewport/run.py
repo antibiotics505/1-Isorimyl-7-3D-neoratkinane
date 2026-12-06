@@ -7,6 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 here = Path(__file__).resolve().parent
+requested = sys.argv[2] if len(sys.argv)>2 else None
 repo = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else here.parents[1]
 
 
@@ -39,7 +40,14 @@ with TemporaryDirectory() as folder:
         methods.append("PosterFocusPress posterPress;")
         # EndPosterPress is inside the contiguous viewport methods extracted above.
         shutil.copyfile(src/"PosterFocusPress.cs",target/"PosterFocusPress.cs")
-    shutil.copyfile(here/"PosterFocusHost.cs",target/"PosterFocusHost.cs")
+    if requested == "poster-desktop":
+        if (src/"PosterWindowMessages.cs").exists():
+            shutil.copyfile(src/"PosterWindowMessages.cs",target/"PosterWindowMessages.cs")
+        shutil.copyfile(here/"WindowsFocus/Desktop.cs",target/"Desktop.cs")
+    else:
+        shutil.copyfile(here/"PosterFocusHost.cs",target/"PosterFocusHost.cs")
+    if requested == "pipe-stall":
+        methods.append(method(session,"async Task WriteInput("))
     draw = method(session, "public bool Draw(Rect rect)")
     guard_start = draw.index("if(Volatile.Read(ref browserClose)")
     guard_end = draw.index("if(openingClaimed&&e.type==EventType.Repaint",guard_start)
@@ -89,7 +97,7 @@ with TemporaryDirectory() as folder:
         }""" + fallback + """
         }
         """ + dispatch + "return false;}")
-    mode = sys.argv[2] if len(sys.argv)>2 else None
+    mode = "opening" if requested in ("pipe-stall", "poster-desktop") else requested
     if mode in ("poster-focus", "opening", "poster", "disconnect", "apply-close", "apply-result", "backpressure"):
         methods[-1] = draw
         methods.extend(method(session, signature) for signature in
@@ -127,6 +135,10 @@ with TemporaryDirectory() as folder:
                 "poster": "PosterProgram.cs", "poster-focus": "PosterProgram.cs", "disconnect": "DisconnectProgram.cs", "apply-close": "ApplyCloseProgram.cs",
                 "backpressure": "BackpressureProgram.cs", "apply-result": "ApplyResultProgram.cs"}
     program = "Program.cs" if mode is None else programs[mode]
+    if requested == "poster-desktop":
+        program = "PosterDesktopProgram.cs"
+    if requested == "pipe-stall":
+        program = "PipeStallProgram.cs"
     shutil.copyfile(here/program,target/"Program.cs")
     for name in ("Host.cs","test.csproj"):
         shutil.copyfile(here/name,target/name)
@@ -135,7 +147,7 @@ with TemporaryDirectory() as folder:
             shutil.copyfile(src/name,target/name)
         shot = next(line for line in (src/"PhotoPlayer.cs").read_text().splitlines() if "record struct PhotoShot(" in line)
         (target/"PhotoShot.cs").write_text("namespace SettingsPresentation;\n"+shot)
-    if mode == "backpressure":
+    if mode == "backpressure" or requested == "pipe-stall":
         host = (target/"Host.cs").read_text()
         field = next(line for line in session.splitlines() if "Channel<byte[]> outgoing=" in line)
         fixture = next(line for line in host.splitlines() if "Channel<byte[]> outgoing=" in line)
@@ -144,6 +156,8 @@ with TemporaryDirectory() as folder:
     if mode in ("poster-focus", "apply-close", "apply-result"):
         flags = ["-p:DefineConstants=LIVE_PIPE%3BAPPLY_CLOSE" +
                  ("%3BDIRECT_DISPOSE" if "void DisposeSession(" not in session else "")]
+    if requested == "pipe-stall":
+        flags = ["-p:DefineConstants=SLOW_PIPE"]
     if mode == "poster-focus":
         flags += ["--", "focus"]
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",folder,"-p:NuGetAudit=false",*flags]).returncode)
