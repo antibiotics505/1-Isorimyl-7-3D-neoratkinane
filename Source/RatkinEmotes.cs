@@ -15,7 +15,19 @@ static class RatkinEmotes {
  internal struct Tracker { internal Verse.AI.MentalState lastBreak; internal PersonalOutcomes.Event outcome; internal PersonalOutcomes.RepeatTimes repeat;
  internal Verse.AI.JobDriver disturbedDriver; internal int disturbedUntil,disturbedJob,sleepViewGeneration;
  internal int lastCorpse,corpseUntil,lastWorkExit;
- internal (int Frame,int View,int Row,bool NewView)? removalRequest; internal int removalView,removalBurstView,transientCue; internal bool playingRemoval; internal int innerRemovalUntil, fightQuietAt; internal int reason; internal PopupVariants variants; internal CombatPopupEpisode combat; internal Inspiration lastInspiration; internal int inspiredAt; internal EmoteBudget.Ticket ticket; internal Thing carriedItem; internal int loadStack; internal bool heavyLoad,socialPlaying; internal int pendingSocial,socialView; internal NativeChatReplacement.Episode pendingNativeChat,playingNativeChat; internal int epoch, frame, start, next; internal int previous,vomitJob,healthTick; internal bool poisoned,vomited,seriousInjury,coldStress,heatStress; internal int[] lastExit; internal int injuryHediffCount; internal int row,loops,side,sideStart; internal bool playing; internal int partnerJob,selfJob;  internal bool paired; internal bool initialized; }
+ internal (int Frame,int View,int Row,bool NewView)? removalRequest; internal int removalView,removalBurstView,transientCue; internal bool playingRemoval; internal int innerRemovalUntil, fightQuietAt; internal int reason; internal PopupVariants variants; internal CombatPopupEpisode combat; internal Inspiration lastInspiration; internal int inspiredAt; internal EmoteBudget.Ticket ticket; internal Thing carriedItem; internal int loadStack; internal bool heavyLoad,socialPlaying; internal int pendingSocial,socialView; internal NativeChatReplacement.Episode pendingNativeChat,playingNativeChat; internal int epoch, frame, start, next; internal int previous,vomitJob,healthTick; internal bool poisoned,vomited,seriousInjury,coldStress,heatStress; internal int[] lastExit; internal int injuryHediffCount; internal int row,loops,side,sideStart; internal bool playing; internal int partnerJob,selfJob;  internal bool paired; internal bool initialized;
+
+ internal void StartEpisode(int tick,bool reservationHeld=false) {
+  if(!reservationHeld && ticket!=null) {
+   EmoteBudget.Leave(ticket);
+   ticket.Start=-1; // A new episode can start before the simulation tick advances.
+  }
+  playing=true;
+  start=tick;
+  next=tick+90;
+  loops=Math.Clamp(PlaybackMod.Preferences.EmoteLoops,1,4);
+ }
+ }
  static Camera edgeCamera;
  static float leftEdge,rightEdge;
  internal static void BeginHead(FaceLive47.State face)
@@ -316,13 +328,13 @@ static class RatkinEmotes {
   bool requestedRemoval=tookRemoval&&(entered & (1<<ReactionTable.InnerRemoval))!=0;
   entered&=~(1<<ReactionTable.InnerRemoval);
   if(newPair && (entered & (7<<10))==0) {
-   t.playingRemoval=false;t.transientCue=0;t.socialPlaying=false;t.reason=t.row=2;t.playing=true;t.loops=Math.Clamp(PlaybackMod.Preferences.EmoteLoops,1,4);t.start=tick;t.next=tick+90;
+   t.playingRemoval=false;t.transientCue=0;t.socialPlaying=false;t.reason=t.row=2;t.StartEpisode(tick);
   } else if(entered!=0) {
    int facial=entered & ((1<<13)-1);
    int rank=System.Numerics.BitOperations.Log2((uint)(facial!=0?facial:entered));
    int previousRank=t.playing?t.reason:-1;
    if((tick>=t.next && !t.playing) || ((rank>=10 && rank<=12 && (previousRank>12 || rank>previousRank)) || (rank==5 && t.seriousInjury && !(previousRank is 10 or 11 or 12)))) {
-    t.playingRemoval=false;t.transientCue=rank==2||PersonalOutcomes.Work(rank)?1<<rank:0;t.socialPlaying=false;t.reason=rank==5 && t.seriousInjury?19:rank;t.row=t.variants.Choose(t.reason,pawn.thingIDNumber,tick);t.playing=true;t.loops=Math.Clamp(PlaybackMod.Preferences.EmoteLoops,1,4);t.start=tick;t.next=tick+90;
+    t.playingRemoval=false;t.transientCue=rank==2||PersonalOutcomes.Work(rank)?1<<rank:0;t.socialPlaying=false;t.reason=rank==5 && t.seriousInjury?19:rank;t.row=t.variants.Choose(t.reason,pawn.thingIDNumber,tick);t.StartEpisode(tick);
     // A shorter alternate must not create extra opportunities in the original clip's time window.
     if(ReactionTable.Ends[t.row][^1]<ReactionTable.Ends[t.reason][^1]){
      long micros=(long)ReactionTable.Ends[t.reason][^1]*t.loops;
@@ -343,7 +355,7 @@ static class RatkinEmotes {
   }
   if(t.pendingSocial>0){
    if(PlaybackMod.Preferences.SocialFaces && !t.playing && tick>=t.next &&
-      (t.pendingSocial!=ReactionTable.AwkwardSmile+1 || (!t.seriousInjury && (cue & (7<<10))==0 && SocialEmotes.Responsive(pawn) && pawn.MentalState is not Verse.AI.MentalState_SocialFighting))){t.playingRemoval=false;t.transientCue=0;t.socialPlaying=true;t.reason=t.row=t.pendingSocial-1;t.playingNativeChat=t.pendingNativeChat;t.playing=true;t.loops=Math.Clamp(PlaybackMod.Preferences.EmoteLoops,1,4);t.start=tick;t.next=tick+90;}
+      (t.pendingSocial!=ReactionTable.AwkwardSmile+1 || (!t.seriousInjury && (cue & (7<<10))==0 && SocialEmotes.Responsive(pawn) && pawn.MentalState is not Verse.AI.MentalState_SocialFighting))){t.playingRemoval=false;t.transientCue=0;t.socialPlaying=true;t.reason=t.row=t.pendingSocial-1;t.playingNativeChat=t.pendingNativeChat;t.StartEpisode(tick);}
    t.pendingSocial=0;t.pendingNativeChat=null;
   }
   if(t.playing&&t.socialPlaying)t.socialView=view;
@@ -364,9 +376,8 @@ static class RatkinEmotes {
   if(!camera.pixelRect.Overlaps(bounds)){EmoteBudget.Leave(t.ticket);return;}
   if(!EmoteComposite.IsCurrentView(view))return;
   if(showRemoval&&EmoteBudget.TryAdmitRemoval(ref t.ticket,pawn.thingIDNumber,t.start,tick,bounds.center)){
-   t.playing=true;t.playingRemoval=true;t.removalView=view;t.transientCue=0;t.socialPlaying=false;
-   t.reason=2;t.row=removal.Value.Row;t.start=tick;age=phase=0;
-   t.loops=Math.Clamp(PlaybackMod.Preferences.EmoteLoops,1,4);t.next=tick+90;
+   t.playingRemoval=true;t.removalView=view;t.transientCue=0;t.socialPlaying=false;
+   t.reason=2;t.row=removal.Value.Row;t.StartEpisode(tick,reservationHeld:true);age=phase=0;
    if(ReactionTable.Ends[t.row][^1]<ReactionTable.Ends[t.reason][^1]){
     long micros=(long)ReactionTable.Ends[t.reason][^1]*t.loops;
     t.next=Math.Max(t.next,tick+(int)((micros*60+999999)/1000000)+1);

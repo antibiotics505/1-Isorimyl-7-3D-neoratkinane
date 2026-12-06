@@ -110,8 +110,6 @@ internal static class PersonalOutcomes {
         bool interruptWork=witness && t.playing && !t.socialPlaying && Work(t.reason);
         bool endSleep=kind==Event.Disturbed && !t.socialPlaying && t.reason==1;
         if(t.seriousInjury || (cue&(7<<10))!=0 || (!interruptWork && !endSleep && (t.playing || tick<t.next)))return;
-        // Discard a reservation from the previous episode even when both events fell in the same tick.
-        if((interruptWork || endSleep) && t.ticket!=null){EmoteBudget.Leave(t.ticket);t.ticket.Start=-1;}
         t.row=kind switch { Event.FreshCorpse=>19, Event.RottenCorpse=>10, Event.InsultBreak=>ReactionTable.AwkwardSmile,
             Event.Tantrum=>6, Event.RoughRest or Event.Withdrawal=>17, Event.SadWander=>9, Event.Daze=>28, Event.FirePanic=>11,
             Event.RawMeal=>34, Event.RottenMeal=>10, Event.PleasantRest or Event.Relief or Event.Rescue=>26, Event.Recreation or Event.HumaneRelease=>0,
@@ -122,7 +120,7 @@ internal static class PersonalOutcomes {
         if(kind==Event.Nuzzle)t.reason=PopupVariants.Affection;
         if(kind is Event.Meal or Event.Party or Event.Tamed or Event.Nuzzle)
             t.row=t.variants.Choose(t.reason,pawnID,tick);
-        t.playingRemoval=false;t.transientCue=0;t.playing=true;t.socialPlaying=Social(kind);
-        t.start=tick;t.next=tick+90;t.loops=Math.Clamp(PlaybackMod.Preferences.EmoteLoops,1,4);
+        t.playingRemoval=false;t.transientCue=0;t.socialPlaying=Social(kind);
+        t.StartEpisode(tick);
     }
 }
