@@ -24,6 +24,7 @@ with TemporaryDirectory(prefix="patient-contact-") as temp:
     shutil.copy(here.parent / "IX7StationStool/Host.cs", out / "Jobs.cs")
     shutil.copy(here / "Host.cs", out)
     shutil.copy(here / "Program.cs", out)
+    shutil.copy(here / "Publication.cs", out)
     def emit(name, members):
         (out / (name + ".cs")).write_text("using System.Runtime.CompilerServices;\nnamespace Fixture;\nstatic partial class " +
                                           name + " {\n" + "\n".join(members) + "\n}\n")
@@ -32,13 +33,32 @@ with TemporaryDirectory(prefix="patient-contact-") as temp:
     frames = playback[playback.index(" public static readonly Dictionary<int,Matrix4x4> BodyFrames="):
                       playback.index(" public static int DrawCalls")]
     # The actual patient provider prepares its bed pose and publishes its root.
-    prepare = next(s for s in playback.splitlines() if "if(f.Lying)BedRest.PrepareFigure(" in s)
-    root = next(s for s in playback.splitlines() if "DailyHands.PassengerBody(f,BodyProfile53.Root(f))" in s).split(";")[0]
-    root = root.replace("body=drawnBody=", "body=")
-    remember = next(s for s in playback.splitlines() if "RememberBodyFrame(f.Pawn,body)" in s)
-    remember = remember[remember.index("RememberBodyFrame("):].split(";")[0]
-    emit("PlaybackMod", [frames, "internal static void DrawInBed(FigureFrame f){BedRest.BeginFigure(f.Pawn);",
-                         prepare, root + ";", remember + ";}"])
+    # Replay production statements in order. The fixture supplies external game
+    # calls, including observation or interruption before either publication boundary.
+    draw = block(playback, "static bool Draw(FigureFrame f")
+    statements = [s.strip() for line in draw.splitlines() for s in line.split(";")]
+    def statement(prefix):
+        return next(s for s in statements if s.startswith(prefix)) + ";"
+    remember = next(s for s in statements if "RememberBodyFrame(f.Pawn,body)" in s) + ";"
+    taken = next((s + ";" for s in statements if "BedRest.PublishPatientBody(" in s), "")
+    draw_steps = [statement("BedRest.BeginFigure("), statement("if(f.Lying)BedRest.PrepareFigure("),
+                  statement("var body=drawnBody=").replace("drawnBody=", ""),
+                  statement("Clothing59.PrepareCartonMotion("), remember,
+                  statement("var hc=f.Pawn.story?.HairColor").split("??")[0] + ";",
+                  statement("f.Hide(FigureParts.Head"), statement("replacedBody=true"), taken]
+    sites = ["BedRest.BeginFigure(f.Pawn)", "BedRest.PrepareFigure(f,", "var body=drawnBody=",
+             "Clothing59.PrepareCartonMotion(", "RememberBodyFrame(f.Pawn,body)", "f.Pawn.story?.HairColor",
+             "f.Hide(FigureParts.Head", "replacedBody=true"]
+    if taken:
+        sites.append("BedRest.PublishPatientBody(")
+    positions = [draw.index(site) for site in sites]
+    if positions != sorted(positions):
+        raise ValueError("Provider ordering changed: review the contact fixture")
+    emit("PlaybackMod", [frames, "internal static bool DrawInBed(FigureFrame f){bool replacedBody=false; try{",
+                         *draw_steps, "}catch(FixtureDrawError){} return replacedBody;}"])
+    lifecycle = (repo / "Source/BodyProfile53.cs").read_text()
+    (out / "Lifecycle.cs").write_text("namespace Fixture;\n" +
+        block(lifecycle, "public sealed class BodyProfileLifecycle53").replace("public sealed class", "sealed class"))
     rest_fields = block(rest, "sealed class Rest")
     state = next(s for s in rest.splitlines() if "ConditionalWeakTable<Pawn,Rest> states=" in s)
     slots = next(s for s in rest.splitlines() if "static int SleepingSlot(" in s)
@@ -50,6 +70,10 @@ with TemporaryDirectory(prefix="patient-contact-") as temp:
                block(rest,"internal static void BeginFigure("),block(rest,"internal static Matrix4x4 FigureRoot(")]
     if "internal static bool TryGetPatientBody(" in rest:
         members.append(block(rest, "internal static bool TryGetPatientBody("))
+    if "internal static void PublishPatientBody(" in rest:
+        members.append(block(rest,"internal static void PublishPatientBody("))
+    members += [next(s for s in rest.splitlines() if "record struct DrawScope(" in s),
+                block(rest,"static void BeginNativeDraw("), block(rest,"static void EndNativeDraw(")]
     emit("BedRest",members)
     sys.exit(subprocess.run([os.environ.get("DOTNET", "dotnet"), "run", "--project", temp,
-        "-p:DefineConstants=STATION_STOOL%3BPATIENT_CONTACT", "-p:NuGetAudit=false"]).returncode)
+        "-p:DefineConstants=STATION_STOOL%3BPATIENT_CONTACT", "-p:NuGetAudit=false", "--", *sys.argv[2:]]).returncode)

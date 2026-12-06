@@ -1,6 +1,6 @@
 namespace Fixture;
 
-static class Program {
+static partial class Program {
     static int nextID=10,failed;
     static readonly object Map=new();
     static bool Same((Vector3 L,Vector3 R) a,(Vector3 L,Vector3 R) b) =>
@@ -44,9 +44,10 @@ static class Program {
         if(points.L.sqrMagnitude==0||points.R.sqrMagnitude==0)throw new Exception("No two submitted hand meshes");
         return points;
     }
-    public static int Main(){
+    public static int Main(string[] args){
         Find.TickManager.TicksGame=500;
         Forms.Height=_=>.35f;
+        if(args.Contains("--publication"))return Publication();
         foreach(bool meal in new[]{false,true}){
             string action=meal?"feeding":"tending";
             var old=Bed(-3);var current=Bed(0);var origin=new Vector3(0,0,.05f);
