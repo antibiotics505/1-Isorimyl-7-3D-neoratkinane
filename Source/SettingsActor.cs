@@ -103,6 +103,7 @@ public partial class PlaybackMod : IBookActorFactory {
         SettingsActor actor;
         BookFraming target;BookSceneContent content;float amount;long ticket=long.MinValue;
         bool owned,ended;
+        static bool ActorAvailable=>Ready&&FaceLive47.Ready;
         public bool Select(string id,float value,long revision) {
             if(id=="overview")return Select(BookFraming.Overview,DefaultJellyAmount,revision);
             if(revision<ticket||ended)return false;
@@ -111,7 +112,7 @@ public partial class PlaybackMod : IBookActorFactory {
         public bool Select(BookFraming frame,float effectAmount,long revision)=>
             Select(frame,frame==BookFraming.Overview?DefaultJellyAmount:effectAmount,BookSceneContent.Solo,revision);
         public bool Select(BookFraming frame,float effectAmount,BookSceneContent scene,long revision){
-            if(ended||!scene.Valid||!frame.Valid||!float.IsFinite(effectAmount)||effectAmount<0||effectAmount>1||revision<ticket)return false;
+            if(ended||!ActorAvailable||!scene.Valid||!frame.Valid||!float.IsFinite(effectAmount)||effectAmount<0||effectAmount>1||revision<ticket)return false;
             if(revision==ticket)return owned&&frame==target&&effectAmount==amount&&scene==content;
             target=frame;amount=effectAmount;content=scene;ticket=revision;owned=true;
             actor?.Select(frame,amount,content,ticket);
@@ -121,7 +122,7 @@ public partial class PlaybackMod : IBookActorFactory {
             sequence=0;return owned&&!ended&&ticket==revision&&actor!=null&&actor.TryGetReadySequence(revision,out sequence);
         }
         bool EnsureActor() {
-            if(ended||!owned||!Ready||!FaceLive47.Ready)return false;
+            if(ended||!owned||!ActorAvailable)return false;
             if(actor==null){
                 actor=new SettingsActor(parts,look);
                 actor.Select(target,amount,content,ticket);
