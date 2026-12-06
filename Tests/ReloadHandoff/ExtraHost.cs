@@ -39,6 +39,8 @@ static class AssetCompatibility {
     public static void Fault(string category,string name,Exception error) => throw error;
 }
 static class WorkToolHands {
+    internal static ModelHandle DailyToolFor(Pawn p)=>null;
+    internal static void SubmittedDailyTool(Pawn p,ModelHandle tool){}
     public static Toil currentToil(JobDriver driver) => driver.toil;
     public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,bool busy,ref Vector3 left,ref Vector3 right) => false;
 }

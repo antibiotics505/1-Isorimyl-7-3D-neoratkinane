@@ -136,6 +136,7 @@ static partial class DailyHands {
     static Vector3 Mouth; static Model hammer;
     static bool AtRecipeStool(Pawn p,State s)=>throw new NotSupportedException();
     static void DrawStool(Vector3 o,float y,float w,float h)=>throw new NotSupportedException();
+    static ModelHandle modelHandle(Model model)=>new();
     static void NativeOffer(Pawn p,Model m)=>throw new NotSupportedException();
     static Model part(string id)=>throw new NotSupportedException();
 }

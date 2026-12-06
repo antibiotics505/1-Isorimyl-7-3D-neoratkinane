@@ -4,6 +4,7 @@ class Model(string name) { public readonly string Name=name; }
 record ModelHandle(Model Source);
 class FigureFrame(Pawn pawn) {
     public readonly Pawn Pawn=pawn;
+    public bool Lying,Carried,Dead;
     public readonly List<Model> Attached=new();
     public void AttachToBody(ModelHandle model,Matrix4x4 pose,Color tint,string material)=>Attached.Add(model.Source);
 }

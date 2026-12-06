@@ -31,6 +31,8 @@ members = [
     block(daily, 'internal static bool DrawHeldItem('),
     block(daily, 'internal static bool Apply('),
 ]
+if 'static ModelHandle ToolHandle(' in daily:
+    members.append(block(daily, 'static ModelHandle ToolHandle('))
 if 'static bool CurrentHold(' in daily:
     members.append(daily[daily.index('static bool CurrentHold('):daily.index(';',daily.index('static bool CurrentHold('))+1])
 # Older revisions lack the two render lifecycle events. Keep their sampling behavior as shipped.

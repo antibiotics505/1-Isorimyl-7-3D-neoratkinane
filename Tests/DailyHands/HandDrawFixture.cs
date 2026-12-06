@@ -56,6 +56,8 @@ namespace Fixture {
     }
     #if !RELOAD_HANDOFF
     static class WorkToolHands {
+        internal static ModelHandle DailyToolFor(Pawn p)=>null;
+        internal static void SubmittedDailyTool(Pawn p,ModelHandle tool){}
         public static object currentToil(JobDriver driver)=>null;
         public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,bool busy,ref Vector3 l,ref Vector3 r)=>false;
     }

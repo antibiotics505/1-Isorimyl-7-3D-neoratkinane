@@ -12,7 +12,7 @@ static class DailyHands {
  sealed class State {
   public Act Kind;
   public JobDriver Driver;public Building Station;public CellRect StationRect;public float StationHeight; public Thing Ingredient;
-  public int Toil=-1, Start, Style, SocialTick=-1000, Installed=-1000,FireHit=-1000, ToolFrame=-1, DrawnFrame=-1, ClaimFrame=-1, HoldFrame=-1;
+  public int Toil=-1, Start, Style, SocialTick=-1000, Installed=-1000,FireHit=-1000, DrawnFrame=-1, HoldFrame=-1;
   public bool HoldSubmitted;
   public bool Speaker;public Vector3 EventSpot;public Pawn DosePatient;public int DoseTick=-1000;
   public Plant FieldTarget;public Vector3 FieldStep;public Pawn Partner;public Thing Held;public int AimTick=-1000;public float Facing,CarryYaw;public Vector3 HipOffset,ShoulderOffset;public bool MeasuredPassenger;public Vector3 PalmA,PalmB;public float PalmRadius,PassengerError;
@@ -126,14 +126,15 @@ static class DailyHands {
   }
  }
  internal static void BeginToolPass(Pawn pawn){
-  if(states.TryGetValue(pawn,out var s)){
-   s.ToolFrame=-1;s.ClaimFrame=-1;s.DrawnFrame=-1;
-  }
+  if(states.TryGetValue(pawn,out var s))s.DrawnFrame=-1;
+ }
+ static ModelHandle ToolHandle(State s,Model model){
+  if(model==null)return null;
+  if(s.Source!=model){s.Source=model;s.Tool=modelHandle(model);}
+  return s.Tool;
  }
  internal static void NativeOffer(Pawn p,Model model){
-  if(model==null)return;
-  var s=states.GetOrCreateValue(p);s.ToolFrame=Time.frameCount;s.ClaimFrame=-1;
-  if(s.Source!=model){s.Source=model;s.Tool=modelHandle(model);}
+  WorkToolHands.OfferDailyTool(p,model,ToolHandle(states.GetOrCreateValue(p),model));
  }
  static readonly Func<string,Model> part=AccessTools.Method(AccessTools.TypeByName("IsoRim.People"),"Part").CreateDelegate<Func<string,Model>>();
  static Model footstool,hammer;
@@ -210,7 +211,6 @@ static class DailyHands {
   float k=Math.Min(.8f,s.MealScale/Math.Max(.05f,Math.Max(t.Graphic.drawSize.x,t.Graphic.drawSize.y)));
   return SpriteSolids.DrawLying(t,location,Mathf.Clamp(Forms.ItemThickness(t.def)*k,.015f,.08f),k);
  }
- internal static bool ReplacedTool(Pawn p)=>states.TryGetValue(p,out var s)&&s.ClaimFrame==Time.frameCount;
 
  // Publish a hold only after all the skin meshes needed to support it were drawn.
  internal static void BeginFigure(Pawn pawn){
@@ -429,10 +429,11 @@ static class DailyHands {
    bool tool=a is Act.Sow or Act.Reap or Act.Build or Act.Roof or Act.Floor or Act.Remove or Act.Carve or Act.Stone or Act.Hammer;
    // Native WorkAnimations supplies a hammer for Uninstall/Deconstruct, but
    // not for the uninstall subtoil of a furniture relocation job.
-   if(a==Act.Remove&&job?.def==JobDefOf.HaulToContainer&&s.ToolFrame!=Time.frameCount){
-    hammer??=part("tool_hammer");NativeOffer(p,hammer);
+   var dailyTool=WorkToolHands.DailyToolFor(p);
+   if(a==Act.Remove&&job?.def==JobDefOf.HaulToContainer&&dailyTool==null){
+    hammer??=part("tool_hammer");dailyTool=ToolHandle(s,hammer);
    }
-   if(tool&&s.ToolFrame==Time.frameCount){
+   if(tool&&dailyTool!=null){
     bool shaft=a is Act.Sow or Act.Reap;
     float scale=h/.80f,mid=shaft?.255f:a==Act.Carve?.035f:.075f;
     bool low=shaft||a==Act.Floor;
@@ -478,9 +479,9 @@ static class DailyHands {
     if(shaft){float span=r*(style==2?1.32f:1.16f)/scale;lead=matrix.MultiplyPoint3x4(Vector3.up*(mid+span));support=matrix.MultiplyPoint3x4(Vector3.up*(mid-span));}
     else{lead=pivot;support.x=-side*hand;support.y-=r*.12f;}
     s.DrawnFrame=Time.frameCount;
-    if(s.Weight>=1&&s.Tool!=null){
-     f.AttachToBody(s.Tool,Matrix4x4.Scale(Vector3.one*BodyProfile53.Relative(p))*matrix,Color.white,"Wood");
-     s.ClaimFrame=Time.frameCount;
+    if(s.Weight>=1){
+     f.AttachToBody(dailyTool,Matrix4x4.Scale(Vector3.one*BodyProfile53.Relative(p))*matrix,Color.white,"Wood");
+     WorkToolHands.SubmittedDailyTool(p,dailyTool);
     }
    }else switch(a){
     case Act.Sow:case Act.Reap:case Act.Floor:case Act.Draw:

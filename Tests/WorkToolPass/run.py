@@ -29,15 +29,19 @@ def line(code, declaration):
 
 # Compute no new grip geometry here. Feed the normal offer, completion and
 # fallback decisions the host's resolved matrix and simulated hand weight.
-daily_gate = line(daily, "if(tool&&s.ToolFrame==")
-daily_attach = block(daily, "if(s.Weight>=1&&s.Tool!=null)")
+tool_handle = block(daily,"static ModelHandle ToolHandle(") if "static ModelHandle ToolHandle(" in daily else ""
+daily_gate = (line(daily, "var dailyTool=") + "\n" if tool_handle else "") + line(daily, "if(tool&&")
+daily_attach = block(daily[daily.index("s.DrawnFrame=Time.frameCount;"):], "if(s.Weight>=1")
 work_attach = block(work, "if(grip.Weight>=1){\n    // Standing body")
+apply = block(work,"internal static bool Apply(")
+gate = apply[apply.index("{")+1:apply.index("  // Keep the native tool")].replace("return false;", "return;")
 new_pass = block(daily, "internal static void BeginToolPass(") if "internal static void BeginToolPass(" in daily else ""
+replaced = line(daily,"internal static bool ReplacedTool(") if "internal static bool ReplacedTool(" in daily else ""
 parts = """
 using System.Runtime.CompilerServices;
 static partial class DailyHands {
-""" + "\n".join([block(daily,"internal static void NativeOffer("), new_pass,
-                line(daily,"internal static bool ReplacedTool(")]) + """
+""" + "\n".join([block(daily,"internal static void NativeOffer("), new_pass, tool_handle,
+                replaced]) + """
     internal static void Attach(Pawn p,FigureFrame f,float weight){
         var s=states.GetOrCreateValue(p);
         s.Weight=weight;
@@ -51,13 +55,21 @@ static partial class WorkToolHands {
 """ + "\n".join([block(work,"internal enum Action"), block(work,"sealed class Grip"),
                 block(work,"static bool Observe("), block(work,"static void NativeTool(")]) + """
     internal static void Attach(FigureFrame frame,float weight){
-        if(!grips.TryGetValue(frame.Pawn,out var grip)||grip.Frame!=Time.frameCount)return;
+        """ + gate + """
+        if(!active)return;
         grip.Weight=weight;
         Matrix4x4 pose=default;
         """ + work_attach + """
     }
 }
 """
+scope = block(work, "static void EnterDraw(") if "static void EnterDraw(" in work else ""
+if scope:
+    assert "nameof(EnterDraw)" in work and "nameof(LeaveDraw)" in work
+    lifecycle = work[work.index(" struct DrawPass {"):work.index(" static readonly ConditionalWeakTable<Pawn,Grip>")]
+    parts += "\nstatic partial class WorkToolHands {\n" + lifecycle + "\n}\n"
+parts += "static partial class WorkToolHands { public static void Draw(Pawn p,System.Action body) {" + (
+    "EnterDraw(p,out var scope);try{body();}finally{LeaveDraw(scope);}" if scope else "body();") + "} }"
 with tempfile.TemporaryDirectory(prefix="ratkin-work-tool-pass-") as temp:
     out = Path(temp)
     (out/"Production.cs").write_text(parts, encoding="utf-8")
