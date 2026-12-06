@@ -74,7 +74,7 @@ static class ApparelVisibility59 {
     var inner=new List<Apparel>();
     foreach(var article in state.Worn){
      var prop=article.def.apparel;
-     if(prop.LastLayer!=ApparelLayerDefOf.OnSkin||prop.bodyPartGroups.All(g=>g==BodyPartGroupDefOf.FullHead||g==BodyPartGroupDefOf.UpperHead||g==BodyPartGroupDefOf.Eyes||g.defName is "Mouth" or "Jaw" or "Teeth"))continue;
+     if(prop.layers.Count==0||prop.LastLayer!=ApparelLayerDefOf.OnSkin||prop.bodyPartGroups.All(g=>g==BodyPartGroupDefOf.FullHead||g==BodyPartGroupDefOf.UpperHead||g==BodyPartGroupDefOf.Eyes||g.defName is "Mouth" or "Jaw" or "Teeth"))continue;
      inner.Add(article);
     }
     state.Bed=Resolve(inner);state.Bed.Scoped=true;state.Bed.BedOnly=true;

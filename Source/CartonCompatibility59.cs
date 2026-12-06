@@ -34,7 +34,6 @@ static partial class Clothing59 {
   var art=FrontArt(a,pawn);
   return art.Worn&&art.Area>=0 ? art.Area>=.047f : torso&&d.countsAsClothingForNudity;
  }
- static int Order(Apparel a)=>a.def.apparel.layers.Count==0?0:a.def.apparel.layers.Max(l=>l.drawOrder);
 
  static string MissingReason(Pawn p,Apparel a,List<Apparel> worn,string shape){
   if(MissingFixture)return "test-missing-fit";
@@ -77,7 +76,7 @@ static partial class Clothing59 {
     selection.Worn.Where(a=>!missing.ContainsKey(a)).ToList()).Visible;
    // A healthy retained layer still draws alongside the missing garment’s carton.
    state.Box=!state.UseCartonForMissing||!CartonReady(shape)||selection.BedOnly?null:
-    original.Where(a=>missing.TryGetValue(a,out var reason)&&MissingModel(reason)&&Major(a,p)).OrderBy(Order).LastOrDefault();
+    original.Where(a=>missing.TryGetValue(a,out var reason)&&MissingModel(reason)&&Major(a,p)).OrderBy(a=>NativeLayerOrder(a.def)).LastOrDefault();
    state.Print=state.Box==null?default:FrontArt(state.Box,p);
    if(state.Box!=null&&(!state.Print.Worn||state.Print.Area<=0)){state.Box=null;state.Print=default;}
    bool retry=false;

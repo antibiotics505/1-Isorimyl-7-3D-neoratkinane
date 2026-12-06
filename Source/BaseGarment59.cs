@@ -42,6 +42,11 @@ static partial class Clothing59 {
  static bool NativeHeadLayer(ApparelLayerDef layer)=>
   layer==ApparelLayerDefOf.Overhead||layer==ApparelLayerDefOf.EyeCover;
 
+ internal static int NativeLayerOrder(ThingDef def){
+  var layers=def.apparel.layers;
+  return layers.Count==0?0:layers.Max(layer=>layer.drawOrder);
+ }
+
  static double FittingLayer(Asset asset,ThingDef def,Part part=null){
   var native=def.apparel.layers;
   if(native.Any(NativeHeadLayer)&&native.Any(layer=>!NativeHeadLayer(layer))){
@@ -50,7 +55,7 @@ static partial class Clothing59 {
    // Slot IDs still participate in native occupancy validation.
    return native.Where(layer=>NativeHeadLayer(layer)==head).Max(layer=>layer.drawOrder);
   }
-  return EquipmentMountSlots59.DeclaredClothingLayer(asset.Occupies)??native.Max(layer=>layer.drawOrder);
+  return EquipmentMountSlots59.DeclaredClothingLayer(asset.Occupies)??NativeLayerOrder(def);
  }
 
  internal static void RegisterSharedApparel(ThingDef race)=>SharedApparel.Register(race,

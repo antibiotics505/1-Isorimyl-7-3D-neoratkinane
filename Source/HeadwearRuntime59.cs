@@ -99,7 +99,7 @@ static class HeadwearRuntime59 {
   foreach(var item in Clothing59.RenderedApparel(f.Pawn)
    .Where(item=>item.def.apparel.layers.Contains(RimWorld.ApparelLayerDefOf.Overhead)||
     item.def.apparel.bodyPartGroups.Any(group=>group==RimWorld.BodyPartGroupDefOf.UpperHead||group==RimWorld.BodyPartGroupDefOf.FullHead))
-   .OrderByDescending(item=>item.def.apparel.layers.Max(layer=>layer.drawOrder)).ThenBy(item=>item.thingIDNumber)){
+   .OrderByDescending(item=>Clothing59.NativeLayerOrder(item.def)).ThenBy(item=>item.thingIDNumber)){
    assets.TryGetValue(Clothing59.RenderedStyle(f.Pawn,item),out var profile);
    var shell=Clothing59.WornHeadwearPart(f.Pawn,item,profile?.Fit.rigidHelmet==true,out ulong slots);
    if(!f.HeadgearShown&&(shell?.anchor!="body"||!f.BodyShown||!BedRest.BodyUnderCover(f)))continue;
