@@ -18,6 +18,9 @@ with TemporaryDirectory(prefix="composite-refresh-") as tmp:
     parts = [block(source, declaration) for declaration in (
         "sealed class Slot", "sealed class CarryNameplateAnchor", "internal static void Queue(", "static void Composite(",
         "static void Enter(", "static void Capture(", "static void Submit(", "static void SyncMap(", "static void ChangeMap(")]
+    if "static void SyncLabelMap(" in source:
+        parts.append(block(source, "static void SyncLabelMap("))
+        parts.append("static Map pawnLabelMap;")
     parts.append(next(line for line in source.splitlines() if "record struct Surface(" in line))
     if "readonly record struct CompositeInputs(" in source:
         start = source.index("readonly record struct CompositeInputs(")

@@ -33,7 +33,8 @@ internal static class EmoteComposite
     internal static int ViewGeneration { get; private set; }
     static int requestsFrame=-100, surfaceFrame=-100, guiFrame=-100, geometryReady=-100, count, rendering;
     static int renderingView=-1;
-    static bool overflow, collectingPawnLabels;
+    static bool overflow;
+    static Map collectingPawnLabels, pawnLabelMap;
     static readonly List<Rect> pawnLabels=new();
     static int pawnLabelFrame=-1, labelSnapshotFrame=-1;
     static List<(int Pawn,Rect Bounds)> lastPawnLabels=new(), currentPawnLabels=new();
@@ -144,11 +145,13 @@ internal static class EmoteComposite
     static void ShiftExternalBubble(object bubble,ref Rect rect)
     {
         int frame=Time.frameCount;
-        if(Event.current?.type!=EventType.Repaint||pawnLabelFrame!=frame||!ExternalBubbleLayout)return;
+        if(Event.current?.type!=EventType.Repaint||pawnLabelFrame!=frame||pawnLabelMap!=Find.CurrentMap||!ExternalBubbleLayout)return;
+        var speaker=externalBubblePawn?.GetValue(bubble) as Pawn;
+        if(speaker!=null&&speaker.MapHeld!=pawnLabelMap)return;
         if(externalDrawFrame!=frame){externalDrawFrame=frame;externalBubbleRects.Clear();}
         var state=externalPlacements.GetValue(bubble,static _=>new ExternalBubblePlacement());
         float ceiling=float.PositiveInfinity;
-        if(externalBubblePawn?.GetValue(bubble) is Pawn speaker){
+        if(speaker!=null){
             foreach(var label in currentPawnLabels)
                 if(label.Pawn==speaker.thingIDNumber){
                     // Keep speech above its owner's label as nearby pawns move.
@@ -164,7 +167,7 @@ internal static class EmoteComposite
     static void RecordExternalBubble(object __instance,bool __result)
     {
         if(__result&&Event.current?.type==EventType.Repaint&&externalDrawFrame==Time.frameCount&&
-           externalPlacements.TryGetValue(__instance,out var state)&&state.Frame==Time.frameCount)
+           pawnLabelMap==Find.CurrentMap&&externalPlacements.TryGetValue(__instance,out var state)&&state.Frame==Time.frameCount)
             externalBubbleRects.Add(GenUI.ExpandedBy(state.DrawBounds,2f));
     }
 
@@ -217,6 +220,7 @@ internal static class EmoteComposite
 
     static void SyncMap(Map current)
     {
+        SyncLabelMap(current);
         if(map==current)return;
         if(camera!=null)camera.targetTexture=null;
         ChangeMap(current);
@@ -308,16 +312,22 @@ internal static class EmoteComposite
         RatkinEmotes.BeginHead(null); // Drop the previous head's borrowed projection camera and bounds.
         EmoteBudget.Reset();
         surfaces.Clear();
+        quad=null;
+        count=0;
+        requestsFrame=surfaceFrame=geometryReady=guiFrame=-100;
+        foreach(var slot in slots){slot.Face=null;slot.ScreenRect=default;slot.Fallback=null;slot.CarryAnchor=null;}
+    }
+
+    static void SyncLabelMap(Map current)
+    {
+        if(pawnLabelMap==current)return;
+        pawnLabelMap=current;
         pawnLabels.Clear();lastPawnLabels.Clear();currentPawnLabels.Clear();shiftedLabels.Clear();
         externalBubbleRects.Clear();
         externalDrawFrame=-1;
         externalPlacements.Clear();
         crowdRows.Clear();
         pawnLabelFrame=labelSnapshotFrame=worldChatLabelFrame=-1;worldChatLabels.Clear();
-        quad=null;
-        count=0;
-        requestsFrame=surfaceFrame=geometryReady=guiFrame=-100;
-        foreach(var slot in slots){slot.Face=null;slot.ScreenRect=default;slot.Fallback=null;slot.CarryAnchor=null;}
     }
     static void ReleaseSlotsFrom(int first)
     {
@@ -333,6 +343,7 @@ internal static class EmoteComposite
     internal static void Reset()
     {
         ReleaseSlotsFrom(0);
+        SyncLabelMap(null);
         ChangeMap(null);
         if(camera!=null)UnityEngine.Object.Destroy(camera.gameObject);
         camera=null;
@@ -347,10 +358,11 @@ internal static class EmoteComposite
         var slot=slots[rendering];slot.Art.SetPass(0);Graphics.DrawMeshNow(quad,slot.Model);
     }
 
-    static void BeginPawnLabels(out bool __state)
+    static void BeginPawnLabels(out Map __state)
     {
         __state=collectingPawnLabels;
-        if(__state||Event.current?.type!=EventType.Repaint)return;
+        if(__state!=null||Event.current?.type!=EventType.Repaint)return;
+        SyncLabelMap(Find.CurrentMap);
         int frame=Time.frameCount;
         pawnLabelFrame=-1;
         bool external=ExternalBubbleLayout&&Find.CurrentMap!=null;
@@ -373,10 +385,10 @@ internal static class EmoteComposite
             pawnLabelProjection=labelCamera.projectionMatrix*labelCamera.worldToCameraMatrix;
             pawnLabelScale=Prefs.UIScale;
         }
-        collectingPawnLabels=true;
+        collectingPawnLabels=pawnLabelMap;
     }
 
-    static void EndPawnLabels(bool __state)=>collectingPawnLabels=__state;
+    static void EndPawnLabels(Map __state)=>collectingPawnLabels=__state;
 
     static void EnterIsoNameplate(out bool __state)
     {
@@ -414,9 +426,12 @@ internal static class EmoteComposite
         return bounds;
     }
 
+    static bool CapturingLabel(Pawn pawn) => collectingPawnLabels!=null && collectingPawnLabels==pawnLabelMap &&
+        pawnLabelMap==Find.CurrentMap && pawn?.MapHeld==pawnLabelMap;
+
     static void ShiftIsoNameplate(Pawn pawn,ref Rect rect)
     {
-        if(!collectingPawnLabels)return;
+        if(!CapturingLabel(pawn))return;
         rect.y+=PawnLabelDisplacement(pawn,IsoNameplateInk(rect));
         if(ExternalBubbleLayout){
             var row=crowdRows.GetValue(pawn,static _=>new OverlayRow());
@@ -431,7 +446,7 @@ internal static class EmoteComposite
 
     static float PawnLabelDisplacement(Pawn pawn,Rect bounds)
     {
-        if(!collectingPawnLabels||!carryAnchors.TryGetValue(pawn,out var anchor)||anchor.View!=ViewGeneration||
+        if(!CapturingLabel(pawn)||!carryAnchors.TryGetValue(pawn,out var anchor)||anchor.View!=ViewGeneration||
            Time.frameCount-anchor.LastPresented>1&&anchor.LabelShift==0f)return 0f;
         if(anchor.LabelFrame==Time.frameCount)return anchor.LabelShift;
         bool apparel=IsApparelReaction(anchor.Row);
@@ -501,7 +516,7 @@ internal static class EmoteComposite
 
     static void RecordPawnLabel(Pawn __0,Rect __1,float __2,bool __runOriginal)
     {
-        if(!collectingPawnLabels||!__runOriginal||__2<=0f||__1.width<=0f||__1.height<=0f)return;
+        if(!CapturingLabel(__0)||!__runOriginal||__2<=0f||__1.width<=0f||__1.height<=0f)return;
         var plate=isoNameplate?IsoNameplateInk(__1):__1;
         pawnLabels.Add(GenUI.ExpandedBy(plate,2f));
         for(int i=0;i<currentPawnLabels.Count;i++)
@@ -780,7 +795,7 @@ internal static class EmoteComposite
     internal static bool TryDrawNativeChat(NativeChatReplacement.Episode episode)
     {
         int frame=Time.frameCount;
-        if(requestsFrame!=frame || pawnLabelFrame!=frame-1 || count==0 || quad==null ||
+        if(requestsFrame!=frame || pawnLabelFrame!=frame-1 || pawnLabelMap!=Find.CurrentMap || count==0 || quad==null ||
             !IsCurrentView(episode.View))return false;
         var src=Find.Camera;
         if(src==null || pawnLabelScale!=Prefs.UIScale ||
