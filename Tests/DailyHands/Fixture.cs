@@ -8,7 +8,10 @@ partial class Thing {
 }
 partial class Def { public string defName; public bool IsIngestible; }
 class Graphic { public Vector3 drawSize; }
-class Building : Thing { public CellRect OccupiedRect() => throw new NotSupportedException(); }
+class Building : Thing {
+    public CellRect? Rect;
+    public CellRect OccupiedRect() => Rect ?? throw new NotSupportedException();
+}
 class Frame : Building {}
 class Plant : Thing {}
 class Corpse : Thing {}
@@ -34,12 +37,13 @@ partial class FigureFrame {
 }
 readonly record struct IntVec3(int x=0, int z=0) {
     public Vector3 ToVector3Shifted() => default;
-    public List<Thing> GetThingList(object map) => throw new NotSupportedException();
+    public List<Thing> GetThingList(object map) => map is Dictionary<IntVec3,List<Thing>> grid
+        ? grid[this] : throw new NotSupportedException();
     public bool HasEatSurface(object map) => false;
     public bool InBounds(object map) => true;
 }
-struct CellRect { public int minX, maxX, minZ, maxZ; public IntVec3[] Cells => throw new NotSupportedException(); }
-struct Vector3(float x,float y,float z) {
+struct CellRect { public int minX, maxX, minZ, maxZ; public IntVec3[] Cells => Contents ?? throw new NotSupportedException(); public IntVec3[] Contents; }
+partial struct Vector3(float x,float y,float z) {
     public float x=x,y=y,z=z;
     public static Vector3 Max(Vector3 a,Vector3 b)=>new(MathF.Max(a.x,b.x),MathF.Max(a.y,b.y),MathF.Max(a.z,b.z));
     public static Vector3 forward=>new(0,0,1); public static Vector3 up=>new(0,1,0); public static Vector3 right=>new(1,0,0);
@@ -76,7 +80,7 @@ struct Matrix4x4 {
     Vector3 offset;
     public Vector3 GetColumn(int axis)=>axis switch {0=>Vector3.right,1=>Vector3.up,2=>Vector3.forward,3=>offset,_=>throw new ArgumentOutOfRangeException(nameof(axis))};
     public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>new(){offset=a.offset+b.offset};
-    public Matrix4x4 inverse=>default;
+    public Matrix4x4 inverse=>Translate(-offset);
     public Vector3 MultiplyPoint3x4(Vector3 v)=>v+offset; public Vector3 MultiplyVector(Vector3 v)=>v;
 }
 static class Mathf {
@@ -100,7 +104,7 @@ partial class HandPlacement { public class Result {
     public float WorkFront=.25f, Radius=.05f, TransitFront=.4f, TransitLeftX=-.4f, TransitRightX=.4f;
     public bool PreferFolded;
 } }
-class Model { public float maxX,minX,maxZ,minZ; }
+class Model { public float maxX,minX,maxY,maxZ,minZ; }
 class ModelHandle {}
 struct Color { public static Color white=>default; }
 class ModelDef { public float rotation,scale; public bool spriteTint; }
@@ -109,10 +113,14 @@ class Form { public Form3D form; public PickModel model; }
 enum Form3D { Model }
 static class Forms {
     public static Form For(Def d)=>throw new NotSupportedException();
-    public static float HeightOf(Building b)=>throw new NotSupportedException();
+    public static Func<Building,float> Height = _ => throw new NotSupportedException();
+    public static float HeightOf(Building b)=>Height(b);
     public static float ItemThickness(Def d)=>throw new NotSupportedException();
 }
-static class DynamicModels { public static void Draw(Model m,Vector3 p,float yaw,Vector3 scale,Color c,object swatch)=>throw new NotSupportedException(); }
+static class DynamicModels {
+    public static Action<Model,Vector3,float,Vector3> Submit = (_,_,_,_) => throw new NotSupportedException();
+    public static void Draw(Model m,Vector3 p,float yaw,Vector3 scale,Color c,object swatch)=>Submit(m,p,yaw,scale);
+}
 static class SpriteColors { public static Color MeanFor(Thing t)=>throw new NotSupportedException(); }
 static class R3DTextures { public static object StuffSwatch(Thing t)=>throw new NotSupportedException(); }
 static class SpriteSolids { public static bool DrawLying(Thing t,Vector3 p,float thickness,float k)=>throw new NotSupportedException(); }
@@ -127,16 +135,20 @@ static class ChildBody57 { public static bool IsChild(Pawn p)=>false; public sta
 static class BedRest { public static void BeginFigure(Pawn p){} public static bool InBed(Pawn p)=>false; public static float AngleFor(Pawn p)=>0; }
 static class BodyProfile53 { public static float Relative(Pawn p)=>1; }
 static class Gen { public static int HashOffset(Pawn p)=>p.thingIDNumber; }
-static class BenchTops { public static float TopOf(Building b)=>throw new NotSupportedException(); }
+static class BenchTops { public static float TopOf(Building b)=>Forms.HeightOf(b); }
 static class JobDefOf { public static Def HaulToContainer=new(), Lessontaking=new(); }
 static partial class PlaybackMod { public static bool ShowHands=true, DailyActive=true, Enabled=true;
     public static bool TryGetBodyFrame(Pawn p,out Matrix4x4 m){m=default;return false;}
 }
 static partial class DailyHands {
     static Vector3 Mouth; static Model hammer;
+    #if !STATION_STOOL
     static bool AtRecipeStool(Pawn p,State s)=>throw new NotSupportedException();
     static void DrawStool(Vector3 o,float y,float w,float h)=>throw new NotSupportedException();
+    #endif
     static ModelHandle modelHandle(Model model)=>new();
     static void NativeOffer(Pawn p,Model m)=>throw new NotSupportedException();
+    #if !STATION_STOOL
     static Model part(string id)=>throw new NotSupportedException();
+    #endif
 }

@@ -160,7 +160,10 @@ static class DailyHands {
   s.IncomingDrawPosition=pos;
   if(!s.StoolFixed)return;
   if(!AtRecipeStool(p,s)){
-   s.StoolFixed=false;s.PlacedStoolFor=null;s.LiftGoal=0;s.ApproachGoal=Vector3.zero;return;
+   s.StoolFixed=false;s.PlacedStoolFor=null;s.LiftGoal=0;s.ApproachGoal=Vector3.zero;
+   // A paused job handoff removes the stool before another simulation step.
+   if(Find.TickManager.Paused){s.PlatformHeight=0;s.ApproachOffset=Vector3.zero;}
+   return;
   }
   // The host may displace a standing figure as another pawn crosses its cell.
   // Keep the worker on the fixed prop during this native working toil only.

@@ -62,13 +62,19 @@ namespace Fixture {
     static class WorkToolHands {
         internal static ModelHandle DailyToolFor(Pawn p)=>null;
         internal static void SubmittedDailyTool(Pawn p,ModelHandle tool){}
+        #if STATION_STOOL
+        public static Toil currentToil(JobDriver driver)=>driver.Current;
+        #else
         public static object currentToil(JobDriver driver)=>null;
+        #endif
         public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,bool busy,ref Vector3 l,ref Vector3 r)=>false;
     }
+    #if !STATION_STOOL
     static partial class DailyHands {
         public static Act Selected;
         internal static Act Select(Pawn p,object toil)=>Selected;
     }
+    #endif
     #if !NESTED_HANDS
     static class EquipmentHands {
         public static void Apply(FigureFrame f, Matrix4x4 body,ref Vector3 l,ref Vector3 r,out bool leftHeld,out bool rightHeld) {
