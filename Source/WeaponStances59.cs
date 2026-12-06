@@ -44,6 +44,7 @@ public static partial class WeaponEquipment59 {
   public float GripReadyClock=-1;
  }
  sealed class AbilityShot {
+  public readonly WeakReference<Pawn> Caster=new(null);
   public Verb_CastAbility Verb;public int Tick;public LocalTargetInfo Target;
  }
  static readonly ConditionalWeakTable<Thing,AbilityShot> abilityShots=new();
@@ -60,14 +61,16 @@ public static partial class WeaponEquipment59 {
    InScope(pawn)&&assets.TryGetValue(item.def.defName,out var authored)?authored:null;
   if(asset?.Motion==null)return;
   var shot=abilityShots.GetValue(item,static _=>new AbilityShot());
+  shot.Caster.SetTarget(pawn);
   shot.Verb=__instance;shot.Tick=Find.TickManager.TicksGame;shot.Target=__instance.CurrentTarget;
   CombatShot(pawn,item);
  }
- static Verb ResolveWeaponVerb(Thing item,Asset asset,Stance_Busy stance,out LocalTargetInfo target,out int abilityTick){
+ static Verb ResolveWeaponVerb(Pawn pawn,Thing item,Asset asset,Stance_Busy stance,out LocalTargetInfo target,out int abilityTick){
   target=stance?.focusTarg??LocalTargetInfo.Invalid;abilityTick=-1;
   // Wyvern replaces its post-shot stance with a cooldown whose verb/target are null.
   // Only a recorded successful cast from this equipment's actual Ability may bridge it.
   if(stance is Stance_Cooldown&&abilityShots.TryGetValue(item,out var shot)
+   &&shot.Caster.TryGetTarget(out var caster)&&ReferenceEquals(caster,pawn)
    &&Find.TickManager.TicksGame-shot.Tick>=0&&Find.TickManager.TicksGame-shot.Tick<=asset.Motion.Data.attackDurationTicks
    &&(stance.verb==null||stance.verb==shot.Verb)&&MatchesWeapon(shot.Verb,item)){
    target=shot.Target;abilityTick=shot.Tick;return shot.Verb;

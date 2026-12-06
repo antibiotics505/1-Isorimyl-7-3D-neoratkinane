@@ -211,7 +211,7 @@ public static partial class WeaponEquipment59 {
   bool available=!p.Dead&&p.CurJob?.def.neverShowWeapon!=true;
   var stance=p.stances?.curStance as Stance_Busy;
   var aimTarget=stance?.focusTarg??LocalTargetInfo.Invalid;int abilityShotTick=-1;
-  var activeVerb=asset.Motion==null?stance?.verb:ResolveWeaponVerb(item,asset,stance,out aimTarget,out abilityShotTick);
+  var activeVerb=asset.Motion==null?stance?.verb:ResolveWeaponVerb(p,item,asset,stance,out aimTarget,out abilityShotTick);
   bool aiming=available&&stance!=null&&!stance.neverAimWeapon&&aimTarget.IsValid&&(asset.Motion==null||activeVerb!=null);
   bool reloading=ReloadPhase(f,item,asset,out var reloadFrame,out float reloadProgress,out var reloadAmmo);
   bool held=SharedInventoryMount.ShouldHold(p,available,reloading,aiming);
