@@ -32,23 +32,28 @@ scope = src/"WeaponFigurePass59.cs"
 placement = src/"WeaponPlacement59.cs"
 returned = "PlaceSample(p,s,body)" if placement.exists() else "s"
 flash_entry = between(effects," static void DrawCombatEffects(","  if(!CombatEffectsEnabled||!OwnsCombatBody(pawn))")
-history = "--fx-history" in sys.argv[2:] or "--fx-mesh" in sys.argv[2:]
+programs = {"--fx-layers": "LayerProgram.cs", "--fx-mesh": "MeshProgram.cs",
+            "--fx-history": "HistoryProgram.cs", "--pass": "PassProgram.cs"}
+mode = sys.argv[2] if len(sys.argv)>2 else None
+layers = mode == "--fx-layers"
+mesh = mode == "--fx-mesh" or layers
+history = mode == "--fx-history" or mesh
+fx_state = between(effects, " sealed class CombatFx {", " sealed class CombatTracer")
 if history:
     # Render using the real per-pawn lookup, event receipt, expiry, and early exits.
     flash = between(effects, " static void DrawCombatEffects(", "  // Decorative flame")
     flash_entry = ""
-    fx_state = between(effects, " sealed class CombatFx {", " sealed class CombatTracer")
     fx_store = between(effects, " static CombatFx FxFor(", " static void CombatProjectileFx(")
     if not scope.exists():
         motion = (src / "WeaponCombatMotion59.cs").read_text()
         fx_store += between(motion, " static bool OwnsCombatBody(", " static void InitCombatCompatibility(")
-    if "--fx-mesh" in sys.argv[2:]:
+    if mesh:
         fx_store += between(effects, " static void ReleaseCombatFx(", " // Review-only")
-    flash = fx_state + "\n static readonly Dictionary<Pawn,CombatFx> combatFx=new();\n" + fx_store + flash
+    flash = "\n static readonly Dictionary<Pawn,CombatFx> combatFx=new();\n" + fx_store + flash
 if nested_effects and not history:
     flash_entry += "  bool nested=InFigurePass(pawn)&&figurePass.NestedPawn;\n"
 flags=["FX_HISTORY"] if history else []
-if "--fx-mesh" in sys.argv[2:]:
+if mesh:
     flags.append("FX_MESH")
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
@@ -74,15 +79,17 @@ with tempfile.TemporaryDirectory() as tmp:
         aim + "\nreturn Matrix4x4.RotateY(MathF.Atan2(direction.x,direction.z));\n}\n}")
     (out / "Root.cs").write_text("static partial class BodyProfile53 {\n" + roots + "\n}")
     (out / "Flash.cs").write_text("static partial class WeaponEquipment59 {\n"
-        + flash_entry + flash + "}\n" + helpers + "}")
+        + fx_state + flash_entry + flash + "}\n" + helpers + "}")
     for name in ("Host.cs", "EffectHost.cs"):
         shutil.copyfile(here / name, out / name)
     if history:
         shutil.copyfile(here / "HistoryHost.cs", out / "HistoryHost.cs")
         clock = (src / "BodyPartMotion.Clock.cs").read_text()
         (out / "Clock.cs").write_text(clock[clock.index("static partial class BodyPartMotion"):])
-    program = "MeshProgram.cs" if "--fx-mesh" in sys.argv[2:] else "HistoryProgram.cs" if history else "PassProgram.cs" if "--pass" in sys.argv[2:] else "Program.cs"
-    shutil.copyfile(here / program, out / "Program.cs")
+    if layers:
+        flags.append("FX_LAYERS")
+        shutil.copyfile(here / "LayerHost.cs", out / "LayerHost.cs")
+    shutil.copyfile(here / programs.get(mode,"Program.cs"), out / "Program.cs")
     shutil.copyfile(here.parent / "DailyHands/test.csproj", out / "Test.csproj")
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",tmp,
                              "-p:NuGetAudit=false","-p:DefineConstants="+"%3B".join(flags)]).returncode)

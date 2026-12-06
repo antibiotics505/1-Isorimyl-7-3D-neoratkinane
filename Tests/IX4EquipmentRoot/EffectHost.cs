@@ -31,7 +31,14 @@ class Mesh {
     public string name;public int[] triangles;
     public void MarkDynamic(){} public void RecalculateBounds(){}
 }
-class MaterialPropertyBlock {public void SetFloat(int prop,float value){}public void SetColor(int prop,Color value){}}
+class MaterialPropertyBlock {
+    readonly Dictionary<int,float> floats=new();
+    readonly Dictionary<int,Color> colours=new();
+    public void SetFloat(int prop,float value)=>floats[prop]=value;
+    public void SetColor(int prop,Color value)=>colours[prop]=value;
+    public float GetFloat(int prop)=>floats.GetValueOrDefault(prop);
+    public Color GetColor(int prop)=>colours.GetValueOrDefault(prop);
+}
 record struct Color(float r,float g,float b,float a){public static Color white=>new(1,1,1,1);}
 static class Mathf {public static float Clamp(float x,float a,float b)=>Math.Clamp(x,a,b); public static float Clamp01(float x)=>Math.Clamp(x,0,1);
     public const float PI=MathF.PI;public static float Lerp(float a,float b,float t)=>a+(b-a)*t;
@@ -41,14 +48,7 @@ static class MeshPool {public static object plane10=new();}
 static class View3D {public static Vector3 Forward=>new(0,0,1);}
 static partial class WeaponEquipment59 {
 #if !FX_HISTORY
-    sealed class CombatFx {
-        public float LastTime=-1;public int Count,Attack=-1,DistortionDraws,RibbonDraws;
-        public Vector3[] Tip=new Vector3[12],Base=new Vector3[12],Vertices=new Vector3[24];
-        public float[] Times=new float[12];public Color[] Colours=new Color[24];public Vector2[] Uv=new Vector2[24];
-        public Mesh Ribbon,UploadedRibbon;public List<Mesh> ExtraRibbons;
-        public int MeshFrame=-1,MeshesUsed,HistoryVersion,UploadedVersion;public float UploadedAt;public Vector3 UploadedPivot;
-        public float Flash=10,FlashScale=1;public Material FlashMaterial=new();public int FlashDraws;public MaterialPropertyBlock Block=new();}
-    static readonly CombatFx fxState=new();
+    static readonly CombatFx fxState=new(){Flash=10,FlashMaterial=new()};
     static CombatFx FxFor(Pawn p,Thing t)=>fxState;
     static CombatFx NestedEffectHistory(Pawn p,Thing t)=>fxState;
     const bool CombatMotionEnabled=false;
@@ -64,9 +64,9 @@ static partial class WeaponEquipment59 {
         root=new("body",new(0,1,0),Vector3.forward);tip=new("body",new(0,1,2),Vector3.forward);
         return Swinging;
     }
-    static int fxDistortion;
+    const int fxDistortion=3;
     static Material heatMaterial=new(),slashMaterial=new();
-    static int fxColour,fxSecond;
+    const int fxColour=1,fxSecond=2;
     static Material flameMaterial=new();
     public static void InPass(Pawn p,System.Action draw){
 #if FIGURE_PASS

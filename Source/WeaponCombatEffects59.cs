@@ -16,15 +16,30 @@ public static partial class WeaponEquipment59 {
   public float Flash=-1, FlashScale=1, LastTime=-1; public Material FlashMaterial;
   public readonly Vector3[] Base=new Vector3[12],Tip=new Vector3[12];
   public readonly float[] Times=new float[12]; public int Count;
-  public Mesh Ribbon,UploadedRibbon;
-  public List<Mesh> ExtraRibbons;
+  public RibbonUpload Ribbon,UploadedRibbon;
+  public List<RibbonUpload> ExtraRibbons;
   public int MeshFrame=-1,MeshesUsed,HistoryVersion,UploadedVersion;
-  public float UploadedAt;public Vector3 UploadedPivot;
+  public float UploadedAt;
   public readonly Vector3[] Vertices=new Vector3[24];
   public readonly Color[] Colours=new Color[24];
   public readonly Vector2[] Uv=new Vector2[24];
   public readonly MaterialPropertyBlock Block=new();
   public int RibbonDraws,FlashDraws,DistortionDraws,FlameDraws;
+ }
+ // Each upload owns the heat parameters that vary with its sampled fade.
+ sealed class RibbonUpload {
+  public readonly Mesh Mesh;public Vector3 Pivot;
+  public readonly MaterialPropertyBlock Heat=new();
+  public static readonly MaterialPropertyBlock Light=CreateLight();
+  public RibbonUpload(Mesh mesh){
+   Mesh=mesh;Heat.SetColor(fxSecond,Color.white);Heat.SetFloat(fxDistortion,.022f);
+  }
+  static MaterialPropertyBlock CreateLight(){
+   var block=new MaterialPropertyBlock();
+   block.SetColor(fxSecond,Color.white);block.SetFloat(fxDistortion,.022f);
+   block.SetColor(fxColour,new Color(CombatTrailBrightness,CombatTrailBrightness,CombatTrailBrightness,1));
+   return block;
+  }
  }
  sealed class CombatTracer { public Color Colour; public int DrawFrame=-1,Draws; }
  static readonly Dictionary<Pawn,CombatFx> combatFx=new();
@@ -175,31 +190,28 @@ public static partial class WeaponEquipment59 {
  }
  static void DrawCombatRibbon(CombatFx fx,float now,Matrix4x4 projection) {
   if(fx.MeshFrame!=Time.frameCount){fx.MeshFrame=Time.frameCount;fx.MeshesUsed=0;}
+  var upload=fx.UploadedRibbon;
   if(fx.MeshesUsed==0||fx.UploadedVersion!=fx.HistoryVersion||fx.UploadedAt!=now){
    // Keep each submitted Mesh unchanged for this frame. Views of the same
    // upload share a slot, and later frames can reuse all of the slots.
-   Mesh mesh;
-   if(fx.MeshesUsed==0)mesh=fx.Ribbon??=CreateRibbon(fx);
+   if(fx.MeshesUsed==0)upload=fx.Ribbon??=CreateRibbon(fx);
    else{
     var extra=fx.ExtraRibbons??=new();
     int slot=fx.MeshesUsed-1;
     if(slot==extra.Count)extra.Add(CreateRibbon(fx));
-    mesh=extra[slot];
+    upload=extra[slot];
    }
-   fx.UploadedPivot=UploadRibbon(fx,mesh,now);
-   fx.UploadedAt=now;fx.UploadedVersion=fx.HistoryVersion;fx.UploadedRibbon=mesh;fx.MeshesUsed++;
+   upload.Pivot=UploadRibbon(fx,upload.Mesh,now);
+   float fade=Mathf.Clamp01(1-(now-fx.Times[fx.Count-1])/CombatTrailLifetime);
+   upload.Heat.SetColor(fxColour,new Color(1,1,1,.9f*fade));
+   fx.UploadedAt=now;fx.UploadedVersion=fx.HistoryVersion;fx.UploadedRibbon=upload;fx.MeshesUsed++;
   }
-  float fade=Mathf.Clamp01(1-(now-fx.Times[fx.Count-1])/CombatTrailLifetime);
-  fx.Block.SetColor(fxSecond,Color.white);
-  // Distort the swept arc, not a stationary card at the latest blade position.
-  // Same cached mesh, 22% wider influence, five times the old peak displacement.
-  fx.Block.SetColor(fxColour,new Color(1,1,1,.9f*fade));fx.Block.SetFloat(fxDistortion,.022f);
-  var placement=projection*Matrix4x4.Translate(fx.UploadedPivot);
-  Api.SubmitFigureMesh(fx.UploadedRibbon,heatMaterial,placement*Matrix4x4.Scale(Vector3.one*1.22f),fx.Block,FigureMeshFlags.None);fx.DistortionDraws++;
-  fx.Block.SetColor(fxColour,new Color(CombatTrailBrightness,CombatTrailBrightness,CombatTrailBrightness,1));
-  Api.SubmitFigureMesh(fx.UploadedRibbon,slashMaterial,placement,fx.Block,FigureMeshFlags.None);fx.RibbonDraws++;
+  // A submission can enter another view. Both layers belong to this upload and projection.
+  var placement=projection*Matrix4x4.Translate(upload.Pivot);
+  Api.SubmitFigureMesh(upload.Mesh,heatMaterial,placement*Matrix4x4.Scale(Vector3.one*1.22f),upload.Heat,FigureMeshFlags.None);fx.DistortionDraws++;
+  Api.SubmitFigureMesh(upload.Mesh,slashMaterial,placement,RibbonUpload.Light,FigureMeshFlags.None);fx.RibbonDraws++;
  }
- static Mesh CreateRibbon(CombatFx fx) {
+ static RibbonUpload CreateRibbon(CombatFx fx) {
   var mesh=new Mesh{name="Ratkin combat trail"};mesh.MarkDynamic();
   var triangles=new int[11*12];
   for(int i=0;i<11;i++) {
@@ -208,7 +220,7 @@ public static partial class WeaponEquipment59 {
    Array.Copy(quad,0,triangles,j,12);
   }
   mesh.vertices=fx.Vertices;mesh.uv=fx.Uv;mesh.triangles=triangles;
-  return mesh;
+  return new RibbonUpload(mesh);
  }
  static Vector3 UploadRibbon(CombatFx fx,Mesh mesh,float now) {
   // Keep mesh coordinates near the pawn; the submission pivot identifies its floor.
@@ -257,8 +269,8 @@ public static partial class WeaponEquipment59 {
   submit(matrix,material,block);
  }
  static void ReleaseCombatFx(KeyValuePair<Pawn,CombatFx> pair) {
-  if(pair.Value.Ribbon!=null)UnityEngine.Object.Destroy(pair.Value.Ribbon);
-  if(pair.Value.ExtraRibbons is {} extra)foreach(var mesh in extra)UnityEngine.Object.Destroy(mesh);
+  if(pair.Value.Ribbon!=null)UnityEngine.Object.Destroy(pair.Value.Ribbon.Mesh);
+  if(pair.Value.ExtraRibbons is {} extra)foreach(var upload in extra)UnityEngine.Object.Destroy(upload.Mesh);
   combatFx.Remove(pair.Key);
  }
  static void ReleaseMapEffects(Map __instance) {
@@ -290,7 +302,7 @@ public static partial class WeaponEquipment59 {
   float area=0;for(int i=1;i<fx.Count;i++)area+=Vector3.Cross(fx.Tip[i-1]-fx.Base[i-1],fx.Base[i]-fx.Base[i-1]).magnitude;
   return new{fx.Count,age=CombatClock/60-fx.Times[fx.Count-1],area,
    first=new[]{fx.Base[0].x,fx.Base[0].y,fx.Base[0].z},last=new[]{fx.Tip[fx.Count-1].x,fx.Tip[fx.Count-1].y,fx.Tip[fx.Count-1].z},
-   indices=fx.Ribbon?.GetIndexCount(0),vertices=fx.Ribbon?.vertexCount};
+   indices=fx.Ribbon?.Mesh.GetIndexCount(0),vertices=fx.Ribbon?.Mesh.vertexCount};
  }
  public static object CombatEffectsSnapshot(Pawn p)=>combatFx.TryGetValue(p,out var fx)
   ?new{fx.Count,fx.Attack,fx.FlashTick,fx.RibbonDraws,fx.FlashDraws,fx.DistortionDraws,fx.FlameDraws}:null;

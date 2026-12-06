@@ -59,6 +59,9 @@ static class Api {
     public static readonly List<(Mesh Mesh,Matrix4x4 Root)> QueuedRibbons=new();
     public static void SubmitFigureMesh(object mesh,Material material,Matrix4x4 matrix,MaterialPropertyBlock props,FigureMeshFlags flags){
         if(mesh is Mesh ribbon){
+#if FX_LAYERS
+            LayerSink.Submit(ribbon,material,matrix,props);
+#endif
             QueuedRibbons.Add((ribbon,matrix));Ribbons.Add(ribbon.vertices.Select(matrix.MultiplyPoint3x4).ToArray());
         }
         else Cards.Add(matrix.MultiplyPoint3x4(default));
