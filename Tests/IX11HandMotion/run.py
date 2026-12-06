@@ -15,7 +15,8 @@ with TemporaryDirectory(prefix="ix11-gait-") as temp:
     fit = (src/"HandPlacement.cs").read_text(encoding="utf-8")
     result = fit[fit.index(" public sealed record Result("):fit.index(" public static int Builds,")]
     (out/"Fit.cs").write_text("using UnityEngine;\nnamespace RatkinFacePlaybackTest;\nstatic class HandPlacement {\n"+result+"}\n",encoding="utf-8")
-    for name in ("Host.cs", "Program.cs"):
-        shutil.copy(here/name,out)
+    shutil.copy(here/"Host.cs",out)
+    program = "GapProgram.cs" if "--gap" in sys.argv[2:] else "Program.cs"
+    shutil.copy(here/program,out/"Program.cs")
     shutil.copy(here.parent/"DailyHands/test.csproj",out)
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",temp,"-p:NuGetAudit=false"]).returncode)
