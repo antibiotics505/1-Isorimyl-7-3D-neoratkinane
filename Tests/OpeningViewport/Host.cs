@@ -105,7 +105,7 @@ namespace RatkinSettingsEntryProof {
                 return frame;
             }
         }
-        internal sealed class SurfaceEpoch(int revision,int width,int height,float scale) {
+        internal sealed partial class SurfaceEpoch(int revision,int width,int height,float scale) {
             public readonly int Revision=revision,Width=width,Height=height;
             public readonly float Scale=scale;
             public readonly ObservedPool Pool=new(checked(width*height*4));
@@ -131,8 +131,11 @@ namespace RatkinSettingsEntryProof {
         public int HiddenPhotos=>nativePhoto.Hides;
         int hostW,hostH,observedW,observedH,nextRevision;
         float hostScale,observedScale,measureChangedAt;
+#if !LIVE_PIPE
         sealed class Pipe { public bool IsConnected=>true;public void Write(byte[] ignored){} }
         readonly Pipe pipe=new();
+        readonly Task receiveFrames=new TaskCompletionSource().Task;
+#endif
         readonly System.Threading.Channels.Channel<byte[]> outgoing=System.Threading.Channels.Channel.CreateBounded<byte[]>(128);
         int nextViewportRevision,paintedDirectoryFrame=17;
         public List<System.Text.Json.JsonElement> Drain(){

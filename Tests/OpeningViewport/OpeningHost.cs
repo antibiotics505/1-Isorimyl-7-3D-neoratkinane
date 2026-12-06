@@ -48,8 +48,12 @@ namespace RatkinSettingsEntryProof {
         string openingToken;V107StartupGate openingGate;byte[] openingPoster,openingPosterAlternate;
         Action releaseCover,afterDrawProof;Func<bool> coverHoldingPointer;double coverReady=-1;
         bool reducedMotion,coverPainted,reported=true,closeRequested;
+#if LIVE_PIPE
+        record PhotoControl(int Revision,WebPhotoAperture Aperture);
+#else
         record Aperture(long Layout);
         record PhotoControl(int Revision,Aperture Aperture);
+#endif
         PhotoControl receivedPhotoControl;long[] qaPresentTicks;(long,long,long)[] qaStages;
         List<(long,long,int)> drawTrace=new();List<(long,int,long,int)> mountTrace=new();
         void SampleCover(long time){}

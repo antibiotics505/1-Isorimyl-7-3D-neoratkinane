@@ -15,6 +15,7 @@ namespace RatkinSettingsEntryProof;
 // Development-only in-game test renderer. The route has no dependency on it.
 internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePageViewport,ISettingsCancelHandler,ISettingsOpeningViewport {
     readonly NamedPipeServerStream pipe;
+    readonly Task receiveFrames;
     readonly Process browser; readonly Thread browserSta;
     readonly CancellationTokenSource shuttingDown=new();
     readonly bool ownedChromium;
@@ -198,7 +199,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 } else browser=Process.Start(info)??throw new InvalidOperationException("Browser host process missing");
             }
             if(initialState!=null)outgoing.Writer.TryWrite(initialState);
-            _=ReadFrames();if(ownedChromium)_=WriteInput();
+            receiveFrames=ReadFrames();if(ownedChromium)_=WriteInput();
         }catch{shuttingDown.Cancel();pipe.Dispose();shuttingDown.Dispose();throw;}
     }
     internal bool PreparedOpeningReady=>openingUploadedAt!=0;
@@ -345,6 +346,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     public bool Cancel(){
         if(disposed||!ownedChromium||!hasPaintedRect||RetainForLiveViewport())return true;
         if(Volatile.Read(ref browserClose)!=0){HandleSettingsRequests(closing:true);return true;}
+        if(receiveFrames.IsCompleted)return true;
         // The authored page knows whether its number field or its details card owns Escape.
         if(Send(new{type="keyDown",key="Escape",vk=27,mods=0,text=""}))heldGuestKeys.Add(KeyCode.Escape);
         return false;
@@ -363,9 +365,11 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             try{StartPreparedSettings();}
             catch(Exception error){openingGate.Fail(openRequest);Interlocked.Exchange(ref lastFault,error.Message);return true;}
         }
-        // Until the first frame, the game owns cancellation; no guest input or settings mutation.
-        if(ownedChromium&&(!hasPaintedRect||openingClaimed&&!openingProgressClosed)){
-            if(e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape){e.Use();return Cancel();}
+        bool opening=ownedChromium&&(!hasPaintedRect||openingClaimed&&!openingProgressClosed);
+        if(e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape&&(opening||ownedChromium&&receiveFrames.IsCompleted)){
+            e.Use();return Cancel();
+        }
+        if(opening){
             string startupFault=Volatile.Read(ref lastFault);
             if(startupFault!=null||(displayEpoch==null&&FirstOpeningFrameExpired(openRequest==0?startupBegun:openRequest,Volatile.Read(ref pipeConnected),Stopwatch.GetTimestamp(),openingPoster!=null))){
                 startupFault??="No settings frame received before startup deadline";
