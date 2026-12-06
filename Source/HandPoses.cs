@@ -119,10 +119,12 @@ static class HandPoses {
   }
   var driver=f.Pawn.jobs?.curDriver;
   var action=!PlaybackMod.DailyActive||driver==null||f.Carried||f.Dead||!f.Pawn.Spawned?DailyHands.Act.None:DailyHands.Select(f.Pawn,WorkToolHands.currentToil(driver));
-  bool gripped=CarryWearHands.Apply(f,placement,body,ref LastLeft,ref LastRight,DailyHands.OwnsItem(action));
+  bool weaponOwnsLoad=f.Pawn.carryTracker?.CarriedThing!=null&&WeaponEquipment59.OwnsCarried(f,body);
+  bool gripped=CarryWearHands.Apply(f,placement,body,ref LastLeft,ref LastRight,weaponOwnsLoad||DailyHands.OwnsItem(action));
   bool leftHeld=false,rightHeld=false;
-  bool working=PlaybackMod.DailyActive&&WorkToolHands.Apply(f,placement,body,gripped||CarryWearHands.LastWeight>0,ref LastLeft,ref LastRight);
-  bool daily=PlaybackMod.DailyActive&&DailyHands.Apply(f,placement,body,action,working||gripped||CarryWearHands.LastWeight>0,ref LastLeft,ref LastRight);
+  bool handsBusy=weaponOwnsLoad||gripped||CarryWearHands.LastWeight>0;
+  bool working=PlaybackMod.DailyActive&&WorkToolHands.Apply(f,placement,body,handsBusy,ref LastLeft,ref LastRight);
+  bool daily=PlaybackMod.DailyActive&&DailyHands.Apply(f,placement,body,action,working||handsBusy,ref LastLeft,ref LastRight);
   working|=daily;
   if(!working)EquipmentHands.Apply(f,body,ref LastLeft,ref LastRight,out leftHeld,out rightHeld);
   gripped|=working;

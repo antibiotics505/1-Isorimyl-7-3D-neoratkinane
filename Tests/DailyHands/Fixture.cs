@@ -1,27 +1,27 @@
 namespace Fixture;
 
 // Test inputs for the managed daily-hands path. Unsupported draw/geometry branches throw.
-class Thing {
+partial class Thing {
     public Def def = new(); public Vector3 DrawPos; public bool Spawned;
     public Graphic Graphic => throw new NotSupportedException();
     public Color DrawColor => default;
 }
-class Def { public string defName; public bool IsIngestible; }
+partial class Def { public string defName; public bool IsIngestible; }
 class Graphic { public Vector3 drawSize; }
 class Building : Thing { public CellRect OccupiedRect() => throw new NotSupportedException(); }
 class Frame : Building {}
 class Plant : Thing {}
 class Corpse : Thing {}
-class JobDriver {
+partial class JobDriver {
     public bool asleep; public int CurToilIndex, ticksLeftThisToil;
     public bool ModifyCarriedThingDrawPos(ref Vector3 pos, ref bool flip) => false;
 }
 class Jobs { public JobDriver curDriver = new(); }
 class Carry { public Thing CarriedThing; }
-class Path { public bool Moving; }
-class Job { public Def def; public Target targetA = new(), targetB = new(); }
+partial class Path { public bool Moving; }
+partial class Job { public Def def; public Target targetA = new(), targetB = new(); }
 class Target { public Thing Thing; public IntVec3 Cell; }
-class Pawn : Thing {
+partial class Pawn : Thing {
     public int thingIDNumber; public Jobs jobs = new(); public Carry carryTracker = new();
     public Path pather = new(); public Job CurJob = new(); public object Map = new();
     public IntVec3 Position; public float BodySize = 1; public bool Drafted, Downed;

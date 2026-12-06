@@ -54,6 +54,7 @@ namespace Fixture {
         public static float LastWeight=>0;
         public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,ref Vector3 l,ref Vector3 r,bool owns)=>false;
     }
+    #if !RELOAD_HANDOFF
     static class WorkToolHands {
         public static object currentToil(JobDriver driver)=>null;
         public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,bool busy,ref Vector3 l,ref Vector3 r)=>false;
@@ -67,10 +68,14 @@ namespace Fixture {
             leftHeld=rightHeld=false;
         }
     }
-    static class WeaponEquipment59 { public static void ObserveDrawnRightHand(Pawn p,Vector3 point){} }
+    static class WeaponEquipment59 {
+        public static bool OwnsCarried(FigureFrame f,Matrix4x4 body)=>false;
+        public static void ObserveDrawnRightHand(Pawn p,Vector3 point){}
+    }
+    #endif
     static partial class PlaybackMod {
         public static bool Ready=true,ReviewSession=false,ShowCharacterOutline;
-        static bool InScope(Pawn p)=>true;
+        internal static bool InScope(Pawn p)=>true;
         public static float SkinMode=>0; public static float SkinLightMode=>0;
         public static MaterialPropertyBlock SkinOutlineProperties=new();
     }

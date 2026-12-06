@@ -37,11 +37,11 @@ static class CarryWearHands {
      !ReferenceEquals(s.Item,pawn.carryTracker?.CarriedThing))return false;
   hold=s.Hold;return true;
  }
- public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,ref Vector3 left,ref Vector3 right,bool dailyItem=false){
+ public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,ref Vector3 left,ref Vector3 right,bool otherOwner){
   LastKind="none";LastProgress=LastWeight=0;
   var p=f.Pawn;var s=states.GetOrCreateValue(p);int style=Style(p);
   s.Frame=-1;
-  if(dailyItem||WeaponEquipment59.OwnsCarried(f,body)){
+  if(otherOwner){
    s.Weight=0;s.Item=null;s.Kind="none";s.Committed=Contact.None;return false;
   }
   var attachedItem=p.carryTracker?.CarriedThing;
