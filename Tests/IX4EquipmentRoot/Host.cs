@@ -37,7 +37,7 @@ public readonly record struct Matrix4x4(N.Matrix4x4 M){
 }
 public class Thing { public int DrawColor; }
 public class Map {}
-public class Pawn {public Map Map=new();public bool Dead,Downed;
+public class Pawn {public Map Map=new();public bool Dead,Downed;public bool Spawned=true;
     public Equipment equipment=new(); public Jobs jobs=new(); public Carry carryTracker=new();
     public float Relative=1; public bool Aiming;
 }

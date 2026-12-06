@@ -16,7 +16,11 @@ public static partial class WeaponEquipment59 {
   public float Flash=-1, FlashScale=1, LastTime=-1; public Material FlashMaterial;
   public readonly Vector3[] Base=new Vector3[12],Tip=new Vector3[12];
   public readonly float[] Times=new float[12]; public int Count;
-  public Mesh Ribbon; public readonly Vector3[] Vertices=new Vector3[24];
+  public Mesh Ribbon,UploadedRibbon;
+  public List<Mesh> ExtraRibbons;
+  public int MeshFrame=-1,MeshesUsed,HistoryVersion,UploadedVersion;
+  public float UploadedAt;public Vector3 UploadedPivot;
+  public readonly Vector3[] Vertices=new Vector3[24];
   public readonly Color[] Colours=new Color[24];
   public readonly Vector2[] Uv=new Vector2[24];
   public readonly MaterialPropertyBlock Block=new();
@@ -146,7 +150,7 @@ public static partial class WeaponEquipment59 {
      var a=(sampledBody*s.Pose.Parts[rootSocket.Part].BodyLocal).MultiplyPoint3x4(rootSocket.Point);
      var b=(sampledBody*s.Pose.Parts[tipSocket.Part].BodyLocal).MultiplyPoint3x4(tipSocket.Point);
      if(fx.Count==12){Array.Copy(fx.Base,1,fx.Base,0,11);Array.Copy(fx.Tip,1,fx.Tip,0,11);Array.Copy(fx.Times,1,fx.Times,0,11);fx.Count--;}
-     fx.Base[fx.Count]=a;fx.Tip[fx.Count]=b;fx.Times[fx.Count++]=now;
+     fx.Base[fx.Count]=a;fx.Tip[fx.Count]=b;fx.Times[fx.Count++]=now;fx.HistoryVersion++;
     }
     fx.LastTime=now;
    }
@@ -170,16 +174,43 @@ public static partial class WeaponEquipment59 {
   }
  }
  static void DrawCombatRibbon(CombatFx fx,float now,Matrix4x4 projection) {
-  if(fx.Ribbon==null) {
-   fx.Ribbon=new Mesh{name="Ratkin combat trail"};fx.Ribbon.MarkDynamic();
-   var triangles=new int[11*12];
-   for(int i=0;i<11;i++) {
-    int n=i*2,j=i*12;
-    int[] quad={n,n+1,n+2,n+1,n+3,n+2,n+2,n+1,n,n+2,n+3,n+1};
-    Array.Copy(quad,0,triangles,j,12);
+  if(fx.MeshFrame!=Time.frameCount){fx.MeshFrame=Time.frameCount;fx.MeshesUsed=0;}
+  if(fx.MeshesUsed==0||fx.UploadedVersion!=fx.HistoryVersion||fx.UploadedAt!=now){
+   // Keep each submitted Mesh unchanged for this frame. Views of the same
+   // upload share a slot, and later frames can reuse all of the slots.
+   Mesh mesh;
+   if(fx.MeshesUsed==0)mesh=fx.Ribbon??=CreateRibbon(fx);
+   else{
+    var extra=fx.ExtraRibbons??=new();
+    int slot=fx.MeshesUsed-1;
+    if(slot==extra.Count)extra.Add(CreateRibbon(fx));
+    mesh=extra[slot];
    }
-   fx.Ribbon.vertices=fx.Vertices;fx.Ribbon.uv=fx.Uv;fx.Ribbon.triangles=triangles;
+   fx.UploadedPivot=UploadRibbon(fx,mesh,now);
+   fx.UploadedAt=now;fx.UploadedVersion=fx.HistoryVersion;fx.UploadedRibbon=mesh;fx.MeshesUsed++;
   }
+  float fade=Mathf.Clamp01(1-(now-fx.Times[fx.Count-1])/CombatTrailLifetime);
+  fx.Block.SetColor(fxSecond,Color.white);
+  // Distort the swept arc, not a stationary card at the latest blade position.
+  // Same cached mesh, 22% wider influence, five times the old peak displacement.
+  fx.Block.SetColor(fxColour,new Color(1,1,1,.9f*fade));fx.Block.SetFloat(fxDistortion,.022f);
+  var placement=projection*Matrix4x4.Translate(fx.UploadedPivot);
+  Api.SubmitFigureMesh(fx.UploadedRibbon,heatMaterial,placement*Matrix4x4.Scale(Vector3.one*1.22f),fx.Block,FigureMeshFlags.None);fx.DistortionDraws++;
+  fx.Block.SetColor(fxColour,new Color(CombatTrailBrightness,CombatTrailBrightness,CombatTrailBrightness,1));
+  Api.SubmitFigureMesh(fx.UploadedRibbon,slashMaterial,placement,fx.Block,FigureMeshFlags.None);fx.RibbonDraws++;
+ }
+ static Mesh CreateRibbon(CombatFx fx) {
+  var mesh=new Mesh{name="Ratkin combat trail"};mesh.MarkDynamic();
+  var triangles=new int[11*12];
+  for(int i=0;i<11;i++) {
+   int n=i*2,j=i*12;
+   int[] quad={n,n+1,n+2,n+1,n+3,n+2,n+2,n+1,n,n+2,n+3,n+1};
+   Array.Copy(quad,0,triangles,j,12);
+  }
+  mesh.vertices=fx.Vertices;mesh.uv=fx.Uv;mesh.triangles=triangles;
+  return mesh;
+ }
+ static Vector3 UploadRibbon(CombatFx fx,Mesh mesh,float now) {
   // Keep mesh coordinates near the pawn; the submission pivot identifies its floor.
   var pivot=fx.Base[fx.Count-1];
   for(int i=0;i<12;i++) {
@@ -193,16 +224,8 @@ public static partial class WeaponEquipment59 {
    fx.Uv[i*2]=new Vector2(.5f,.5f)+radial*.12f;
    fx.Uv[i*2+1]=new Vector2(.5f,.5f)+radial*.48f;
   }
-  fx.Ribbon.vertices=fx.Vertices;fx.Ribbon.colors=fx.Colours;fx.Ribbon.uv=fx.Uv;fx.Ribbon.RecalculateBounds();
-  float fade=Mathf.Clamp01(1-(now-fx.Times[fx.Count-1])/CombatTrailLifetime);
-  fx.Block.SetColor(fxSecond,Color.white);
-  // Distort the swept arc, not a stationary card at the latest blade position.
-  // Same cached mesh, 22% wider influence, five times the old peak displacement.
-  fx.Block.SetColor(fxColour,new Color(1,1,1,.9f*fade));fx.Block.SetFloat(fxDistortion,.022f);
-  var placement=projection*Matrix4x4.Translate(pivot);
-  Api.SubmitFigureMesh(fx.Ribbon,heatMaterial,placement*Matrix4x4.Scale(Vector3.one*1.22f),fx.Block,FigureMeshFlags.None);fx.DistortionDraws++;
-  fx.Block.SetColor(fxColour,new Color(CombatTrailBrightness,CombatTrailBrightness,CombatTrailBrightness,1));
-  Api.SubmitFigureMesh(fx.Ribbon,slashMaterial,placement,fx.Block,FigureMeshFlags.None);fx.RibbonDraws++;
+  mesh.vertices=fx.Vertices;mesh.colors=fx.Colours;mesh.uv=fx.Uv;mesh.RecalculateBounds();
+  return pivot;
  }
  delegate void SubmitCard(Matrix4x4 matrix,Material material,MaterialPropertyBlock block);
  static void SubmitMapCard(Matrix4x4 matrix,Material material,MaterialPropertyBlock block)=>
@@ -235,6 +258,7 @@ public static partial class WeaponEquipment59 {
  }
  static void ReleaseCombatFx(KeyValuePair<Pawn,CombatFx> pair) {
   if(pair.Value.Ribbon!=null)UnityEngine.Object.Destroy(pair.Value.Ribbon);
+  if(pair.Value.ExtraRibbons is {} extra)foreach(var mesh in extra)UnityEngine.Object.Destroy(mesh);
   combatFx.Remove(pair.Key);
  }
  static void ReleaseMapEffects(Map __instance) {

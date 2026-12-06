@@ -32,7 +32,7 @@ scope = src/"WeaponFigurePass59.cs"
 placement = src/"WeaponPlacement59.cs"
 returned = "PlaceSample(p,s,body)" if placement.exists() else "s"
 flash_entry = between(effects," static void DrawCombatEffects(","  if(!CombatEffectsEnabled||!OwnsCombatBody(pawn))")
-history = "--fx-history" in sys.argv[2:]
+history = "--fx-history" in sys.argv[2:] or "--fx-mesh" in sys.argv[2:]
 if history:
     # Render using the real per-pawn lookup, event receipt, expiry, and early exits.
     flash = between(effects, " static void DrawCombatEffects(", "  // Decorative flame")
@@ -42,10 +42,14 @@ if history:
     if not scope.exists():
         motion = (src / "WeaponCombatMotion59.cs").read_text()
         fx_store += between(motion, " static bool OwnsCombatBody(", " static void InitCombatCompatibility(")
+    if "--fx-mesh" in sys.argv[2:]:
+        fx_store += between(effects, " static void ReleaseCombatFx(", " // Review-only")
     flash = fx_state + "\n static readonly Dictionary<Pawn,CombatFx> combatFx=new();\n" + fx_store + flash
 if nested_effects and not history:
     flash_entry += "  bool nested=InFigurePass(pawn)&&figurePass.NestedPawn;\n"
 flags=["FX_HISTORY"] if history else []
+if "--fx-mesh" in sys.argv[2:]:
+    flags.append("FX_MESH")
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
     if scope.exists():
@@ -77,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(here / "HistoryHost.cs", out / "HistoryHost.cs")
         clock = (src / "BodyPartMotion.Clock.cs").read_text()
         (out / "Clock.cs").write_text(clock[clock.index("static partial class BodyPartMotion"):])
-    program = "HistoryProgram.cs" if history else "PassProgram.cs" if "--pass" in sys.argv[2:] else "Program.cs"
+    program = "MeshProgram.cs" if "--fx-mesh" in sys.argv[2:] else "HistoryProgram.cs" if history else "PassProgram.cs" if "--pass" in sys.argv[2:] else "Program.cs"
     shutil.copyfile(here / program, out / "Program.cs")
     shutil.copyfile(here.parent / "DailyHands/test.csproj", out / "Test.csproj")
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",tmp,

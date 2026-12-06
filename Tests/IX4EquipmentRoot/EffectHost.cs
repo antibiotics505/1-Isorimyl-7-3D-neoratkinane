@@ -21,7 +21,7 @@ record struct Vector2(float X,float Y) {
 }
 class Verb { public Pawn CasterPawn; public Thing EquipmentSource; public class Props {public bool IsMeleeAttack=true;} public Props verbProps=new(); }
 class Mesh {
-    public static int Created;
+    public static int Created; public bool Destroyed;
     public Mesh(){Created++;}
     Vector3[] positions;Vector2[] texture;Color[] tints;
     // Uploads copy managed data. Queued draws retain references to the native mesh.
@@ -45,7 +45,8 @@ static partial class WeaponEquipment59 {
         public float LastTime=-1;public int Count,Attack=-1,DistortionDraws,RibbonDraws;
         public Vector3[] Tip=new Vector3[12],Base=new Vector3[12],Vertices=new Vector3[24];
         public float[] Times=new float[12];public Color[] Colours=new Color[24];public Vector2[] Uv=new Vector2[24];
-        public Mesh Ribbon;
+        public Mesh Ribbon,UploadedRibbon;public List<Mesh> ExtraRibbons;
+        public int MeshFrame=-1,MeshesUsed,HistoryVersion,UploadedVersion;public float UploadedAt;public Vector3 UploadedPivot;
         public float Flash=10,FlashScale=1;public Material FlashMaterial=new();public int FlashDraws;public MaterialPropertyBlock Block=new();}
     static readonly CombatFx fxState=new();
     static CombatFx FxFor(Pawn p,Thing t)=>fxState;
