@@ -85,7 +85,7 @@ with TemporaryDirectory() as folder:
         }
         """ + dispatch + "return false;}")
     mode = sys.argv[2] if len(sys.argv)>2 else None
-    if mode in ("opening", "poster", "disconnect", "apply-close", "backpressure"):
+    if mode in ("opening", "poster", "disconnect", "apply-close", "apply-result", "backpressure"):
         methods[-1] = draw
         methods.extend(method(session, signature) for signature in
                        ("internal void ClaimOpening(", "void StartPreparedSettings(", "void SendOpeningProgress("))
@@ -93,7 +93,7 @@ with TemporaryDirectory() as folder:
         (target/"Poster.cs").write_text("using UnityEngine;\nnamespace RatkinSettingsEntryProof;\n" + poster + "}\n")
         shutil.copyfile(src/"V107StartupGate.cs",target/"V107StartupGate.cs")
         shutil.copyfile(here/"OpeningHost.cs",target/"OpeningHost.cs")
-    if mode in ("disconnect", "apply-close"):
+    if mode in ("disconnect", "apply-close", "apply-result"):
         methods.extend(method(session, name) for name in ("async Task ReadFrames(", "internal static int DirectoryFrameStamp("))
         start = session.index("internal static bool PhotoControlIsCurrent(")
         methods.append(session[start:session.index(";", start)+1])
@@ -103,7 +103,7 @@ with TemporaryDirectory() as folder:
         for name in ("BrowserPaintPixels.cs", "V107OpeningCorners.cs"):
             shutil.copyfile(src/name,target/name)
         shutil.copyfile(here/"DisconnectHost.cs",target/"DisconnectHost.cs")
-    if mode == "apply-close":
+    if mode in ("apply-close", "apply-result"):
         methods.extend(method(session, name) for name in ("void HandleSettingsRequests(", "void ReportClosingApplyFailure(", "void DisposeSession("))
         shutil.copyfile(here/"ApplyCloseHost.cs",target/"ApplyCloseHost.cs")
     source = "using System.Threading.Channels;\nusing System.Buffers.Binary;\nusing System.Diagnostics;\nusing SettingsPresentation;\nusing UnityEngine;\nusing Verse;\nnamespace RatkinSettingsEntryProof;\n"
@@ -114,17 +114,22 @@ with TemporaryDirectory() as folder:
         shutil.copyfile(src/name,target/name)
     programs = {"texture": "TextureProgram.cs", "input": "InputProgram.cs", "opening": "OpeningProgram.cs",
                 "poster": "PosterProgram.cs", "disconnect": "DisconnectProgram.cs", "apply-close": "ApplyCloseProgram.cs",
-                "backpressure": "BackpressureProgram.cs"}
+                "backpressure": "BackpressureProgram.cs", "apply-result": "ApplyResultProgram.cs"}
     program = "Program.cs" if mode is None else programs[mode]
     shutil.copyfile(here/program,target/"Program.cs")
     for name in ("Host.cs","test.csproj"):
         shutil.copyfile(here/name,target/name)
+    if mode == "apply-result":
+        for name in ("SettingsBook.cs","V107SettingsData.cs"):
+            shutil.copyfile(src/name,target/name)
+        shot = next(line for line in (src/"PhotoPlayer.cs").read_text().splitlines() if "record struct PhotoShot(" in line)
+        (target/"PhotoShot.cs").write_text("namespace SettingsPresentation;\n"+shot)
     if mode == "backpressure":
         host = (target/"Host.cs").read_text()
         field = next(line for line in session.splitlines() if "Channel<byte[]> outgoing=" in line)
         fixture = next(line for line in host.splitlines() if "Channel<byte[]> outgoing=" in line)
         (target/"Host.cs").write_text("using System.Threading.Channels;\n"+host.replace(fixture,field))
     flags = ["-p:DefineConstants=LIVE_PIPE"] if mode == "disconnect" else []
-    if mode == "apply-close":
+    if mode in ("apply-close", "apply-result"):
         flags = ["-p:DefineConstants=LIVE_PIPE%3BAPPLY_CLOSE"]
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",folder,"-p:NuGetAudit=false",*flags]).returncode)
