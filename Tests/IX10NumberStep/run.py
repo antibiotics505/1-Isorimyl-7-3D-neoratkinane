@@ -19,7 +19,7 @@ with TemporaryDirectory(prefix="ix10-number-") as temp:
     shutil.copyfile(src / "SettingsBook.cs",work / "SettingsBook.cs")
     for name in ("Host.cs","Replay.csproj"):
         shutil.copyfile(here/name,work/name)
-    if "--precision" in sys.argv[2:]:
+    if "--precision" in sys.argv[2:] or "--editor" in sys.argv[2:]:
         shutil.copyfile(here/"Precision.cs",work/"Program.cs")
         finish = view[view.index("    void FinishNumber(bool commit)"):view.index("    void NumberInputBoundary()")]
         settings = (src/"RatkinRenderSettings.cs").read_text(encoding="utf-8")

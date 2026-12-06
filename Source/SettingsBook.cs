@@ -11,8 +11,13 @@ public sealed record SettingRow(string Id, string Label, ControlKind Kind,
     Func<SettingsDraft,int> Selection = null, int[] Icons = null, float DisplayScale = 1, Func<SettingsDraft,float,PhotoShot> DraftPreview = null, Func<int> CommandIcon = null) {
     internal string UnavailableLabel {get;init;}
     internal string EditNumber(float value){
-        try{return ((decimal)value*(decimal)DisplayScale).ToString("G29",CultureInfo.CurrentCulture);}
-        catch(OverflowException){return ((double)value*DisplayScale).ToString("G9",CultureInfo.CurrentCulture);}
+        try{
+            decimal scale=(decimal)DisplayScale,shown=(decimal)value*scale;
+            if(scale!=0&&(float)scale==DisplayScale&&(float)(shown/scale)==value)
+                return shown.ToString("G29",CultureInfo.CurrentCulture);
+        }catch(OverflowException){}
+        // Keep a loaded value distinct from the grid value a player can type over it.
+        return ((double)value*DisplayScale).ToString("G9",CultureInfo.CurrentCulture);
     }
     internal bool TryNumber(string text,out float value){
         value=0;

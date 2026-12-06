@@ -1,9 +1,35 @@
 using SettingsPresentation;
 using System.Globalization;
 
-return Precision.Run();
+return args.Contains("--editor")?Precision.Editor():Precision.Run();
 
 static class Precision {
+    internal static int Editor(){
+        CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+        int failures=0;
+        void Check(string name,bool pass){
+            Console.WriteLine($"{(pass?"PASS":"FAIL")} {name}");
+            if(!pass)failures++;
+        }
+        foreach((float old,string text,float intended,string tag) in new[]{
+            (MathF.BitIncrement(.45f),"45",.45f,"neighbor"),
+            (float.Epsilon,"0",0f,"subnormal"),
+            (1e-30f,"0",0f,"small normal")}){
+            var p=new RatkinRenderSettings{JellyEyeIntensity=old};
+            var b=new BookHost(BookHost.Intensity(p));
+            string prefill=b.Row.EditNumber(old);
+            Console.WriteLine($"{tag} loaded {BitConverter.SingleToInt32Bits(old):X8} editor [{prefill}] target [{text}]");
+            Check(tag+" keeps its saved bits on an untouched editor close",
+                  !b.Enter(prefill)&&b.draft.Get(b.Row.Id)==old&&b.draft.Pending==0);
+            Check(tag+" commits an explicitly entered neighboring grid value",
+                  b.Enter(text)&&b.draft.Get(b.Row.Id)==intended&&b.draft.Pending==1);
+            b.Apply();
+            Check(tag+" saves the entered value exactly once",p.JellyEyeIntensity==intended&&b.Writes==1&&b.Saves==1);
+        }
+        var regular=new BookHost(.45f,.05f);
+        Check("regular percentage editor still opens with its short value",regular.Row.EditNumber(.45f)=="45");
+        return failures==0?0:1;
+    }
     internal static int Run(){
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         int failures=0;
