@@ -180,10 +180,12 @@ static class WorkToolHands {
  }
  static bool Observe(Pawn pawn,Vector3 pos,ref float yaw,out Model tool,out Matrix4x4 local,out float lean,out float dip){
   bool working=WorkAnimations.Animate(pawn,pos,ref yaw,out tool,out local,out lean,out dip);
-  if(!PlaybackMod.DailyActive||!PlaybackMod.Ready||!PlaybackMod.Enabled||!PlaybackMod.ShowHands||!PlaybackMod.InScope(pawn))return working;
-  if(legacyLift)DailyHands.FaceSubject(pawn,ref yaw);
+  // Each host draw needs its own tool offer and witnessed attachment, even on a paused repaint.
+  DailyHands.BeginToolPass(pawn);
   grips.TryGetValue(pawn,out var grip);
   if(grip!=null){grip.Frame=-1;grip.OfferedFrame=-1;grip.HandledFrame=-1;}
+  if(!PlaybackMod.DailyActive||!PlaybackMod.Ready||!PlaybackMod.Enabled||!PlaybackMod.ShowHands||!PlaybackMod.InScope(pawn))return working;
+  if(legacyLift)DailyHands.FaceSubject(pawn,ref yaw);
   if(!working||tool==null||BabyBody58.IsBaby(pawn))return working;
   var driver=pawn.jobs.curDriver;
   var target=pawn.CurJob.targetA.Thing;

@@ -125,6 +125,11 @@ static class DailyHands {
    var s=states.GetOrCreateValue(p);s.SocialTick=Find.TickManager.TicksGame;s.Speaker=speaker;s.Partner=partner;
   }
  }
+ internal static void BeginToolPass(Pawn pawn){
+  if(states.TryGetValue(pawn,out var s)){
+   s.ToolFrame=-1;s.ClaimFrame=-1;s.DrawnFrame=-1;
+  }
+ }
  internal static void NativeOffer(Pawn p,Model model){
   if(model==null)return;
   var s=states.GetOrCreateValue(p);s.ToolFrame=Time.frameCount;s.ClaimFrame=-1;
