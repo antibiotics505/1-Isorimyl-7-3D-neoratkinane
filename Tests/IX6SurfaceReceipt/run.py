@@ -32,6 +32,8 @@ with tempfile.TemporaryDirectory(prefix="ix6-surface-") as folder:
     if 'struct SurfaceRequest' in host:
         parts.append(between(host,' struct SurfaceRequest',' static bool SubmitEquippedSurface('))
         fields+=";SURFACE_WITNESS"
+        if "void LeaveSurface(ref bool __state)" in host:
+            fields+=";SURFACE_RELEASE_ONCE"
     else:
         parts.append("static bool waitingForSurface,acceptedSurface;")
         parts.append(between(host, 'static void NoteSurfaceSubmission(', ' static bool SubmitEquippedSurface('))

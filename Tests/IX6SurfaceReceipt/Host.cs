@@ -119,7 +119,11 @@ static partial class WeaponEquipment59 {
             }
         }finally{
 #if SURFACE_WITNESS
+#if SURFACE_RELEASE_ONCE
+            LeaveSurface(ref state);
+#else
             LeaveSurface(state);
+#endif
 #endif
         }
     }

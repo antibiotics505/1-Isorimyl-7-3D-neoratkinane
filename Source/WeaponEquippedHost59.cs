@@ -243,7 +243,12 @@ public static partial class WeaponEquipment59 {
   if(++requestedSurface.Depth==1)requestedSurface.Matched=ReferenceEquals(requestedSurface.Mesh,__0)&&
    ReferenceEquals(requestedSurface.Material,__1)&&requestedSurface.Slot==__5&&(__4&FigureMeshFlags.LightPass)==FigureMeshFlags.LightPass;
  }
- static void LeaveSurface(bool __state){if(__state)requestedSurface.Depth--;}
+ static void LeaveSurface(ref bool __state){
+  // Harmony retains this call's state local if it repeats the finalizers.
+  if(!__state)return;
+  __state=false;
+  requestedSurface.Depth--;
+ }
  static void RecordSceneSurface(Mesh __0,Material __2,bool __runOriginal){
   if(__runOriginal&&requestedSurface.Depth==1&&requestedSurface.Matched&&
      ReferenceEquals(requestedSurface.Mesh,__0)&&ReferenceEquals(requestedSurface.Material,__2))requestedSurface.Accepted=true;
