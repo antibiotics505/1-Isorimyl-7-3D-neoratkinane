@@ -82,6 +82,8 @@ with TemporaryDirectory() as folder:
     (target / "Viewport.cs").write_text(source, encoding="utf-8")
     for name in ("SettingsEntryRoute.cs","HtmlFramePresenter.cs","PixelMount.cs","LatestHtmlFrameQueue.cs","ExactFrameBufferPool.cs"):
         shutil.copyfile(src/name,target/name)
-    for name in ("Host.cs","Program.cs","test.csproj"):
+    program = {"texture": "TextureProgram.cs"}[sys.argv[2]] if len(sys.argv)>2 else "Program.cs"
+    shutil.copyfile(here/program,target/"Program.cs")
+    for name in ("Host.cs","test.csproj"):
         shutil.copyfile(here/name,target/name)
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",folder,"-p:NuGetAudit=false"]).returncode)
