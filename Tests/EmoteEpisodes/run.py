@@ -66,13 +66,15 @@ def main():
     parser.add_argument("revision", help="Ratkin commit SHA, or 'worktree' for the checked-out source")
     parser.add_argument("--repository", type=Path, default=here.parents[1])
     parser.add_argument("--dotnet", default="dotnet", help="path to the .NET 9 SDK executable")
+    parser.add_argument("--ownership", action="store_true", help="run presentation slot lifetime checks")
     args = parser.parse_args()
 
     with TemporaryDirectory(prefix="ratkin-episode-") as directory:
         target = Path(directory)
         prepare(args.repository.resolve(), args.revision, target)
-        for filename in ["Regression.csproj", "Stubs.cs", "Proof.cs"]:
+        for filename in ["Regression.csproj", "Stubs.cs"]:
             shutil.copyfile(here / filename, target / filename)
+        shutil.copyfile(here / ("Ownership.cs" if args.ownership else "Proof.cs"), target / "Proof.cs")
         return subprocess.run([args.dotnet, "run", "--project", str(target / "Regression.csproj")]).returncode
 
 

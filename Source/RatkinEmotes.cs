@@ -243,7 +243,10 @@ static class RatkinEmotes {
   int view=EmoteComposite.ViewGeneration;
   ref var t=ref face.emote;
   if((activeAtlas==null && !NativeEmotePages.Enabled) || PlaybackMod.Preferences?.Emotes!=true || hidden || !pawn.Spawned || pawn.Map!=Find.CurrentMap ||
-     pawn.Position.Fogged(pawn.Map)) {t=default;return;}
+     pawn.Position.Fogged(pawn.Map)) {
+   EmoteBudget.Leave(t.ticket);
+   t=default;return;
+  }
   if(t.playing&&t.socialPlaying&&t.socialView!=view){
    EmoteBudget.Leave(t.ticket);
    t.playing=false;
@@ -364,7 +367,9 @@ static class RatkinEmotes {
   int phase=t.playing?PhaseAt(t.row,age,t.loops):-1;
   if(phase<0){if(t.playingNativeChat!=null)t.playingNativeChat.Retired=true;t.playingNativeChat=null;t.playing=false;t.playingRemoval=false;}
   bool showRemoval=requestedRemoval&&CanPresentRemoval(ref t,tick,cue,removal.Value.Row)&&SocialEmotes.Responsive(pawn);
-  if((!t.playing&&!showRemoval)||material==null||frames==null)return;
+  if((!t.playing&&!showRemoval)||material==null||frames==null){
+   EmoteBudget.Leave(t.ticket);return;
+  }
   float size=76f*Prefs.UIScale;
   if(t.sideStart!=t.start || t.side==0){t.sideStart=t.start;var facing=pawn.Rotation.FacingCell;t.side=Vector3.Dot(camera.worldToCameraMatrix.inverse.MultiplyVector(Vector3.right),new Vector3(facing.x,0,facing.z))>=0?1:-1;if(partner!=null){float dx=camera.WorldToScreenPoint(pawn.DrawPos).x-camera.WorldToScreenPoint(partner.DrawPos).x;t.side=Mathf.Abs(dx)>1?(dx>0?1:-1):(pawn.thingIDNumber>partner.thingIDNumber?1:-1);}}
   float extent=edgeCamera!=null && rightEdge>=leftEdge?Mathf.Max(0,t.side>0?rightEdge-point.x:point.x-leftEdge):size*.22f;
