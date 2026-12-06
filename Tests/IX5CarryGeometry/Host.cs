@@ -25,7 +25,7 @@ namespace Fixture {
         public object Material;
         public object MatSingleFor(Thing item)=>Material;
     }
-    class Mesh { public (Vector3 size,Vector3 center) bounds=(new(2,1,0),default); }
+    class Mesh(int index=0) { public int Index=index; public (Vector3 size,Vector3 center) bounds=(new(2,1,0),default); }
     static class SpriteSolids {
         public class Solid { public Mesh sides=new(); }
         internal static int Reads;
@@ -40,7 +40,9 @@ namespace Fixture {
     class Target { public Thing Thing; public IntVec3 Cell; }
     class Job { public Target targetA=new(),targetB=new(); }
     class Path { public bool Moving; }
+    class Map {static int next; public readonly int uniqueID=++next;}
     class Pawn:Thing {
+        public Map MapHeld=new();
         public int thingIDNumber=3;
         public Carry carryTracker=new(); public Jobs jobs=new(); public Path pather=new();
         public object CurJobDef; public Job CurJob;
@@ -51,16 +53,22 @@ namespace Fixture {
     }
     class JobDriver_RemoveApparel:JobDriver {}
     static class JobDefOf { public static readonly object HaulToCell=new(); }
-    class FigureFrame { public Pawn Pawn=new(); public bool Dead,Lying,Carried,Seated; public float Yaw; }
-    static class Time { public static int frameCount=1; }
-    static class Find { public static readonly TickManager TickManager=new(); }
+    class FigureFrame { public Pawn Pawn=new(); public bool Dead,Lying,Carried,Seated,Crawling; public bool BodyShown=true; public float Yaw; }
+    static class Time { public static int frameCount=1; public static double realtimeSinceStartupAsDouble; }
+    static class Find { public static TickManager TickManager=new(); }
     class TickManager { public bool Paused=true; public int TicksGame=300; }
-    static class BodyPartMotion { public static float Clock=>Find.TickManager.TicksGame; }
+    #if !CARGO_DRAW
+    static class BodyPartMotion {
+        public static float Clock=>Find.TickManager.TicksGame;
+        public static double PreciseClock=>Find.TickManager.TicksGame;
+        public static int ClockDomain=>0;
+    }
+    #endif
     static class Api { public const float HeightSquash=1; }
-    static class PlaybackMod { public static bool ShowHands=>true; public static bool GripActive=>true; }
-    static class Clothing59 { public static bool Scoped(Pawn pawn)=>throw new NotSupportedException(); }
-    static class BabyBody58 { public static bool IsBaby(Pawn p)=>throw new NotSupportedException(); }
-    static class WeaponEquipment59 {
+    static partial class PlaybackMod { public static bool ShowHands=>true; public static bool GripActive=>true; }
+    static partial class Clothing59 { public static bool Scoped(Pawn pawn)=>throw new NotSupportedException(); }
+    static class BabyBody58 { public static bool IsBaby(Pawn p)=>false; }
+    static partial class WeaponEquipment59 {
         public static bool OwnsCarried(FigureFrame figure,Matrix4x4 body)=>false;
         public static (float Left,float Right) GripWeights(Pawn p)=>(1,1);
         public static void CombatFreeHands(FigureFrame f,Vector3 l,Vector3 r,ref Vector3 left,ref Vector3 right,bool lh,bool rh){}
@@ -82,9 +90,11 @@ namespace Fixture {
         public static (Form3D form,Models model) For(object def)=>(Form3D.Sprite,null);
         public static float ItemThickness(object def)=>.1f;
     }
-    static class HandPoses { public static int LastPose; }
+    static partial class HandPoses { public static int LastPose; }
+    #if !CARGO_DRAW
     static class HandMotion {
         public static Vector3 TransitionFromSide(Vector3 a,Vector3 b,float t,float front,float x)=>Vector3.Lerp(a,b,t);
         public static Vector3 Transition(Vector3 a,Vector3 b,float t,float front)=>Vector3.Lerp(a,b,t);
     }
+    #endif
 }
