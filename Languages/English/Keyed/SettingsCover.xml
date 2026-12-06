@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <R3D_Book_Title>1-Isorimyl-7-(3D)-neoratkinane</R3D_Book_Title>
+  <R3D_Book_Visual>Appearance</R3D_Book_Visual>
+  <R3D_Book_Emotes>Emote bubbles</R3D_Book_Emotes>
+  <R3D_Book_Motion>Motion &amp; equipment</R3D_Book_Motion>
+  <R3D_Book_Runtime>Runtime &amp; cache</R3D_Book_Runtime>
+  <R3D_Book_Jelly>Jelly eyes</R3D_Book_Jelly>
+  <R3D_Book_Intensity>Jelly intensity</R3D_Book_Intensity>
+  <R3D_Book_Overhead>Overhead emotes</R3D_Book_Overhead>
+  <R3D_Book_Quality>Emote quality</R3D_Book_Quality>
+  <R3D_Book_Loops>Loops</R3D_Book_Loops>
+  <R3D_Book_Limit>Visible limit</R3D_Book_Limit>
+  <R3D_Book_Nonsocial>Non-social reactions</R3D_Book_Nonsocial>
+  <R3D_Book_Social>Social reactions</R3D_Book_Social>
+  <R3D_Book_Replace>Replace interaction bubbles</R3D_Book_Replace>
+  <R3D_Book_Daily>Daily hand actions</R3D_Book_Daily>
+  <R3D_Book_Grip>Equipment grip</R3D_Book_Grip>
+  <R3D_Book_Weapons>3D weapon models</R3D_Book_Weapons>
+  <R3D_Book_Effects>Weapon effects</R3D_Book_Effects>
+  <R3D_Book_Preset>Performance preset</R3D_Book_Preset>
+  <R3D_Book_HideFailedApparelFit>Hide clothing when fitting fails</R3D_Book_HideFailedApparelFit>
+  <R3D_Book_Warm>Warm clothing cache</R3D_Book_Warm>
+  <R3D_Book_Clear>Clear local cache</R3D_Book_Clear>
+  <R3D_Book_Off>Off</R3D_Book_Off>
+  <R3D_Book_On>On</R3D_Book_On>
+  <R3D_Book_Standard>Standard</R3D_Book_Standard>
+  <R3D_Book_High>HD</R3D_Book_High>
+  <R3D_Book_Low>Low</R3D_Book_Low>
+  <R3D_Book_Cancel>Cancel warmup</R3D_Book_Cancel>
+  <R3D_Book_ConfirmClear>Clear this mod’s local apparel fitting cache?</R3D_Book_ConfirmClear>
+  <R3D_Book_Undo>Undo</R3D_Book_Undo>
+  <R3D_Book_Apply>Apply</R3D_Book_Apply>
+  <R3D_Book_Restart>Restart required</R3D_Book_Restart>
+  <R3D_Book_Unavailable>Unavailable</R3D_Book_Unavailable>
+  <R3D_Book_Photo>Preview</R3D_Book_Photo>
+  <R3D_Book_Custom>Custom</R3D_Book_Custom>
+  <R3D_Book_NewApparel>New apparel colors</R3D_Book_NewApparel>
+  <R3D_Book_Original>Original</R3D_Book_Original>
+  <R3D_Book_Curated>Curated</R3D_Book_Curated>
+  <R3D_Book_ChangesToApply>Changes to apply</R3D_Book_ChangesToApply>
+  <R3D_Book_ChangesToUndo>Changes to undo</R3D_Book_ChangesToUndo>
+  <R3D_Book_DefaultCaption>Ratkin appearance</R3D_Book_DefaultCaption>
+  <R3D_Book_MainMenuOnly>Main menu only</R3D_Book_MainMenuOnly>
+</LanguageData>

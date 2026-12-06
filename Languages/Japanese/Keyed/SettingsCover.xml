@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <R3D_Book_Title>1-Isorimyl-7-(3D)-neoratkinane</R3D_Book_Title>
+  <R3D_Book_Visual>画面表示</R3D_Book_Visual>
+  <R3D_Book_Emotes>表情吹き出し</R3D_Book_Emotes>
+  <R3D_Book_Motion>動作と装備</R3D_Book_Motion>
+  <R3D_Book_Runtime>動作設定とキャッシュ</R3D_Book_Runtime>
+  <R3D_Book_Jelly>ゼリーアイ</R3D_Book_Jelly>
+  <R3D_Book_Intensity>揺れの強さ</R3D_Book_Intensity>
+  <R3D_Book_Overhead>頭上の表情</R3D_Book_Overhead>
+  <R3D_Book_Quality>表情の画質</R3D_Book_Quality>
+  <R3D_Book_Loops>再生回数</R3D_Book_Loops>
+  <R3D_Book_Limit>同時表示数</R3D_Book_Limit>
+  <R3D_Book_Nonsocial>非社交反応</R3D_Book_Nonsocial>
+  <R3D_Book_Social>社交反応</R3D_Book_Social>
+  <R3D_Book_Replace>交流の吹き出しを置換</R3D_Book_Replace>
+  <R3D_Book_Daily>日常の手の動作</R3D_Book_Daily>
+  <R3D_Book_Grip>装備の握り方</R3D_Book_Grip>
+  <R3D_Book_Weapons>武器の3Dモデル</R3D_Book_Weapons>
+  <R3D_Book_Effects>武器エフェクト</R3D_Book_Effects>
+  <R3D_Book_Preset>動作プリセット</R3D_Book_Preset>
+  <R3D_Book_HideFailedApparelFit>フィッティングに失敗した衣服を非表示</R3D_Book_HideFailedApparelFit>
+  <R3D_Book_Warm>衣服キャッシュを準備</R3D_Book_Warm>
+  <R3D_Book_Clear>ローカルキャッシュを消去</R3D_Book_Clear>
+  <R3D_Book_Off>オフ</R3D_Book_Off>
+  <R3D_Book_On>オン</R3D_Book_On>
+  <R3D_Book_Standard>標準</R3D_Book_Standard>
+  <R3D_Book_High>高画質</R3D_Book_High>
+  <R3D_Book_Low>低負荷</R3D_Book_Low>
+  <R3D_Book_Cancel>準備を中止</R3D_Book_Cancel>
+  <R3D_Book_ConfirmClear>このModの衣服フィットキャッシュを消去しますか？</R3D_Book_ConfirmClear>
+  <R3D_Book_Undo>元に戻す</R3D_Book_Undo>
+  <R3D_Book_Apply>適用</R3D_Book_Apply>
+  <R3D_Book_Restart>再起動後に反映</R3D_Book_Restart>
+  <R3D_Book_Unavailable>現在利用できません</R3D_Book_Unavailable>
+  <R3D_Book_Photo>プレビュー</R3D_Book_Photo>
+  <R3D_Book_Custom>カスタム</R3D_Book_Custom>
+  <R3D_Book_NewApparel>新しい衣服の自動配色</R3D_Book_NewApparel>
+  <R3D_Book_Original>原色</R3D_Book_Original>
+  <R3D_Book_Curated>厳選</R3D_Book_Curated>
+  <R3D_Book_ChangesToApply>適用する変更</R3D_Book_ChangesToApply>
+  <R3D_Book_ChangesToUndo>元に戻す変更</R3D_Book_ChangesToUndo>
+  <R3D_Book_DefaultCaption>ラットキンの外見</R3D_Book_DefaultCaption>
+  <R3D_Book_MainMenuOnly>メインメニューでのみ使用可</R3D_Book_MainMenuOnly>
+</LanguageData>

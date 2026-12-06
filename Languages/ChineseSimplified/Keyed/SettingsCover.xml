@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <R3D_Book_Title>1-Isorimyl-7-(3D)-neoratkinane</R3D_Book_Title>
+  <R3D_Book_Visual>画面表现</R3D_Book_Visual>
+  <R3D_Book_Emotes>表情弹窗</R3D_Book_Emotes>
+  <R3D_Book_Motion>动作与装备</R3D_Book_Motion>
+  <R3D_Book_Runtime>运行与缓存</R3D_Book_Runtime>
+  <R3D_Book_Jelly>果冻眼</R3D_Book_Jelly>
+  <R3D_Book_Intensity>果冻眼强度</R3D_Book_Intensity>
+  <R3D_Book_Overhead>头顶表情</R3D_Book_Overhead>
+  <R3D_Book_Quality>表情清晰度</R3D_Book_Quality>
+  <R3D_Book_Loops>播放次数</R3D_Book_Loops>
+  <R3D_Book_Limit>同屏上限</R3D_Book_Limit>
+  <R3D_Book_Nonsocial>非社交反应</R3D_Book_Nonsocial>
+  <R3D_Book_Social>社交反应</R3D_Book_Social>
+  <R3D_Book_Replace>替换原版互动气泡</R3D_Book_Replace>
+  <R3D_Book_Daily>日常手部动作</R3D_Book_Daily>
+  <R3D_Book_Grip>装备握姿</R3D_Book_Grip>
+  <R3D_Book_Weapons>三维武器模型</R3D_Book_Weapons>
+  <R3D_Book_Effects>武器特效</R3D_Book_Effects>
+  <R3D_Book_Preset>运行档位</R3D_Book_Preset>
+  <R3D_Book_HideFailedApparelFit>解算失败时不显示服装</R3D_Book_HideFailedApparelFit>
+  <R3D_Book_Warm>预热服装缓存</R3D_Book_Warm>
+  <R3D_Book_Clear>清除本地缓存</R3D_Book_Clear>
+  <R3D_Book_Off>关</R3D_Book_Off>
+  <R3D_Book_On>开</R3D_Book_On>
+  <R3D_Book_Standard>标准</R3D_Book_Standard>
+  <R3D_Book_High>高清</R3D_Book_High>
+  <R3D_Book_Low>低负载</R3D_Book_Low>
+  <R3D_Book_Cancel>取消预热</R3D_Book_Cancel>
+  <R3D_Book_ConfirmClear>清除本 Mod 的本地服装拟合缓存？</R3D_Book_ConfirmClear>
+  <R3D_Book_Undo>撤销</R3D_Book_Undo>
+  <R3D_Book_Apply>应用</R3D_Book_Apply>
+  <R3D_Book_Restart>重启后生效</R3D_Book_Restart>
+  <R3D_Book_Unavailable>当前不可用</R3D_Book_Unavailable>
+  <R3D_Book_Photo>预览</R3D_Book_Photo>
+  <R3D_Book_Custom>自定义</R3D_Book_Custom>
+  <R3D_Book_NewApparel>新衣自动配色</R3D_Book_NewApparel>
+  <R3D_Book_Original>原色</R3D_Book_Original>
+  <R3D_Book_Curated>精选</R3D_Book_Curated>
+  <R3D_Book_ChangesToApply>将应用的更改</R3D_Book_ChangesToApply>
+  <R3D_Book_ChangesToUndo>将撤销的更改</R3D_Book_ChangesToUndo>
+  <R3D_Book_DefaultCaption>拉特金外观</R3D_Book_DefaultCaption>
+  <R3D_Book_MainMenuOnly>仅主菜单可用</R3D_Book_MainMenuOnly>
+</LanguageData>

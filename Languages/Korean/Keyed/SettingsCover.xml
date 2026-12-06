@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <R3D_Book_Title>1-Isorimyl-7-(3D)-neoratkinane</R3D_Book_Title>
+  <R3D_Book_Visual>화면 표현</R3D_Book_Visual>
+  <R3D_Book_Emotes>감정 말풍선</R3D_Book_Emotes>
+  <R3D_Book_Motion>동작 및 장비</R3D_Book_Motion>
+  <R3D_Book_Runtime>성능 및 캐시</R3D_Book_Runtime>
+  <R3D_Book_Jelly>젤리 눈</R3D_Book_Jelly>
+  <R3D_Book_Intensity>젤리 눈 강도</R3D_Book_Intensity>
+  <R3D_Book_Overhead>머리 위 감정</R3D_Book_Overhead>
+  <R3D_Book_Quality>감정 화질</R3D_Book_Quality>
+  <R3D_Book_Loops>재생 횟수</R3D_Book_Loops>
+  <R3D_Book_Limit>동시 표시 한도</R3D_Book_Limit>
+  <R3D_Book_Nonsocial>비사회적 반응</R3D_Book_Nonsocial>
+  <R3D_Book_Social>사회적 반응</R3D_Book_Social>
+  <R3D_Book_Replace>상호작용 말풍선 교체</R3D_Book_Replace>
+  <R3D_Book_Daily>일상 손동작</R3D_Book_Daily>
+  <R3D_Book_Grip>장비 잡기</R3D_Book_Grip>
+  <R3D_Book_Weapons>3D 무기 모델</R3D_Book_Weapons>
+  <R3D_Book_Effects>무기 효과</R3D_Book_Effects>
+  <R3D_Book_Preset>성능 프리셋</R3D_Book_Preset>
+  <R3D_Book_HideFailedApparelFit>핏 계산 실패 시 의류 숨기기</R3D_Book_HideFailedApparelFit>
+  <R3D_Book_Warm>의류 캐시 예열</R3D_Book_Warm>
+  <R3D_Book_Clear>로컬 캐시 지우기</R3D_Book_Clear>
+  <R3D_Book_Off>끄기</R3D_Book_Off>
+  <R3D_Book_On>켜기</R3D_Book_On>
+  <R3D_Book_Standard>표준</R3D_Book_Standard>
+  <R3D_Book_High>고화질</R3D_Book_High>
+  <R3D_Book_Low>저부하</R3D_Book_Low>
+  <R3D_Book_Cancel>예열 취소</R3D_Book_Cancel>
+  <R3D_Book_ConfirmClear>이 모드의 의류 맞춤 캐시를 지울까요?</R3D_Book_ConfirmClear>
+  <R3D_Book_Undo>되돌리기</R3D_Book_Undo>
+  <R3D_Book_Apply>적용</R3D_Book_Apply>
+  <R3D_Book_Restart>재시작 후 적용</R3D_Book_Restart>
+  <R3D_Book_Unavailable>사용할 수 없음</R3D_Book_Unavailable>
+  <R3D_Book_Photo>미리보기</R3D_Book_Photo>
+  <R3D_Book_Custom>사용자 지정</R3D_Book_Custom>
+  <R3D_Book_NewApparel>새 의류 자동 배색</R3D_Book_NewApparel>
+  <R3D_Book_Original>원색</R3D_Book_Original>
+  <R3D_Book_Curated>엄선</R3D_Book_Curated>
+  <R3D_Book_ChangesToApply>적용할 변경 사항</R3D_Book_ChangesToApply>
+  <R3D_Book_ChangesToUndo>되돌릴 변경 사항</R3D_Book_ChangesToUndo>
+  <R3D_Book_DefaultCaption>랫킨 외형</R3D_Book_DefaultCaption>
+  <R3D_Book_MainMenuOnly>메인 메뉴에서만 사용 가능</R3D_Book_MainMenuOnly>
+</LanguageData>
