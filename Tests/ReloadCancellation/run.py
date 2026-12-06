@@ -17,7 +17,8 @@ mount = (src / "WeaponEquippedHost59.cs").read_text()
 reload = (src / "WeaponReload59.cs").read_text()
 prefix = between(pose, " static State Pose(", "  if(s.Item!=item||s.Asset!=asset)")
 read_phase = between(pose, "  bool reloading=ReloadPhase(", "  bool held=")
-legacy = between(pose, " static bool NativePrefix(", " static void ConfigurePartDrawing(")
+submit = " static EquipmentVisualPart SubmitFigureParts("
+legacy = between(pose, submit if submit in pose else " static bool NativePrefix(", " static void ConfigurePartDrawing(")
 modern = between(mount, " static EquipmentSubmissionReceipt EquippedSubmit(", " static bool EquippedAim(")
 popup = between(pose, " internal static bool TryReadPopupWeapon(", " public static object Snapshot(")
 receipts = mount[mount.index("[Flags]\ninternal enum EquipmentVisualPart"):]
@@ -59,5 +60,6 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("Host.cs", "Program.cs"):
         (out / name).write_bytes((here / name).read_bytes())
     command = [os.environ.get("DOTNET", "dotnet"), "run", "--project", tmp,
-               "-p:NuGetAudit=false", "-p:DefineConstants=RELOAD_HANDOFF%3BRELOAD_CANCELLATION"+("%3BEQUIPMENT_FIGURE_PASS" if scope.exists() else "")]
+               "-p:NuGetAudit=false", "-p:DefineConstants=RELOAD_HANDOFF%3BRELOAD_CANCELLATION"+("%3BEQUIPMENT_FIGURE_PASS" if scope.exists() else "")
+               + ("%3BEQUIPMENT_CARRIED_RECEIPT" if submit in pose else "")]
     sys.exit(subprocess.run(command).returncode)

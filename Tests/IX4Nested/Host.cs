@@ -13,7 +13,7 @@ class Pawn {
     public PawnPosture GetPosture()=>PawnPosture.Standing;
     public bool FigureAvailable=true;
 }
-class Def { public string defName="fixture",sheathPart="cover"; }
+class Def { public string defName="fixture",mainPart="main",sheathPart="cover"; }
 class Stances { public object curStance; }
 class Stance_Busy {}
 enum PawnPosture { Standing }
@@ -72,12 +72,12 @@ static partial class WeaponEquipment59 {
     static bool modernEquipped=true;
     sealed class Sprite { public bool Failed; }
     sealed class Asset {
-        public Dictionary<string,object> Parts=new() { ["main"]=new() };
+        public Dictionary<string,object> Parts=new() { ["main"]=new(), ["cover"]=new() };
         public Sprite Sprite;
         public Def Data=new();
     }
     sealed class Part { public bool Visible=true; }
-    sealed class WeaponPose { public Dictionary<string,Part> Parts=new(){["main"]=new()}; }
+    sealed class WeaponPose { public Dictionary<string,Part> Parts=new(){["main"]=new(), ["cover"]=new()}; }
     sealed class State {
         public Thing Item; public Asset Asset=new(); public WeaponPose Pose=new();
         public int TakeoverFrame=-1,DrawFrame=-1,NativeSuppressions;

@@ -13,6 +13,7 @@ public static partial class WeaponEquipment59 {
   internal State Owner,Sample;
   internal Thing Item;
   internal bool NestedPawn,Drawn;
+  internal EquipmentVisualPart Parts;
   internal long Number;
   internal Vector3? RightPalm;
  }

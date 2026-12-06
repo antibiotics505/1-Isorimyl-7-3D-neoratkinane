@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix="ix6-surface-") as folder:
         'static bool SubmitEquippedSurface(', 'static EquipmentSubmissionReceipt EquippedSubmit(',
         'static bool EquippedAim(', 'static bool EquippedSheath('))
     parts.append(between(reload, 'static bool CarriedPrefix(', '  var item=carrier.carryTracker')+'  return true;\n}')
-    fields = ""
+    fields = 'PART_RECEIPTS' if sys.argv[2:] == ['--parts'] else ''
     if 'struct SurfaceRequest' in host:
         parts.append(between(host,' struct SurfaceRequest',' static bool SubmitEquippedSurface('))
         fields+=";SURFACE_WITNESS"

@@ -24,9 +24,11 @@ entry += between(playback, "   f.Hide(", "   DisplayScale54.MarkDraw")
 entry += "   SubmitBody(f);\n" + playback[playback.rindex('  }catch(Exception e){AssetCompatibility.Fault("figure"'):]
 observation = between(gear, " internal static void ObserveTakenOverFigure(", " static EquipmentGrip? Grip(")
 eligibility = between(gear, " static State Pose(", "  var asset=ForWeapon")
-legacy = between(gear, " static bool NativePrefix(", " static void ConfigurePartDrawing(")
-end = " static bool InstallSurfaceWitness(" if " static bool InstallSurfaceWitness(" in modern else " static IEnumerable<CodeInstruction> ObserveSurfaceSubmission("
-witness = between(modern, " static void EquippedEnter(", end)
+submit = " static EquipmentVisualPart SubmitFigureParts("
+legacy = between(gear, submit if submit in gear else " static bool NativePrefix(", " static void ConfigurePartDrawing(")
+surface_install = " static bool InstallSurfaceWitness("
+witness = between(modern, " static void EquippedEnter(", surface_install if surface_install in modern else
+                  " static IEnumerable<CodeInstruction> ObserveSurfaceSubmission(")
 aim = between(modern, " static EquipmentSubmissionReceipt EquippedSubmit(", " static void EquippedRest(")
 receipts = modern[modern.index("[Flags]\ninternal enum EquipmentVisualPart"):]
 

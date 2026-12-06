@@ -111,8 +111,7 @@ public static partial class WeaponEquipment59 {
  }
  static bool CarriedPrefix(Pawn carrier,Vector3 hold,float yaw){
   if(InScope(carrier)&&FigureOwner(carrier) is {} s&&OwnsCarried(s,carrier)){
-   if(!figurePass.Drawn){Draw(carrier,s);figurePass.Drawn=true;s.DrawFrame=Time.frameCount;}
-   return false;
+   return (SubmitFigureParts(carrier,s)&EquipmentVisualPart.Carried)==0;
   }
   var item=carrier.carryTracker?.CarriedThing;
   if(!LooseAmmoGeometry(item,out _))return true;

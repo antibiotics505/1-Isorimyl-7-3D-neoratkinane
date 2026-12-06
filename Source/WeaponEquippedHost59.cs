@@ -220,6 +220,15 @@ public static partial class WeaponEquipment59 {
   if(submitOwn!=null)harmony.Unpatch(submitOwn,HarmonyPatchType.All,EquippedOwner);
   if(sceneDraw!=null)harmony.Unpatch(sceneDraw,HarmonyPatchType.All,EquippedOwner);
  }
+ static void InstallLegacySurfaceWitness(){
+  var harmony=new Harmony(EquippedOwner);
+  MethodInfo submitOwn=null,sceneDraw=null;
+  try{InstallSurfaceWitness(harmony,out submitOwn,out sceneDraw);}
+  catch(Exception e){
+   RemoveSurfaceWitness(harmony,submitOwn,sceneDraw);
+   Log.Warning("[WeaponEquipment59] Cannot verify authored equipment submissions: "+e.GetBaseException().Message);
+  }
+ }
  struct SurfaceRequest {
   internal Mesh Mesh;
   internal Material Material;
@@ -255,17 +264,10 @@ public static partial class WeaponEquipment59 {
   foreach(var pair in s.Asset.Parts){
    if(s.Asset.Sprite==null&&s.Pose.Parts[pair.Key].Visible&&!GroundPartReady(pair.Value)){equippedFailures.Add(s.Asset);AssetCompatibility.Note("weapon draw",s.Asset.Data.defName+"/mesh",null);return default;}
   }
-  try{
-   var parts=Draw(pawn,s,requireWitness:true);
-   s.DrawFrame=frame;
-   var receipt=new EquipmentSubmissionReceipt(s.Item,frame,scene,parts);
-   equipped=equipped with {Receipt=receipt};
-   return receipt;
-  }catch(Exception e){
-   equippedFailures.Add(s.Asset);
-   AssetCompatibility.Fault("weapon draw",s.Asset.Data.defName,e);
-   return default;
-  }
+  var parts=SubmitFigureParts(pawn,s);
+  var receipt=new EquipmentSubmissionReceipt(s.Item,frame,scene,parts);
+  equipped=equipped with {Receipt=receipt};
+  return receipt;
  }
  static bool EquippedAim(Thing __0){
   var pawn=equipped.Pawn;
@@ -284,7 +286,7 @@ public static partial class WeaponEquipment59 {
 }
 
 [Flags]
-internal enum EquipmentVisualPart { None=0, Main=1, Sheath=2 }
+internal enum EquipmentVisualPart { None=0, Main=1, Sheath=2, Carried=4 }
 
 internal readonly record struct EquipmentSubmissionReceipt(object Item,int Frame,long Scene,EquipmentVisualPart Parts){
  internal bool Matches(object item,int frame,long scene)=>

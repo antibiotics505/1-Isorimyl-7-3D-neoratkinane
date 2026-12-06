@@ -29,7 +29,13 @@ static partial class WeaponEquipment59 {
     public static int Builds,Submits;
     static EquipmentVisualPart Draw(Pawn pawn,State s,bool requireWitness=false){
         Submits++;
+#if EQUIPMENT_CARRIED_RECEIPT
+        var parts=EquipmentVisualPart.Main;
+        if(s.Pose.CarriedPart is {} carried&&s.Pose.Parts[carried].Visible)parts|=EquipmentVisualPart.Carried;
+        return parts;
+#else
         return EquipmentVisualPart.Main;
+#endif
     }
     public static bool Resample(FigureFrame f){
 #if EQUIPMENT_FIGURE_PASS
@@ -61,6 +67,7 @@ static partial class WeaponEquipment59 {
     public static void NextCapture()=>equipped=new(equipped.Number+1,default);
 }
 partial class FigureFrame { public FigureParts Hidden=FigureParts.Body; }
+partial class Def { public string mainPart="body",sheathPart; }
 partial class Pawn { public ApparelTracker apparel; }
 class ApparelTracker { public List<Wearable> WornApparel=new(); }
 class Wearable { public void DrawWornExtras(){} }

@@ -188,6 +188,7 @@ public static partial class WeaponEquipment59 {
    return;
   }
   EquipmentHands.Resolve=Clothing59.ResolveEquipmentHands;
+  InstallLegacySurfaceWitness();
   harmony.Patch(native,prefix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(NativePrefix)));
   Enabled=true;InitCombatCompatibility(harmony);InitCombatEffects(harmony);InitProjectiles(harmony);InitAbilityShots(harmony);InitReloadVisual(harmony);InitSpriteLoose(harmony);
   Log.Message("[WeaponEquipment59] Candidate loaded: "+string.Join(",",assets.Keys));
@@ -334,12 +335,29 @@ public static partial class WeaponEquipment59 {
   s.RightOwner=weapon.Right.HasValue?weapon.Item:apparel.Right.HasValue?apparel.Item:null;
   return new EquipmentGrips(s.RightOwner??s.LeftOwner,left,right);
  }
+ static EquipmentVisualPart SubmitFigureParts(Pawn pawn,State s){
+  if(figurePass.Drawn)return figurePass.Parts;
+  figurePass.Drawn=true;
+  figurePass.Parts=EquipmentVisualPart.None;
+  try{
+   figurePass.Parts=Draw(pawn,s,requireWitness:true);
+   if(figurePass.Parts!=EquipmentVisualPart.None)s.DrawFrame=Time.frameCount;
+  }catch(Exception e){AssetCompatibility.Fault("weapon draw",s.Asset.Data.defName,e);}
+  return figurePass.Parts;
+ }
  static bool NativePrefix(Pawn pawn,ref bool __result){
   // This is a prefix of SYS's bool prefix, not a prefix of the game's original.
   // Returning false below must leave SYS's upstream suppression result false too.
   if(!FigureWeapons.Capturing||!VisualScope(pawn)||FigureOwner(pawn) is not {} s||!ReloadCurrent(pawn,s))return true;
-  if(!figurePass.Drawn){Draw(pawn,s);figurePass.Drawn=true;s.DrawFrame=Time.frameCount;}
-  if(s.Asset.Sprite?.Failed==true)return true;
+  var parts=SubmitFigureParts(pawn,s);
+  var required=EquipmentVisualPart.None;
+  if(!s.Pose.Parts.TryGetValue(s.Asset.Data.mainPart,out var main))return true;
+  if(main.Visible)required|=EquipmentVisualPart.Main;
+  if(s.Asset.Data.sheathPart is {} sheath){
+   if(!s.Pose.Parts.TryGetValue(sheath,out var cover))return true;
+   if(cover.Visible)required|=EquipmentVisualPart.Sheath;
+  }
+  if(required==EquipmentVisualPart.None||(parts&required)!=required)return true;
   if(pawn.apparel!=null)foreach(var apparel in pawn.apparel.WornApparel)apparel.DrawWornExtras();
   s.NativeSuppressions++;__result=false;return false;
  }
@@ -350,6 +368,7 @@ public static partial class WeaponEquipment59 {
   ink.SetColor("_Color",Clothing59.OutlineColour(colour));ink.SetVector("_Elastic52",Vector4.zero);
  }
  static int DrawPart(LoadedPart p,Matrix4x4 matrix,MaterialPropertyBlock block,MaterialPropertyBlock ink,int frameIndex=0,bool attached=false,bool requireWitness=false){
+  if(requireWitness&&!surfaceWitnessReady)return 0;
   var mesh=FrameMesh(p,frameIndex);int drawn=0;
   for(int i=0;i<p.Surfaces.Length;i++){
    if(attached&&p.HiddenAttachedSlots[i])continue;
@@ -375,7 +394,8 @@ public static partial class WeaponEquipment59 {
    var matrix=trueBody*pose.BodyLocal;var p=part.Value;
    int count=s.Asset.Sprite!=null?(DrawSprite(s,matrix)?2:0):DrawPart(p,matrix,s.Block,s.Ink,pose.FrameIndex,attached:true,requireWitness:requireWitness);
    s.SurfaceDraws+=count;
-   if(count==0)continue;
+   if(count==0||requireWitness&&s.Asset.Sprite==null&&count<p.HiddenAttachedSlots.Length&&count!=p.HiddenAttachedSlots.Count(hidden=>!hidden))continue;
+   if(part.Key==s.Pose.CarriedPart)submitted|=EquipmentVisualPart.Carried;
    if(part.Key==s.Asset.Data.mainPart)submitted|=EquipmentVisualPart.Main;
    if(part.Key==s.Asset.Data.sheathPart)submitted|=EquipmentVisualPart.Sheath;
   }

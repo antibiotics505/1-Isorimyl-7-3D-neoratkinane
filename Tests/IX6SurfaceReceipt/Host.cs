@@ -119,6 +119,7 @@ static partial class WeaponEquipment59 {
         var p=states.GetOrCreateValue(pawn).Asset.Parts["body"];
         p.Surfaces=[new("first"),new("second")];p.HiddenAttachedSlots=[false,hideSecond];p.Outline=[true,true];
     }
+    public static void Hide(string part)=>states.GetOrCreateValue(pawn).Pose.Parts[part].Visible=false;
     public static bool Main()=>EquippedAim(pawn.equipment.Primary);
     public static bool Sheath()=>EquippedSheath(pawn,pawn.equipment.Primary);
     public static bool Legacy(){bool result=true;return NativePrefix(pawn,ref result);}
