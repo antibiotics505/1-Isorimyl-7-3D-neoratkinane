@@ -37,12 +37,12 @@ namespace Fixture {
     partial class HandPlacement {
         public static Result Build(Part source,Part[] clothes,bool folded,float radius,Vector3 size)=>throw new NotSupportedException();
     }
-    static class Clothing59 {
+    static partial class Clothing59 {
         public static HandPlacement.Result Fit=new();
         public static HandPlacement.Result HandPlacementFor(Pawn p)=>Fit;
     }
     static class BodyVariants53 { public static Part ForPawn(Pawn p)=>throw new NotSupportedException(); }
-    static class BabyBody58 { public static bool IsBaby(Pawn p)=>false; }
+    static class BabyBody58 { public static Vector3 Neck=>ChildBody57.Neck; public const float HeadScale=1; public static bool IsBaby(Pawn p)=>false; }
     static partial class HandMotion {
         public const int HiddenHandsPose=5;
         public static int AutomaticPose(Pawn p,bool folded)=>0;

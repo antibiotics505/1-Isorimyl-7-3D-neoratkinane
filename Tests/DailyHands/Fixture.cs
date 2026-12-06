@@ -28,15 +28,24 @@ partial class Pawn : Thing {
     public int thingIDNumber; public Jobs jobs = new(); public Carry carryTracker = new();
     public Path pather = new(); public Job CurJob = new(); public object Map = new();
     public IntVec3 Position; public float BodySize = 1; public bool Drafted, Downed;
-    public Building CurrentBed() => null; public PawnPosture GetPosture() => default;
+    #if !PATIENT_CONTACT
+    public Building CurrentBed() => null;
+    public PawnPosture GetPosture() => default;
+    #endif
 }
-enum PawnPosture { Standing }
+#if !PATIENT_CONTACT
+static class RestUtility {
+    public static Building CurrentBed(Pawn p,out int? slot){slot=null;return p.CurrentBed();}
+}
+#endif
+enum PawnPosture { Standing, Lying }
 partial class FigureFrame {
     public Pawn Pawn; public bool BodyShown=true,Crawling; public bool Dead, Carried, Lying, Seated; public float Yaw, Size=1;
     public void AttachToBody(ModelHandle m, Matrix4x4 x, Color c, string material) => throw new NotSupportedException();
 }
 readonly record struct IntVec3(int x=0, int z=0) {
-    public Vector3 ToVector3Shifted() => default;
+    public Vector3 ToVector3() => new(x,0,z);
+    public Vector3 ToVector3Shifted() => new(x+.5f,0,z+.5f);
     public List<Thing> GetThingList(object map) => map is Dictionary<IntVec3,List<Thing>> grid
         ? grid[this] : throw new NotSupportedException();
     public bool HasEatSurface(object map) => false;
@@ -128,17 +137,26 @@ static class OpenBooks { public static Model For(Thing t)=>throw new NotSupporte
 class TickManager { public int TicksGame; public bool Paused; }
 static class Find { public static TickManager TickManager=new(); }
 static class Time { public static int frameCount; }
-static class Api { public const float HeightSquash=1; }
+static partial class Api { public const float HeightSquash=1; }
 static partial class HandPoses { public static int LastPose; }
 static class BodyPartMotion { public static float Clock; }
-static class ChildBody57 { public static bool IsChild(Pawn p)=>false; public static Matrix4x4 Head=>default; }
-static class BedRest { public static void BeginFigure(Pawn p){} public static bool InBed(Pawn p)=>false; public static float AngleFor(Pawn p)=>0; }
-static class BodyProfile53 { public static float Relative(Pawn p)=>1; }
+static class ChildBody57 { public static Vector3 AdultNeck=>new(0,.7f,0); public static Vector3 Neck=>AdultNeck; public const float HeadScale=1; public static bool IsChild(Pawn p)=>false; public static Matrix4x4 Head=>default; }
+static partial class BedRest {
+    #if !PATIENT_CONTACT
+    public static void BeginFigure(Pawn p){}
+    public static bool TryGetPatientBody(Pawn p,Building bed,int? slot,out Matrix4x4 body){body=default;return false;}
+    public static bool InBed(Pawn p)=>false;
+    #endif
+    public static float AngleFor(Pawn p)=>0;
+}
+static partial class BodyProfile53 { public static float Relative(Pawn p)=>1; }
 static class Gen { public static int HashOffset(Pawn p)=>p.thingIDNumber; }
 static class BenchTops { public static float TopOf(Building b)=>Forms.HeightOf(b); }
 static class JobDefOf { public static Def HaulToContainer=new(), Lessontaking=new(); }
 static partial class PlaybackMod { public static bool ShowHands=true, DailyActive=true, Enabled=true;
+    #if !PATIENT_CONTACT
     public static bool TryGetBodyFrame(Pawn p,out Matrix4x4 m){m=default;return false;}
+    #endif
 }
 static partial class DailyHands {
     static Vector3 Mouth; static Model hammer;

@@ -98,6 +98,15 @@ static class BedRest {
   if(fields!=1||turns!=(pose?1:0))throw new InvalidOperationException("Unexpected IsoRim bed pose sites");
  }
  static void BedHeadgear(Pawn pawn,ref bool __result){if(!__result&&PlaybackMod.Ready&&Clothing59.Scoped(pawn)&&InBed(pawn))__result=true;}
+ // A caregiver may draw before a patient has been drawn in their new bed.
+ internal static bool TryGetPatientBody(Pawn pawn,Building_Bed bed,int? index,out Matrix4x4 body){
+  int slot=SleepingSlot(bed,index);
+  if(slot>=0&&slot<bed.SleepingSlotsCount&&states.TryGetValue(pawn,out var s)&&s.PoseFrame>=0
+     &&s.Bed==bed&&s.Slot==slot&&s.Cell==bed.Position&&s.Facing==bed.Rotation&&Ours(pawn)){
+   body=s.PosedRoot;return true;
+  }
+  body=default;return false;
+ }
  internal static bool Place(Pawn p,ref Vector3 drawLoc,ref float lift){
   if(!Ours(p))return false;
   var bed=RestUtility.CurrentBed(p,out var slotIndex);if(bed==null)return false;
