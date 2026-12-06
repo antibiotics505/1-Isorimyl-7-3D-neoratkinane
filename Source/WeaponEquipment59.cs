@@ -402,11 +402,13 @@ public static partial class WeaponEquipment59 {
  }
  static EquipmentVisualPart Draw(Pawn pawn,State s,bool requireWitness=false){
   var submitted=EquipmentVisualPart.None;
+  var shown=BeginPresentation(pawn,s);
   UpdateLoadedProjectile(pawn,s);
   ConfigurePartDrawing(s.Item.DrawColor,s.Block,s.Ink);
   // Body is drawn space, before floor remapping. Undo only height squash here;
   // SubmitFigureMesh applies it and the actual floor exactly once.
-  var placed=PlacementFor(pawn,s).Physical();
+  var drawing=PlacementFor(pawn,s);
+  var placed=drawing.Physical();
   foreach(var part in s.Asset.Parts){
    var pose=s.Pose.Parts[part.Key];if(!pose.Visible)continue;s.PartDraws++;
    var matrix=placed.Root(s,part.Key)*pose.BodyLocal;var p=part.Value;
@@ -414,18 +416,27 @@ public static partial class WeaponEquipment59 {
    s.SurfaceDraws+=count;
    if(count==0||requireWitness&&s.Asset.Sprite==null&&count<p.HiddenAttachedSlots.Length&&count!=p.HiddenAttachedSlots.Count(hidden=>!hidden))continue;
    if(part.Key==s.Pose.CarriedPart)submitted|=EquipmentVisualPart.Carried;
+   RecordPresentedPart(shown,part.Key,drawing.Root(s,part.Key)*pose.BodyLocal,matrix);
    if(part.Key==s.Asset.Data.mainPart)submitted|=EquipmentVisualPart.Main;
    if(part.Key==s.Asset.Data.sheathPart)submitted|=EquipmentVisualPart.Sheath;
   }
-  if(s.Pose.Held&&s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var socket)&&s.Pose.Parts[socket.Part].Visible){
+  bool main=(submitted&EquipmentVisualPart.Main)!=0;
+  if(main)DrawCombatEffects(pawn,s,placed,shown);
+  if(main&&shown.Held&&shown.HasMuzzle){
+   var socket=s.Asset.Sockets[shown.Muzzle];
    var m=placed.Root(s,socket.Part)*s.Pose.Parts[socket.Part].BodyLocal;
    Api.ReportMuzzle(pawn,s.Item,m.MultiplyPoint3x4(socket.Point),m.MultiplyPoint3x4(socket.Point-socket.Axis*.1f));
   }
-  DrawCombatEffects(pawn,s,placed);
+  FinishPresentation(pawn,shown,main);
   return submitted;
  }
  public static bool TrySocketDrawingWorld(Pawn pawn,Thing item,string id,out Vector3 point,out Vector3 axis){
   point=axis=default;
+  if(!InFigurePass(pawn)||figurePass.PresentationAttempted){
+   if(!TryPresentation(pawn,item,out var shown)||shown.Frame!=Time.frameCount||
+      !shown.Asset.Sockets.TryGetValue(id,out var bound)||!shown.Parts.TryGetValue(bound.Part,out var part))return false;
+   point=part.MultiplyPoint3x4(bound.Point);axis=part.MultiplyVector(bound.Axis).normalized;return true;
+  }
   if(!VisualScope(pawn)||item!=pawn.equipment?.Primary||!TryPlacedState(pawn,out var s)||s.Frame!=Time.frameCount||s.Item!=item||!ReloadCurrent(pawn,s)||!s.Asset.Sockets.TryGetValue(id,out var socket)||!s.Pose.Parts[socket.Part].Visible)return false;
   var m=PlacementFor(pawn,s).Root(s,socket.Part)*s.Pose.Parts[socket.Part].BodyLocal;point=m.MultiplyPoint3x4(socket.Point);axis=m.MultiplyVector(socket.Axis).normalized;return true;
  }

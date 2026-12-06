@@ -61,11 +61,10 @@ public static partial class WeaponEquipment59 {
   fx.Seen=Time.frameCount;return fx;
  }
  static bool CombatFlashPrefix(Map map,FleckDef fleck,float scale,Verb verb) {
-  if(!CombatEffectsEnabled||verb?.CasterPawn is not {} p||!OwnsCombatBody(p)
-     ||!TryPlacedState(p,out var s)||s.Asset.Sprite?.Kind is "bow" or "thrown"||s.Asset.Data.projectile!=null
-     ||s.Item!=verb.EquipmentSource||!s.Pose.Held
-     ||!s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var socket)||!s.Pose.Parts[socket.Part].Visible)return true;
-  var fx=FxFor(p,s.Item);int tick=Find.TickManager.TicksGame;
+  if(!CombatEffectsEnabled||verb?.CasterPawn is not {} p||!CombatMotionEnabled||
+     !ReferenceEquals(map,p.Map)||!TryPresentation(p,verb.EquipmentSource,out var shown)||!shown.Held||!shown.HasMuzzle||
+     shown.Asset.Sprite?.Kind is "bow" or "thrown"||shown.Asset.Data.projectile!=null)return true;
+  var fx=FxFor(p,shown.Item);int tick=Find.TickManager.TicksGame;
   if(fx.FlashTick!=tick) {
    fx.FlashTick=tick;fx.Flash=CombatClock/60;fx.FlashScale=Mathf.Clamp(scale,.2f,1.1f);
    fx.FlashMaterial=fleck.graphicData.Graphic.MatSingle;
@@ -74,10 +73,11 @@ public static partial class WeaponEquipment59 {
   Projectiles.Flashes++;Projectiles.LastFlasher=p;return false;
  }
  static void CombatProjectileFx(Projectile p) {
-  if(!CombatEffectsEnabled||p.Launcher is not Pawn pawn||!OwnsCombatBody(pawn)
+  if(!CombatEffectsEnabled||p.Launcher is not Pawn pawn||!CombatMotionEnabled
+     ||!TryPresentation(pawn,projectileEquipment(p),out var shown)||!shown.Held
      ||p.def.projectile.flyOverhead||p.def.projectile.spinRate!=0)return;
-  var asset=CombatAsset(pawn,projectileEquipment(p));
-  if(asset==null||asset.Data.projectile!=null||asset.Sprite?.Kind is "bow" or "thrown")return;
+  var asset=shown.Asset;
+  if(asset.Data.projectile!=null||asset.Sprite?.Kind is "bow" or "thrown")return;
   combatTracers.Add(p,new(){Colour=p.EquipmentDef?.GetModExtension<WeaponSpriteOverride59>()?.tracerColor
    ??WeaponSpriteOverride59.DefaultTracerColor});
  }
@@ -111,7 +111,7 @@ public static partial class WeaponEquipment59 {
   ("trailBase","bladeTip"),("trailBase","tip"),("blade_trail_base","blade_trail_tip"),
   ("blade_trail_base","melee_tip"),("trailLower","trailUpper"),("trailHeel","trailTip"),
   ("trailBottom","trailTop"),("trailLeft","trailRight")};
- static void DrawCombatEffects(Pawn pawn,State s,EquipmentPlacement placed) {
+ static void DrawCombatEffects(Pawn pawn,State s,EquipmentPlacement placed,PresentedEquipment shown) {
   if(!CombatEffectsEnabled||!OwnsCombatBody(pawn))return;
   if(!s.Pose.Held||pawn.Dead||pawn.Downed||pawn.jobs?.curDriver?.asleep==true) {
    if(combatFx.TryGetValue(pawn,out var previous)){previous.Count=0;previous.Flash=-1;}return;
@@ -119,7 +119,7 @@ public static partial class WeaponEquipment59 {
   var fx=FxFor(pawn,s.Item);float now=CombatClock/60;
   float age=now-fx.Flash;
   if(fx.Flash>=0&&MuzzleVisible(age)&&s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var muzzle)
-     &&s.Pose.Parts[muzzle.Part].Visible) {
+     &&shown.Parts.ContainsKey(muzzle.Part)) {
    var m=placed.Root(s,muzzle.Part)*s.Pose.Parts[muzzle.Part].BodyLocal;
    MuzzleRay(m,muzzle,out var at,out var axis);
    DrawMuzzleFlash(age,fx.FlashScale,at,axis,View3D.Forward,fx.FlashMaterial,flameMaterial,fx.Block,SubmitMapCard);
@@ -134,7 +134,7 @@ public static partial class WeaponEquipment59 {
    if(s.Pose.AttackTick>=0&&fx.Attack!=s.Pose.AttackTick||now<fx.LastTime||now-fx.LastTime>.2f)fx.Count=0;
    if(s.Pose.AttackTick>=0)fx.Attack=s.Pose.AttackTick;
    if(swinging&&(fx.Count==0||now-fx.Times[fx.Count-1]>=1f/120f)
-      &&s.Pose.Parts[rootSocket.Part].Visible&&s.Pose.Parts[tipSocket.Part].Visible) {
+      &&shown.Parts.ContainsKey(rootSocket.Part)&&shown.Parts.ContainsKey(tipSocket.Part)) {
     var a=(sampledBody*s.Pose.Parts[rootSocket.Part].BodyLocal).MultiplyPoint3x4(rootSocket.Point);
     var b=(sampledBody*s.Pose.Parts[tipSocket.Part].BodyLocal).MultiplyPoint3x4(tipSocket.Point);
     if(fx.Count==12){Array.Copy(fx.Base,1,fx.Base,0,11);Array.Copy(fx.Tip,1,fx.Tip,0,11);Array.Copy(fx.Times,1,fx.Times,0,11);fx.Count--;}
@@ -149,7 +149,7 @@ public static partial class WeaponEquipment59 {
   }
   // Decorative flame follows the authored region during native melee only.
   // It does not create Fire things or repeat the weapon's actual Burn damage.
-  if(swinging&&s.Asset.Sockets.TryGetValue("flame_effect_region",out var flame)) {
+  if(swinging&&s.Asset.Sockets.TryGetValue("flame_effect_region",out var flame)&&shown.Parts.ContainsKey(flame.Part)) {
    var m=placed.Root(s,flame.Part)*s.Pose.Parts[flame.Part].BodyLocal;var at=m.MultiplyPoint3x4(flame.Point);
    var along=m.MultiplyVector(flame.Axis).normalized;
    for(int i=0;i<3;i++) {

@@ -4,6 +4,8 @@ using N = System.Numerics;
 public readonly record struct Vector3(float x,float y,float z){
     internal N.Vector3 V=>new(x,y,z);
     internal static Vector3 Of(N.Vector3 v)=>new(v.X,v.Y,v.Z);
+    public static Vector3 right=>new(1,0,0);
+    public float magnitude=>V.Length();
     public static Vector3 up=>new(0,1,0);
     public static Vector3 forward=>new(0,0,1);
     public float sqrMagnitude=>V.LengthSquared();
@@ -34,7 +36,8 @@ public readonly record struct Matrix4x4(N.Matrix4x4 M){
     public Vector3 MultiplyVector(Vector3 v)=>Vector3.Of(N.Vector3.TransformNormal(v.V,M));
 }
 public class Thing { public int DrawColor; }
-public class Pawn {
+public class Map {}
+public class Pawn {public Map Map=new();
     public Equipment equipment=new(); public Jobs jobs=new(); public Carry carryTracker=new();
     public float Relative=1; public bool Aiming;
 }
@@ -81,7 +84,8 @@ static class Clothing59 {
 static partial class WeaponEquipment59 {
     readonly record struct GripDef(string Part,Vector3 Point,Vector3 Palm,float Radius);
     readonly record struct Socket(string Part,Vector3 Point,Vector3 Axis);
-    sealed class Def { public string mainPart="body",sheathPart="cover"; }
+    sealed class ProjectileData {public string partId;}
+    sealed class Def {public ProjectileData projectile; public string mainPart="body",sheathPart="cover"; }
     sealed class MotionDef { public object reloadPart; }
     sealed class Motion { public MotionDef Data; }
     sealed class LoadedPart {public bool[] HiddenAttachedSlots={false};}
@@ -91,7 +95,7 @@ static partial class WeaponEquipment59 {
         public Dictionary<string,GripDef> Grips=new(){["main"]=new("body",new(0,1,0),new(0,0,1),1)};
         public Dictionary<string,Socket> Sockets=new(){["muzzle"]=new("body",new(0,1,2),new(0,0,1)),["stowed"]=new("cover",new(0,0,0),new(1,0,0))};
     }
-    readonly record struct ReloadInput { public bool SamePose(ReloadInput sample)=>true; }
+    readonly record struct ReloadInput { public bool SamePose(ReloadInput sample)=>true; public bool SameAuthority(ReloadInput other)=>true; }
     sealed class WeaponPartPose59 { public bool Visible=true; public Matrix4x4 BodyLocal; public int FrameIndex; }
     sealed class WeaponPose59 {
         public string CarriedPart,LeftGrip,RightGrip="main",LeftGripBlendTarget,MuzzleSocket="muzzle";

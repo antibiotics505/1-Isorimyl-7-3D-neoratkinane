@@ -14,21 +14,27 @@ class Harmony {
     public void Patch(MethodInfo target,HarmonyMethod prefix,HarmonyMethod finalizer){
         if(target.DeclaringType!=typeof(IsoRim.People)||target.Name!="Draw")throw new InvalidOperationException();
         IsoRim.People.Begin=prefix.Method.CreateDelegate<IsoRim.People.BeginDraw>();
-        IsoRim.People.End=finalizer.Method.CreateDelegate<Action<bool>>();
+        if(finalizer.Method.GetParameters().Length==2)
+            IsoRim.People.End=finalizer.Method.CreateDelegate<Action<bool,Exception>>();
+        else {
+            var end=finalizer.Method.CreateDelegate<Action<bool>>();
+            IsoRim.People.End=(state,fault)=>end(state);
+        }
     }
 }
 namespace IsoRim {
     static class People {
         public delegate void BeginDraw(Pawn pawn,out bool state);
         internal static BeginDraw Begin;
-        internal static Action<bool> End;
+        internal static Action<bool,Exception> End;
         public static bool Draw(Pawn pawn,Vector3 position,bool other)=>true;
         // The absent native assembly is represented only by its enclosing call.
         // The body hook, ownership decisions and capture hooks are selected source.
         internal static void InDraw(Pawn pawn,Action body){
             bool state=false;
             Begin?.Invoke(pawn,out state);
-            try{body();}finally{End?.Invoke(state);}
+            Exception fault=null;
+            try{body();}catch(Exception e){fault=e;throw;}finally{End?.Invoke(state,fault);}
         }
     }
 }

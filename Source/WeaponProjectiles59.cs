@@ -41,10 +41,9 @@ public static partial class WeaponEquipment59 {
   var item=projectileEquipment(projectile);
   // Use the actual weapon instance and a recent drawn scale, including the body
   // profile. Without a measured weapon pose retain IsoRim's native appearance.
-  if(!TryPlacedState(pawn,out var s)||s.Item!=item||Time.frameCount-s.Frame>1||!s.Pose.Held)return null;
-  var matrix=PlacementFor(pawn,s).Physical().Root(s,binding.partId)*s.Pose.Parts[binding.partId].BodyLocal;
-  var flight=new FlightPart{Asset=asset,Weapon=item,LaunchTick=Find.TickManager.TicksGame,
-   Scale=new Vector3(matrix.MultiplyVector(Vector3.right).magnitude,matrix.MultiplyVector(Vector3.up).magnitude,matrix.MultiplyVector(Vector3.forward).magnitude)};
+  if(!TryPresentation(pawn,item,out var shown)||!ReferenceEquals(shown.Asset,asset)||!shown.Held||
+     shown.FlightScale is not {} scale)return null;
+  var flight=new FlightPart{Asset=asset,Weapon=item,LaunchTick=Find.TickManager.TicksGame,Scale=scale};
   projectileParts.Add(projectile,flight);return flight;
  }
  static void ProjectileLaunched(Projectile __instance){
@@ -59,7 +58,8 @@ public static partial class WeaponEquipment59 {
   projectileLaunches++;
   // Launch can happen after this frame's pose was cached. Transfer draw ownership
   // now, before either later draw can display the loaded copy again.
-  if(__instance.Launcher is Pawn p&&states.TryGetValue(p,out var s))s.Pose.Parts[flight.Asset.Data.projectile.partId].Visible=false;
+  if(__instance.Launcher is Pawn p&&TryPlacedState(p,out var s)&&ReferenceEquals(s.Item,flight.Weapon)&&ReferenceEquals(s.Asset,flight.Asset))
+   s.Pose.Parts[flight.Asset.Data.projectile.partId].Visible=false;
  }
  static void UpdateLoadedProjectile(Pawn pawn,State s){
   var binding=s.Asset.Data.projectile;if(binding==null||s.Asset.Data.defName!=s.Item.def.defName)return;

@@ -38,6 +38,8 @@ with tempfile.TemporaryDirectory(prefix="ix6-surface-") as folder:
     if 'static EquipmentVisualPart SubmitFigureParts(' in gear:
         parts.append(block(gear,'static EquipmentVisualPart SubmitFigureParts('))
         fields+=";FIGURE_RECEIPT"
+    if (src/'WeaponPresentation59.cs').exists():
+        fields+=';SURFACE_PRESENTATION'
     if (src/'WeaponPlacement59.cs').exists():
         fields+=';SURFACE_PLACEMENT'
     if 'FigureOwner(' in parts[0]:

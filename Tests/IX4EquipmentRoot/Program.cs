@@ -8,7 +8,7 @@ var localMuzzle=new Vector3(1,1,2);
 var localMesh=new Vector3(1,0,0);
 EquipmentHands.Resolve=WeaponEquipment59.Resolve;
 
-void Render(string pass){
+void Render(string pass)=>WeaponEquipment59.InPass(pawn,()=>{
     var body=BodyProfile53.Root(f);
     Vector3 left=default,right=default;
     EquipmentHands.Apply(f,body,ref left,ref right,out var leftHeld,out var rightHeld);
@@ -19,7 +19,7 @@ void Render(string pass){
     Check(pass+" submitted mesh uses this figure root",WeaponEquipment59.Submit(pawn)
         &&Near(WeaponEquipment59.Mesh.MultiplyPoint3x4(default),physical.MultiplyPoint3x4(localMesh)));
     Check(pass+" reported muzzle matches this placed mesh",Near(Api.ReportedMuzzle,physical.MultiplyPoint3x4(localMuzzle)));
-}
+});
 Render("first");
 f.Body=Matrix4x4.Translate(new(23,6,-4));
 Render("translated");
@@ -34,11 +34,11 @@ pawn.Relative=1.25f;
 Render("profile scale alone");
 var aimed=new Pawn{Aiming=true};
 var aiming=new FigureFrame{Pawn=aimed,Body=Matrix4x4.Translate(new(2,1,3))};
-void AimPass(){
+void AimPass()=>WeaponEquipment59.InPass(aimed,()=>{
     Vector3 l=default,r=default;
     EquipmentHands.Apply(aiming,BodyProfile53.Root(aiming),ref l,ref r,out _,out _);
     WeaponEquipment59.Submit(aimed);
-}
+});
 AimPass();
 int aimSamples=WeaponEquipment59.Samples;
 var physicalScale=Matrix4x4.Scale(new(1,Api.HeightSquash,1));

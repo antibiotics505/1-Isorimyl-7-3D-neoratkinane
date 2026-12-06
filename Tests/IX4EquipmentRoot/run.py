@@ -43,6 +43,10 @@ with tempfile.TemporaryDirectory() as tmp:
         state = between(gear,"  public EquipmentPlacement LastPlacement;", " static readonly Dictionary<string,Asset> assets=")
         (out/"Fork.cs").write_text("static partial class WeaponEquipment59 {sealed partial class State {\n"+state+"}")
         flags.append("PLACEMENT")
+    presentation = src / "WeaponPresentation59.cs"
+    if presentation.exists():
+        (out/"Presentation.cs").write_text("using System.Runtime.CompilerServices;\nstatic partial class WeaponEquipment59" +
+            presentation.read_text().split("public static partial class WeaponEquipment59",1)[1])
     hands = (src / "EquipmentHands.cs").read_text().split("public readonly record struct EquipmentGrip(", 1)[1]
     (out / "Hands.cs").write_text("public readonly record struct EquipmentGrip(" + hands)
     (out / "Pose.cs").write_text("using System.Runtime.CompilerServices;\nstatic partial class WeaponEquipment59 {\n" +

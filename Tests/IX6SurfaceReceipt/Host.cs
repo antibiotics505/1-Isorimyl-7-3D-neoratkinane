@@ -87,6 +87,14 @@ static partial class WeaponEquipment59 {
     static bool ReloadCurrent(Pawn p,State s)=>true;
     static bool OwnsCarried(State s,Pawn pawn)=>s.Pose.CarriedPart!=null;
     static State EquippedState(Pawn pawn)=>states.GetOrCreateValue(pawn);
+#if SURFACE_PRESENTATION
+    // The separate event suite drives published effects. This host counts only scene submissions.
+    sealed class PresentedEquipment { public bool Held,HasMuzzle; public string Muzzle; }
+    static PresentedEquipment BeginPresentation(Pawn pawn,State s)=>new(){Held=s.Pose.Held};
+    static void RecordPresentedPart(PresentedEquipment shown,string id,Matrix4x4 drawing,Matrix4x4 physical){}
+    static void FinishPresentation(Pawn pawn,PresentedEquipment shown,bool main){}
+    static void DrawCombatEffects(Pawn p,State state,EquipmentPlacement placed,PresentedEquipment shown){}
+#endif
     public static void HostSubmit(Mesh mesh,Material mat,Matrix4x4 mx,MaterialPropertyBlock props,FigureMeshFlags flags,int slot){
         void Scene(bool run){
             if(run)Seen.Add(mat.Name);

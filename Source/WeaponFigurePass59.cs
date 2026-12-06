@@ -37,14 +37,17 @@ public static partial class WeaponEquipment59 {
    break;
   }
  }
- static void EndEquipmentFigure(bool __state){
+ static void EndEquipmentFigure(bool __state,Exception __exception=null){
   if(!__state)return;
   // Simulation hooks outside drawing can consult the most recent completed
   // top-level draw. A skipped provider explicitly retires that observation.
   if(figurePass.Pawn!=null&&!figurePass.NestedPawn&&states.TryGetValue(figurePass.Pawn,out var last))
    last.TakeoverFrame=ReferenceEquals(last,figurePass.Owner)?Time.frameCount:-1;
+  CompletePresentation(__exception==null);
   figurePass=suspendedFigures is {Count:>0}?suspendedFigures.Pop():default;
  }
+
+ static partial void CompletePresentation(bool clean);
 
  static bool InstallFigurePass(Harmony harmony){
   var people=typeof(Api).Assembly.GetType("IsoRim.People");
