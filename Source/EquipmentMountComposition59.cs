@@ -18,7 +18,7 @@ public static partial class EquipmentMountSlots59 {
  }
 
  static bool Compose(EquipmentMountBody59 body,Prepared item,IReadOnlyList<Bounds> obstacles,
-   IReadOnlyList<PlacedBack> siblings,out EquipmentMountPlacement59 placement){
+   IReadOnlyList<PlacedMount> siblings,out EquipmentMountPlacement59 placement){
   var slot=item.Slot;
   var existing=new EquipmentMountOrientation59(item.Rest.Anchor.Rotation,0);
   var choices=slot.Composition!=null&&compositions.TryGetValue(slot.Composition,out var rule)?

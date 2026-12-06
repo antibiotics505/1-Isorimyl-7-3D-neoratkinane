@@ -17,7 +17,7 @@ public static partial class EquipmentMountSlots59 {
  const string AutoSide="ratkin.auto-waist";
  internal static string AutomaticLayoutSlot(Vector3 anchor)=>
   anchor.z<-.12f&&-anchor.z>=Mathf.Abs(anchor.x)*.52f?BackSlot:AutoSide;
- sealed record PlacedBack(string Area,float Preference,EquipmentMountPlacement59 Placement);
+ sealed record PlacedMount(Slot Slot,float Preference,EquipmentMountPlacement59 Placement);
  sealed record Prepared(EquipmentMountRequest59 Item,Slot Slot,EquipmentMountPlacement59 Rest,float Preference);
  static readonly Dictionary<string,ClearanceRule> clearanceRules=new(StringComparer.Ordinal);
 
@@ -67,7 +67,7 @@ public static partial class EquipmentMountSlots59 {
   var usedItems=new HashSet<string>(StringComparer.Ordinal);
   var obstacles=new List<Bounds>(nearby);
   var results=new List<EquipmentMountResult59>();
-  var back=new List<PlacedBack>();
+  var placed=new List<PlacedMount>();
   var prepared=new List<Prepared>();
   foreach(var item in requests.OrderBy(item=>item.ItemId,StringComparer.Ordinal)){
    if(string.IsNullOrWhiteSpace(item.ItemId)||!usedItems.Add(item.ItemId)||
@@ -95,13 +95,13 @@ public static partial class EquipmentMountSlots59 {
    var slot=item.Slot;
    if(slot.ExclusivePoint is { } point&&occupiedPoints.Contains(point))continue;
    try{
-    var siblings=slot.Clearance==BackClearance?back.Where(other=>other.Area==slot.Area).ToArray():Array.Empty<PlacedBack>();
+    var siblings=slot.Area==null?Array.Empty<PlacedMount>():placed.Where(other=>other.Slot.Area==slot.Area).ToArray();
     bool clear=Compose(body,item,obstacles,siblings,out var placement);
     if(!clear)placement=item.Rest;
     if(slot.ExclusivePoint!=null)occupiedPoints.Add(slot.ExclusivePoint);
     results.Add(new(item.Item.ItemId,item.Item.SlotId,placement,clear));
     obstacles.AddRange(placement.Shape);
-    if(slot.Clearance==BackClearance)back.Add(new(slot.Area,item.Preference,placement));
+    if(slot.Area!=null)placed.Add(new(slot,item.Preference,placement));
    }catch(Exception error) when(error is not OutOfMemoryException){
     AssetCompatibility.Fault("weapon mount placement",item.Item.SlotId,error);
     onPlacementFault?.Invoke(item.Item.ItemId);
@@ -124,9 +124,10 @@ public static partial class EquipmentMountSlots59 {
   return (breadth+solid)/Math.Max(.004f,high-low);
  }
 
- static bool AllowsBackDepth(Prepared item,Vector3 offset,IReadOnlyList<PlacedBack> siblings){
+ static bool AllowsBackDepth(Prepared item,Vector3 offset,IReadOnlyList<PlacedMount> siblings){
+  if(item.Slot.Clearance!=BackClearance)return true;
   foreach(var other in siblings){
-   if(other.Preference>=item.Preference||
+   if(other.Slot.Clearance!=BackClearance||other.Preference>=item.Preference||
     item.Rest.Anchor.Position.z+offset.z<=other.Placement.Anchor.Position.z-.004f)continue;
    if(item.Rest.Shape.Any(part=>other.Placement.Shape.Any(against=>ProjectionOverlaps(part,offset,against))))return false;
   }
