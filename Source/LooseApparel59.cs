@@ -80,7 +80,9 @@ static class LooseApparel59 {
    item.Supports?.Clear();item.Asset=asset;item.Shape=shape;item.Size=size;item.Part=asset.Fits[shape];
    var bounds=item.Part.mesh.bounds;
    item.WornDimensions=worn;
-   var fit=worn==Vector3.zero?Vector3.one:new Vector3(worn.x/bounds.size.x/size,worn.y/bounds.size.y/size,worn.z/bounds.size.z/size);
+   // A planar mesh has no thickness to rescale along its flat axis.
+   float FitAxis(float measured,float extent)=>extent>0?measured/extent/size:1f;
+   var fit=worn==Vector3.zero?Vector3.one:new Vector3(FitAxis(worn.x,bounds.size.x),FitAxis(worn.y,bounds.size.y),FitAxis(worn.z,bounds.size.z));
    var turn=Matrix4x4.Rotate(Quaternion.AngleAxis(asset.Pitch,Vector3.right))*Matrix4x4.Scale(Vector3.Scale(fit,new Vector3(1,1,asset.Compression)));
    // One bounds transform per asset/size change, never a frame-time mesh scan.
    Vector3 half=Vector3.zero;
