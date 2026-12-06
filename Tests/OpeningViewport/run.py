@@ -109,7 +109,13 @@ with TemporaryDirectory() as folder:
             shutil.copyfile(src/name,target/name)
         shutil.copyfile(here/"DisconnectHost.cs",target/"DisconnectHost.cs")
     if mode in ("poster-focus", "apply-close", "apply-result"):
-        methods.extend(method(session, name) for name in ("void HandleSettingsRequests(", "void ReportClosingApplyFailure(", "void DisposeSession("))
+        methods.append(method(session, "void HandleSettingsRequests("))
+        if "void DisposeSession(" in session:
+            methods.append(method(session, "void DisposeSession("))
+        else:
+            methods.append(method(session, "public void DiscardUnappliedAndDispose("))
+        if "void ReportClosingApplyFailure(" in session:
+            methods.append(method(session, "void ReportClosingApplyFailure("))
         shutil.copyfile(here/"ApplyCloseHost.cs",target/"ApplyCloseHost.cs")
     source = "using System.Threading.Channels;\nusing System.Buffers.Binary;\nusing System.Diagnostics;\nusing SettingsPresentation;\nusing UnityEngine;\nusing Verse;\nnamespace RatkinSettingsEntryProof;\n"
     source += method(opening, "internal readonly record struct V107OpeningViewport") + "\n"
@@ -136,7 +142,8 @@ with TemporaryDirectory() as folder:
         (target/"Host.cs").write_text("using System.Threading.Channels;\n"+host.replace(fixture,field))
     flags = ["-p:DefineConstants=LIVE_PIPE"] if mode == "disconnect" else []
     if mode in ("poster-focus", "apply-close", "apply-result"):
-        flags = ["-p:DefineConstants=LIVE_PIPE%3BAPPLY_CLOSE"]
+        flags = ["-p:DefineConstants=LIVE_PIPE%3BAPPLY_CLOSE" +
+                 ("%3BDIRECT_DISPOSE" if "void DisposeSession(" not in session else "")]
     if mode == "poster-focus":
         flags += ["--", "focus"]
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",folder,"-p:NuGetAudit=false",*flags]).returncode)

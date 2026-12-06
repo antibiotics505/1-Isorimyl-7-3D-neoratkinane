@@ -223,6 +223,8 @@ namespace RatkinSettingsEntryProof {
             presenter.Dispose();openingPosterPresenter?.Dispose();retainedPoster?.Dispose();
         }
 #endif
+#if !DIRECT_DISPOSE
         public void DiscardUnappliedAndDispose()=>DisposeSession(writeDiagnostics:true);
+#endif
     }
 }

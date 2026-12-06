@@ -1,0 +1,87 @@
+"""Check the three R9 continuations directly on UAT, the UAT-based candidate and one-fix withdrawals."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+from run_ix9 import CASES
+from run_paired import verify
+
+UAT = "5126839fd92cb984569fc9a7d41723572f21e9ce"
+ENGINE_UAT = "00096011a00ba23bb57d876812c9c96cce39c1aa"
+PORTS = {
+    "RK-SETTINGS-POSTER-RELEASE": "83e9c129be77c92974342169ddf072cd037061eb",
+    "RK-CARE-PATIENT-BED-POSE": "41e89c1adcc8a9ae4b51e563975dcb7a33dbe6d3",
+    "RK-SETTINGS-INPUT-BACKPRESSURE-RELEASE": "46def674a8ca16b2a6d345ca065cc4cae78441c2",
+}
+# Direct UAT predates the per-figure bed scope. Its negative set is different even
+# though the number of failed hand-contact predicates is the same.
+UAT_PATIENT = {
+    action+" "+outcome for action in ("feeding","tending") for outcome in (
+        "interrupted after preparing new bed uses native contact",
+        "recorded root without takeover uses native contact",
+        "rejects an identical root left by a previous pass",
+        "nested interrupted pass uses native contact inside",
+        "a nested successful draw preserves the outer root",
+        "skipped provider withdraws contact",
+    )
+}
+
+
+def git(repo,*args):
+    return subprocess.check_output(["git","-C",str(repo),*args])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine",type=Path)
+    parser.add_argument("ratkin",type=Path)
+    parser.add_argument("--dotnet",default=os.environ.get("DOTNET","dotnet"))
+    parser.add_argument("--case",choices=PORTS)
+    args = parser.parse_args()
+    sdk = shutil.which(args.dotnet)
+    if not sdk:
+        parser.error("need a .NET 9 SDK")
+    engine,ratkin = args.engine.resolve(),args.ratkin.resolve()
+    env = dict(os.environ,DOTNET=sdk,DOTNET_CLI_TELEMETRY_OPTOUT="1",PYTHONDONTWRITEBYTECODE="1",PYTHONUTF8="1")
+    keys = [args.case] if args.case else list(PORTS)
+    for repo,base in ((engine,ENGINE_UAT),(ratkin,UAT)):
+        git(repo,"merge-base","--is-ancestor",base,"HEAD")
+        print(repo.name,git(repo,"rev-parse","HEAD").decode().strip(),"from UAT",base,flush=True)
+    head = git(ratkin,"rev-parse","HEAD").decode().strip()
+    ok = True
+    with tempfile.TemporaryDirectory(prefix="ix10-") as folder:
+        work = Path(folder)
+        src = work/"source"
+        subprocess.run(["git","clone","--quiet","--no-hardlinks","--no-checkout",str(ratkin),str(src)],check=True)
+        for key in keys:
+            case,fix = CASES[key],PORTS[key]
+            git(src,"merge-base","--is-ancestor",UAT,fix)
+            git(src,"merge-base","--is-ancestor",fix,head)
+            patch = git(src,"diff","--no-ext-diff","--binary",fix+"^",fix,"--","Source")
+            if not patch:
+                raise ValueError("Missing product change at "+fix)
+            names = None
+            for label,revision,red in (
+                ("UAT "+UAT[:10],UAT,UAT_PATIENT if key=="RK-CARE-PATIENT-BED-POSE" else case.red),
+                ("candidate without "+fix[:10],head,case.red),
+                ("ported fix "+fix[:10],fix,set()),
+                ("candidate",head,set()),
+            ):
+                git(src,"checkout","--quiet","--detach","--force",revision)
+                if label.startswith("candidate without "):
+                    # Revert this commit's production lines alone, retaining the new UAT,
+                    # every other change and the same external fixture for all four runs.
+                    subprocess.run(["git","-C",str(src),"apply","--index","--reverse","-"],input=patch,check=True)
+                passed,names = verify(key,[sys.executable,Path(__file__).parent.resolve()/case.suite/"run.py",src,*case.args],
+                                      work,env,label,bool(red),case.count,red,names)
+                ok &= passed
+    return int(not ok)
+
+
+if __name__=="__main__":
+    sys.exit(main())

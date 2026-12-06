@@ -48,8 +48,9 @@ class FixtureDrawError:Exception {}
     Body=128,Clothes=256,Gear=512,Legs=1024,Shield=2048,Addons=4096 }
 partial class FigureFrame {
     internal Action BeforeRemember;
+    internal bool BodyHidden;
     internal void Hide(FigureParts parts){
-        if((parts&FigureParts.Body)==0)throw new Exception("Provider did not claim the body");
+        BodyHidden=(parts&FigureParts.Body)!=0;
     }
 }
 static partial class Clothing59 {
@@ -57,8 +58,12 @@ static partial class Clothing59 {
 }
 static partial class BedRest {
     internal static void NativeDraw(Pawn p,Action provider){
+#if NATIVE_BED_SCOPE
         BeginNativeDraw(p,out var state);
         try{provider?.Invoke();}finally{EndNativeDraw(p,state);}
+#else
+        provider?.Invoke();
+#endif
     }
 }
 // Story hair color is read after remembering the body and before hiding it.
