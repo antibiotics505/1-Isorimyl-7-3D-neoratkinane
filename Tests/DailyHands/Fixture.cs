@@ -120,7 +120,7 @@ static class Api { public const float HeightSquash=1; }
 static partial class HandPoses { public static int LastPose; }
 static class BodyPartMotion { public static float Clock; }
 static class ChildBody57 { public static bool IsChild(Pawn p)=>false; public static Matrix4x4 Head=>default; }
-static class BedRest { public static bool InBed(Pawn p)=>false; public static float AngleFor(Pawn p)=>0; }
+static class BedRest { public static void BeginFigure(Pawn p){} public static bool InBed(Pawn p)=>false; public static float AngleFor(Pawn p)=>0; }
 static class BodyProfile53 { public static float Relative(Pawn p)=>1; }
 static class Gen { public static int HashOffset(Pawn p)=>p.thingIDNumber; }
 static class BenchTops { public static float TopOf(Building b)=>throw new NotSupportedException(); }

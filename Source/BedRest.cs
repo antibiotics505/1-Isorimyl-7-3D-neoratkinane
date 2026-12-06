@@ -18,6 +18,11 @@ static class BedRest {
  static readonly ConditionalWeakTable<Pawn,Rest> states=new();
  internal static bool InBed(Pawn p)=>Api.Dev.View3DActive&&p.Spawned&&!p.Dead&&p.GetPosture()!=PawnPosture.Standing&&p.CurrentBed()!=null;
  static bool Ours(Pawn p)=>PlaybackMod.Ready&&Clothing59.Scoped(p)&&InBed(p)&&Clothing59.CanDraw(p);
+ // A pawn may render twice in one frame. Only the current figure can publish
+ // a bed root, blanket edge or head measurement; keep the tick-based roll.
+ internal static void BeginFigure(Pawn pawn){
+  if(states.TryGetValue(pawn,out var s)){s.PoseFrame=-1;s.PlacedFrame=-1;}
+ }
  // Keep the native tessellated cover and its mattress/material sampling.
  // The host normally starts this mesh relative to its own head-only figure.
  internal static void HookBlanket(){
@@ -106,14 +111,14 @@ static class BedRest {
   int slot=index??(bed.SleepingSlotsCount==1?0:-1);
   if(slot<0||slot>=bed.SleepingSlotsCount)return;
   var s=Resolve(pawn,bed,slot);
-  var posed=root*BedRotation(Quaternion.identity,pawn);
-  var head=PlaybackMod.HeadPose(f);
-  var face=(posed*head).MultiplyPoint3x4(new Vector3(0,.91f,0));
   float squash=Api.HeightSquash;
   if(!(squash>0))return;
+  var posed=root*BedRotation(Quaternion.identity,pawn);
+  s.PlacedFrame=Time.frameCount;
+  var head=PlaybackMod.HeadPose(f);
+  var face=(posed*head).MultiplyPoint3x4(new Vector3(0,.91f,0));
   var shift=new Vector3(s.Pillow.x-face.x,s.Padding/squash,s.Pillow.z-face.z);
   posed=Matrix4x4.Translate(shift)*posed;
-  s.PlacedFrame=Time.frameCount;
   s.Origin=posed.MultiplyPoint3x4(Vector3.zero);
   s.AppliedSink=0;
   var at=(posed*head).MultiplyPoint3x4(new Vector3(0,.91f,0));at.y*=squash;
@@ -219,10 +224,10 @@ static class BedRest {
   float Angle(int slot)=>slot switch {1=>first*angle,3=>-first*(angle-3),_=>0};
  }
  internal static Matrix4x4 Head(Pawn p,Matrix4x4 local){
-  if(!states.TryGetValue(p,out var s)||s.LastTick!=Find.TickManager.TicksGame||s.HeadLead==0)return local;
+  if(!states.TryGetValue(p,out var s)||s.PlacedFrame!=Time.frameCount||s.LastTick!=Find.TickManager.TicksGame||s.HeadLead==0)return local;
   var neck=ChildBody57.AdultNeck;
   return local*Matrix4x4.Translate(neck)*Matrix4x4.Rotate(Quaternion.AngleAxis(s.HeadLead,Vector3.up))*Matrix4x4.Translate(-neck);
  }
- internal static float AngleFor(Pawn pawn)=>states.TryGetValue(pawn,out var s)&&s.LastTick==Find.TickManager.TicksGame&&InBed(pawn)?s.Roll:0;
+ internal static float AngleFor(Pawn pawn)=>states.TryGetValue(pawn,out var s)&&s.PlacedFrame==Time.frameCount&&s.LastTick==Find.TickManager.TicksGame&&InBed(pawn)?s.Roll:0;
 }
 

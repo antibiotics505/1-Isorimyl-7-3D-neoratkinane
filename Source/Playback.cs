@@ -281,6 +281,7 @@ public partial class PlaybackMod:Mod {
   if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame);
  }
  static void Draw(FigureFrame f){
+  BedRest.BeginFigure(f.Pawn);
   DailyHands.BeginFigure(f.Pawn);
   if(!Ready||!Enabled||ReviewSession&&!InScope(f.Pawn))return;
   try{
