@@ -34,8 +34,10 @@ returned = "PlaceSample(p,s,body)" if placement.exists() else "s"
 flash_entry = between(effects," static void DrawCombatEffects(","  if(!CombatEffectsEnabled||!OwnsCombatBody(pawn))")
 programs = {"--fx-layers": "LayerProgram.cs", "--fx-mesh": "MeshProgram.cs",
             "--fx-history": "HistoryProgram.cs", "--pass": "PassProgram.cs"}
+for mode_name in ("--frame-copy", "--frame-retain"):
+    programs[mode_name] = "FrameBoundaryProgram.cs"
 mode = sys.argv[2] if len(sys.argv)>2 else None
-layers = mode == "--fx-layers"
+layers = mode in ("--fx-layers", "--frame-copy", "--frame-retain")
 mesh = mode == "--fx-mesh" or layers
 history = mode == "--fx-history" or mesh
 fx_state = between(effects, " sealed class CombatFx {", " sealed class CombatTracer")
@@ -86,6 +88,8 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(here / "HistoryHost.cs", out / "HistoryHost.cs")
         clock = (src / "BodyPartMotion.Clock.cs").read_text()
         (out / "Clock.cs").write_text(clock[clock.index("static partial class BodyPartMotion"):])
+    if mode == "--frame-retain":
+        flags.append("RETAIN_FRAME")
     if layers:
         flags.append("FX_LAYERS")
         shutil.copyfile(here / "LayerHost.cs", out / "LayerHost.cs")
