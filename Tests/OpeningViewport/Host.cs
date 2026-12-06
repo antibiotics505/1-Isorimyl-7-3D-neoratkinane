@@ -65,7 +65,8 @@ namespace Verse {
         public virtual void DoWindowContents(Rect rect){}
         public virtual void OnCancelKeyPressed(){}
         public virtual void PreClose(){}
-        public void Close(){PreClose();Find.WindowStack.TryRemove(this,false);}
+        public int CloseCalls;
+        public void Close(){CloseCalls++;PreClose();Find.WindowStack.TryRemove(this,false);}
     }
     public class WindowStack {
         public Window Current;

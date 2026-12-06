@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 
 here = Path(__file__).resolve().parent
 requested = sys.argv[2] if len(sys.argv)>2 else None
+registration = requested in ("poster-registration","poster-registration-desktop")
+desktop = requested in ("poster-desktop","poster-registration-desktop")
 repo = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else here.parents[1]
 
 
@@ -40,7 +42,15 @@ with TemporaryDirectory() as folder:
         methods.append("PosterFocusPress posterPress;")
         # EndPosterPress is inside the contiguous viewport methods extracted above.
         shutil.copyfile(src/"PosterFocusPress.cs",target/"PosterFocusPress.cs")
-    if requested == "poster-desktop":
+    if registration:
+        # Interpose only on the native calls selected for failure. Keep the
+        # observer, Draw, guest sender and modal close logic from the tested checkout.
+        observer = target/"PosterFocusPress.cs"
+        content = observer.read_text()
+        for name in ("GetForegroundWindow","GetWindowThreadProcessId","SetWindowsHookExW","GetActiveWindow","SetWindowSubclass"):
+            content = content.replace("PosterWindowMessages."+name+"(", "RegistrationFaults."+name+"(")
+        observer.write_text(content)
+    if desktop:
         if (src/"PosterWindowMessages.cs").exists():
             shutil.copyfile(src/"PosterWindowMessages.cs",target/"PosterWindowMessages.cs")
         shutil.copyfile(here/"WindowsFocus/Desktop.cs",target/"Desktop.cs")
@@ -101,6 +111,8 @@ with TemporaryDirectory() as folder:
     mode = "opening" if requested in ("pipe-stall", "poster-desktop") else requested
     if requested == "apply-stall":
         mode = "apply-result"
+    elif registration:
+        mode = "poster-focus"
     if mode in ("poster-focus", "opening", "poster", "disconnect", "apply-close", "apply-result", "backpressure"):
         methods[-1] = draw
         methods.extend(method(session, signature) for signature in
@@ -140,6 +152,8 @@ with TemporaryDirectory() as folder:
     program = "Program.cs" if mode is None else programs[mode]
     if requested == "poster-desktop":
         program = "PosterDesktopProgram.cs"
+    if registration:
+        program = "PosterRegistrationProgram.cs"
     if requested == "pipe-stall":
         program = "PipeStallProgram.cs"
     if requested == "apply-stall":
@@ -166,6 +180,10 @@ with TemporaryDirectory() as folder:
         flags[0]+="%3BRESULT_STALL"
     if requested == "pipe-stall":
         flags = ["-p:DefineConstants=SLOW_PIPE"]
-    if mode == "poster-focus":
+    if registration and "SetWindowSubclass" in (src/"PosterFocusPress.cs").read_text():
+        flags[0] += "%3BHAS_SUBCLASS"
+    if registration and desktop:
+        flags[0] += "%3BREAL_ACTIVATION"
+    if mode == "poster-focus" and not registration:
         flags += ["--", "focus"]
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",folder,"-p:NuGetAudit=false",*flags]).returncode)

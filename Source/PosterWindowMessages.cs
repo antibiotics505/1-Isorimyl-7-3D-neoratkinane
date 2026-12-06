@@ -7,6 +7,16 @@ namespace RatkinSettingsEntryProof;
 internal static class PosterWindowMessages {
     internal delegate nint Hook(int code,nint wParam,nint data);
 
+    internal delegate nint SubclassProc(nint hwnd,uint message,nint wParam,nint lParam,nuint id,nuint data);
+    [DllImport("user32.dll")]
+    internal static extern nint GetActiveWindow();
+    [DllImport("comctl32.dll",ExactSpelling=true)]
+    internal static extern bool SetWindowSubclass(nint hwnd,SubclassProc callback,nuint id,nuint data);
+    [DllImport("comctl32.dll",ExactSpelling=true)]
+    internal static extern bool RemoveWindowSubclass(nint hwnd,SubclassProc callback,nuint id);
+    [DllImport("comctl32.dll",ExactSpelling=true)]
+    internal static extern nint DefSubclassProc(nint hwnd,uint message,nint wParam,nint lParam);
+
     [DllImport("user32.dll")]
     internal static extern nint GetForegroundWindow();
     [DllImport("user32.dll")]

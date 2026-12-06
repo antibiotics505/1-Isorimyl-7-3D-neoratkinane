@@ -12,9 +12,18 @@ namespace RatkinSettingsEntryProof {
         [StructLayout(LayoutKind.Sequential)]
         struct CwpStruct { internal nint lParam,wParam; internal uint message; internal nint hwnd; }
 
+        internal delegate nint SubclassProc(nint hwnd,uint message,nint wParam,nint lParam,nuint id,nuint data);
+        static readonly Dictionary<(nint,nuint),SubclassProc> subclasses=new();
+        internal static nint GetActiveWindow()=>87;
+        internal static bool SetWindowSubclass(nint hwnd,SubclassProc callback,nuint id,nuint data){
+            if(hwnd!=GetActiveWindow()||subclasses.ContainsKey((hwnd,id)))return false;
+            subclasses.Add((hwnd,id),callback);return true;
+        }
+        internal static bool RemoveWindowSubclass(nint hwnd,SubclassProc callback,nuint id)=>subclasses.Remove((hwnd,id));
+        internal static nint DefSubclassProc(nint hwnd,uint message,nint wParam,nint lParam)=>0;
         static nint next;
         static readonly Dictionary<nint,Hook> hooks=new();
-        internal static int Listeners=>hooks.Count;
+        internal static int Listeners=>hooks.Count+subclasses.Count;
         internal static bool CanRegister=true;
         internal static nint GetForegroundWindow()=>87;
         internal static uint GetWindowThreadProcessId(nint hwnd,out uint pid){
@@ -33,6 +42,8 @@ namespace RatkinSettingsEntryProof {
             try{
                 Marshal.StructureToPtr(new CwpStruct{hwnd=hwnd,message=message,wParam=wParam},data,false);
                 foreach(var hook in hooks.Values.ToArray())hook(0,0,data);
+                foreach(var entry in subclasses.ToArray())
+                    if(entry.Key.Item1==hwnd)entry.Value(hwnd,message,wParam,0,entry.Key.Item2,0);
             }finally{Marshal.FreeHGlobal(data);}
         }
         internal static void LoseAndRegainFocus(){
