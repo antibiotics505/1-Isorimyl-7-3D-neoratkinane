@@ -48,16 +48,16 @@ CASES = {
 }
 
 
-def replay(engine, ratkin, sdk, work, cases):
-    # All five fixes are in Ratkin. Their independent engine companion is pinned here.
+def replay(engine, ratkin, sdk, work, cases, *, definitions=CASES, base=BASE):
+    # These fixtures exercise Ratkin source. Keep the engine companion available for the paired run.
     subprocess.run(["git", "-C", engine, "cat-file", "-e", ENGINE + "^{commit}"], check=True)
     historical = work / "historical"
     subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", ratkin, historical], check=True)
     env = dict(os.environ, DOTNET=sdk, PYTHONDONTWRITEBYTECODE="1", DOTNET_CLI_TELEMETRY_OPTOUT="1")
     failures = 0
     for key in cases:
-        case = CASES[key]
-        checks = [(BASE, True), (case.fix, False), (None, False)]
+        case = definitions[key]
+        checks = [(base, True), (case.fix, False), (None, False)]
         if case.extra_control:
             checks.insert(1, (case.extra_control, True))
         names = None
@@ -71,8 +71,8 @@ def replay(engine, ratkin, sdk, work, cases):
                                    baseline, case.count, case.red, names)
             failures += int(not passed)
     if not failures:
-        print(f"Verified {len(cases)} root controls, {sum(len(CASES[k].red) for k in cases)} named baseline failures "
-              f"and {sum(CASES[k].count for k in cases)} passing candidate checks.", flush=True)
+        print(f"Verified {len(cases)} root controls, {sum(len(definitions[k].red) for k in cases)} named baseline failures "
+              f"and {sum(definitions[k].count for k in cases)} passing candidate checks.", flush=True)
     return int(bool(failures))
 
 
