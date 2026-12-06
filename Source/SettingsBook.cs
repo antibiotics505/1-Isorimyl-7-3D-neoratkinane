@@ -39,33 +39,52 @@ public sealed record SettingRow(string Id, string Label, ControlKind Kind,
 }
 public sealed record SettingChapter(string Label, params SettingRow[] Entries);
 public sealed class SettingsDraft {
-    readonly Dictionary<string,(float saved,double edit)> values = new();
+    readonly record struct Value(float Saved,float Edit,float Origin,long Steps) {
+        internal Value(float value):this(value,value,value,0){}
+        internal Value From(float value)=>new(Saved,value,value,0);
+
+        internal Value Stepped(SettingRow row,int direction){
+            long count=Steps+direction;
+            if(count==0)return From(Origin);
+            double target=AtOffset(Origin,row.Step,count);
+            if(target<row.Min||target>row.Max)return From((float)Math.Clamp(target,row.Min,row.Max));
+            return this with {Edit=(float)target,Steps=count};
+        }
+        static double AtOffset(float origin,float step,long count){
+            // Native text entry defines the row's grid in decimal. Only use those
+            // operands when the conversion retains the complete stored float.
+            try {
+                decimal first=(decimal)origin,stride=(decimal)step;
+                if((float)first==origin&&(float)stride==step)
+                    return (double)(first+count*stride);
+            }catch(OverflowException){}
+            // Off-grid legacy values and extremes retain their original binary origin.
+            return origin+count*(double)step;
+        }
+    }
+    readonly Dictionary<string,Value> values = new();
     readonly SettingRow[] stored;
     readonly Action save;
     internal int Pending { get; private set; }
     internal int Revision {get;private set;}
     internal IReadOnlyList<SettingRow> Stored => stored;
-    internal float Saved(string id)=>values[id].saved;
+    internal float Saved(string id)=>values[id].Saved;
     internal SettingsDraft(IEnumerable<SettingChapter> chapters, Action save) {
         this.save = save;
         var rows = chapters.SelectMany(x => x.Entries).ToArray();
         if (rows.Select(x=>x.Id).Distinct().Count()!=rows.Length)
             throw new ArgumentException("Duplicate entry in this book");
         stored = rows.Where(x=>x.Store!=null).ToArray();
-        foreach (var row in stored) { float value=row.Read(); values.Add(row.Id,(value,value)); }
+        foreach (var row in stored) { float value=row.Read(); values.Add(row.Id,new(value)); }
     }
-    public float Get(string id) => (float)values[id].edit;
-    public void Set(string id,float value) => Edit(id,value);
-    internal void Step(SettingRow row,int direction) {
-        // Keep intermediate button steps at draft precision. The row still reads and stores floats.
-        Edit(row.Id,Math.Clamp(values[row.Id].edit+(double)direction*row.Step,row.Min,row.Max));
-    }
-    void Edit(string id,double value) {
+    public float Get(string id)=>values[id].Edit;
+    public void Set(string id,float value)=>Edit(id,values[id].From(value));
+    internal void Step(SettingRow row,int direction)=>Edit(row.Id,values[row.Id].Stepped(row,direction));
+    void Edit(string id,Value next) {
         var previous=values[id];
-        float before=(float)previous.edit,after=(float)value;
-        values[id]=(previous.saved,value);
-        if(before==after)return;
-        Pending += (after!=previous.saved?1:0)-(before!=previous.saved?1:0);
+        values[id]=next;
+        if(previous.Edit==next.Edit)return;
+        Pending += (next.Edit!=next.Saved?1:0)-(previous.Edit!=previous.Saved?1:0);
         Revision++;
     }
     internal bool FinishNumberEdit(SettingRow row,string initial,string input,bool commit){
@@ -75,7 +94,7 @@ public sealed class SettingsDraft {
     internal void Undo() {
         if(Pending==0)return;
         Revision++;
-        foreach(var row in stored) { var v=values[row.Id].saved; values[row.Id]=(v,v); }
+        foreach(var row in stored) { var v=values[row.Id].Saved; values[row.Id]=new(v); }
         Pending=0;
     }
     internal bool Apply(out bool restart) {
@@ -85,9 +104,9 @@ public sealed class SettingsDraft {
         try {
             foreach(var row in stored) {
                 var v=values[row.Id];
-                if((float)v.edit==v.saved)continue;
+                if(v.Edit==v.Saved)continue;
                 previous.Push((row, row.Read()));
-                row.Store((float)v.edit);
+                row.Store(v.Edit);
                 restart |= row.Restart;
             }
             save();
@@ -103,7 +122,7 @@ public sealed class SettingsDraft {
             if(errors!=null)throw new AggregateException(errors);
             throw;
         }
-        foreach(var row in stored) { var v=row.Read(); values[row.Id]=(v,v); }
+        foreach(var row in stored) { var v=row.Read(); values[row.Id]=new(v); }
         Pending=0;Revision++;
         return true;
     }
