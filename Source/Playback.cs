@@ -139,8 +139,10 @@ public partial class PlaybackMod:Mod {
   BodyFrames.Clear();
   bodyFrameGame.SetTarget(Current.Game);
  }
- internal static void RememberBodyFrame(Pawn pawn,Matrix4x4 body){
-  if(UseCurrentBodyFrames())BodyFrames[pawn.thingIDNumber]=body;
+ internal static bool RememberBodyFrame(Pawn pawn,Matrix4x4 body){
+  if(!UseCurrentBodyFrames())return false;
+  BodyFrames[pawn.thingIDNumber]=body;
+  return true;
  }
  internal static bool TryGetBodyFrame(Pawn pawn,out Matrix4x4 body){
   if(UseCurrentBodyFrames())return BodyFrames.TryGetValue(pawn.thingIDNumber,out body);
@@ -307,7 +309,7 @@ public partial class PlaybackMod:Mod {
    var face=FaceLive47.Read(f.Pawn);if(face!=null&&!face.valid)face=null;
    if(f.Lying)BedRest.PrepareFigure(f,BodyProfile53.UnposedRoot(f));
    var body=drawnBody=DailyHands.PassengerBody(f,BodyProfile53.Root(f));var head=HeadPose(f);FaceLive47.SetPostureGaze(face,LastPostureGaze);ElasticMotion52.Begin(f);BreastMotion54.Begin(f);
-   Clothing59.PrepareCartonMotion(f,body);RememberBodyFrame(f.Pawn,body);if(f.Carried)DailyHands.Passenger(f,body);
+   Clothing59.PrepareCartonMotion(f,body);bool recorded=RememberBodyFrame(f.Pawn,body);if(f.Carried)DailyHands.Passenger(f,body);
    var nx=body.MultiplyVector(Vector3.right);nx.y*=Api.HeightSquash;nx.Normalize();
    var ny=body.MultiplyVector(Vector3.up);ny.y*=Api.HeightSquash;ny.Normalize();
    var nz=body.MultiplyVector(Vector3.forward);nz.y*=Api.HeightSquash;nz.Normalize();
@@ -332,6 +334,7 @@ public partial class PlaybackMod:Mod {
    var emoteAnchor=focus;RatkinEmotes.BeginHead(face);focus.y*=Api.HeightSquash;FaceFocus[f.Pawn.thingIDNumber]=focus;if(f.Lying)BedRest.MeasureHead(f.Pawn,focus,body,head);
    f.Hide(FigureParts.Head|FigureParts.Face|FigureParts.Hair|FigureParts.Beard|FigureParts.Headgear|FigureParts.EyeWear|FigureParts.MouthWear|FigureParts.Body|FigureParts.Clothes|FigureParts.Gear|FigureParts.Legs|FigureParts.Shield|FigureParts.Addons);
    replacedBody=true;
+   if(f.Lying&&recorded)BedRest.PublishPatientBody(f.Pawn,body);
    DisplayScale54.MarkDraw(f.Pawn);DisplayScale54.ChildPose(f,body);DisplayScale54.BabyPose(f,body);
    int unsupported=UnsupportedParts.For(f.Pawn);
    var bodyVariant53=BodyVariants53.ForPawn(f.Pawn);

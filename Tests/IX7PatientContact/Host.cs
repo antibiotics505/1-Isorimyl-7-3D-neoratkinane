@@ -42,3 +42,33 @@ static partial class DailyHands {
     internal static (Vector3[] Shoulder,int dummy) BackOf(HandPlacement.Result fit)=>(new Vector3[5],0);
 }
 static partial class PlaybackMod {internal static Matrix4x4 HeadPose(FigureFrame f)=>Matrix4x4.identity;}
+
+class FixtureDrawError:Exception {}
+[Flags] enum FigureParts { Head=1,Face=2,Hair=4,Beard=8,Headgear=16,EyeWear=32,MouthWear=64,
+    Body=128,Clothes=256,Gear=512,Legs=1024,Shield=2048,Addons=4096 }
+partial class FigureFrame {
+    internal Action BeforeRemember;
+    internal void Hide(FigureParts parts){
+        if((parts&FigureParts.Body)==0)throw new Exception("Provider did not claim the body");
+    }
+}
+static partial class Clothing59 {
+    internal static void PrepareCartonMotion(FigureFrame f,Matrix4x4 body)=>f.BeforeRemember?.Invoke();
+}
+static partial class BedRest {
+    internal static void NativeDraw(Pawn p,Action provider){
+        BeginNativeDraw(p,out var state);
+        try{provider?.Invoke();}finally{EndNativeDraw(p,state);}
+    }
+}
+// Story hair color is read after remembering the body and before hiding it.
+class Story {
+    internal Action BeforeColor;
+    internal Color HairColor { get {BeforeColor?.Invoke();return default;} }
+}
+partial class Pawn {internal Story story=new();}
+class GameComponent { public virtual void LoadedGame(){} }
+static partial class BodyProfile53 {
+    internal static bool Requested=>false;
+    internal static void ResetCache(){}
+}

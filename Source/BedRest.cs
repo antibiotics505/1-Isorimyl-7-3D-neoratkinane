@@ -13,7 +13,7 @@ static class BedRest {
   public Building_Bed Bed;public IntVec3 Cell;public Rot4 Facing;public int Slot,PlacedFrame=-1;public Vector3 Pillow,Origin,HeadOffset;public float Padding,Top,PillowTop,Sink,AppliedSink,HipGap,ShoulderGap,MouthGap;
   public Vector3 CoverEdge;public float CollarBase;
   public Matrix4x4 InputRoot,PosedRoot;public int PoseFrame=-1;
-  public bool Drawing;
+  public bool Drawing,PatientBodyPublished;
   public Rest Nested()=>(Rest)MemberwiseClone();
   public JobDriver Driver;public bool Sleeping;public int Started,LastTick;public float Roll,HeadLead;
  }
@@ -23,7 +23,7 @@ static class BedRest {
  // A pawn may render twice in one frame. Only the current figure can publish
  // a bed root, blanket edge or head measurement; keep the tick-based roll.
  internal static void BeginFigure(Pawn pawn){
-  if(states.TryGetValue(pawn,out var s)){s.PoseFrame=-1;s.PlacedFrame=-1;}
+  if(states.TryGetValue(pawn,out var s)){s.PoseFrame=-1;s.PlacedFrame=-1;s.PatientBodyPublished=false;}
  }
  static int SleepingSlot(Building_Bed bed,int? index)=>index??(bed.SleepingSlotsCount==1?0:-1);
  // Keep the native tessellated cover and its mattress/material sampling.
@@ -98,11 +98,17 @@ static class BedRest {
   if(fields!=1||turns!=(pose?1:0))throw new InvalidOperationException("Unexpected IsoRim bed pose sites");
  }
  static void BedHeadgear(Pawn pawn,ref bool __result){if(!__result&&PlaybackMod.Ready&&Clothing59.Scoped(pawn)&&InBed(pawn))__result=true;}
+ // Placement prepares a root before the provider can claim the native body.
+ // Publish it to other pawns only after both the body record and takeover succeed.
+ internal static void PublishPatientBody(Pawn pawn,Matrix4x4 body){
+  if(states.TryGetValue(pawn,out var s)&&s.PoseFrame==Time.frameCount&&s.PosedRoot.Equals(body))
+   s.PatientBodyPublished=true;
+ }
  // A caregiver may draw before a patient has been drawn in their new bed.
  internal static bool TryGetPatientBody(Pawn pawn,Building_Bed bed,int? index,out Matrix4x4 body){
   int slot=SleepingSlot(bed,index);
-  if(slot>=0&&slot<bed.SleepingSlotsCount&&states.TryGetValue(pawn,out var s)&&s.PoseFrame>=0
-     &&s.Bed==bed&&s.Slot==slot&&s.Cell==bed.Position&&s.Facing==bed.Rotation&&Ours(pawn)){
+  if(slot>=0&&slot<bed.SleepingSlotsCount&&states.TryGetValue(pawn,out var s)&&s.PatientBodyPublished
+     &&s.Bed==bed&&s.Slot==slot&&s.Cell==bed.Position&&s.Facing==bed.Rotation&&Ours(pawn)&&PlaybackMod.TryGetBodyFrame(pawn,out _)){
    body=s.PosedRoot;return true;
   }
   body=default;return false;
@@ -117,6 +123,7 @@ static class BedRest {
  static Rest Resolve(Pawn p,Building_Bed bed,int slot){
   var s=states.GetOrCreateValue(p);
   if(s.Bed!=bed||s.Slot!=slot||s.Facing!=bed.Rotation||s.Cell!=bed.Position){
+   s.PatientBodyPublished=false;
    s.Bed=bed;s.Slot=slot;s.Cell=bed.Position;s.Facing=bed.Rotation;s.HeadOffset=Vector3.zero;
    s.Pillow=bed.GetSleepingSlotPos(slot).ToVector3Shifted();s.Sink=0;s.Top=Poses.FlatLyingHeight(bed,p);s.PillowTop=s.Top;
    s.Padding=Math.Clamp(Poses.FlatLyingHeight(bed,p)-Poses.SleeperHeight(p,bed),0,.15f);
