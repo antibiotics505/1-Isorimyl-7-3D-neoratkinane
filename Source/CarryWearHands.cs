@@ -86,7 +86,10 @@ static class CarryWearHands {
      s.Size=new(half.x*2,model.maxY*k,half.z*2);
     }else{
      var g=item.Graphic;var mat=g?.MatSingleFor(item);var solid=mat==null?null:spriteFor.Invoke(null,new object[]{mat});
-     if(solid==null)s.Valid=false;
+     if(solid==null){
+      // A carried graphic may become available after the first figure draw.
+      s.Item=null;s.Valid=false;
+     }
      else{
       var b=((Mesh)spriteSides.GetValue(solid)).bounds;var draw=g.drawSize;
       s.Size=new(b.size.x*draw.x*.8f,Mathf.Clamp(Forms.ItemThickness(item.def),.04f,.2f),b.size.y*draw.y*.8f);

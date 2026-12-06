@@ -41,6 +41,7 @@ readonly record struct IntVec3(int x=0, int z=0) {
 struct CellRect { public int minX, maxX, minZ, maxZ; public IntVec3[] Cells => throw new NotSupportedException(); }
 struct Vector3(float x,float y,float z) {
     public float x=x,y=y,z=z;
+    public static Vector3 Max(Vector3 a,Vector3 b)=>new(MathF.Max(a.x,b.x),MathF.Max(a.y,b.y),MathF.Max(a.z,b.z));
     public static Vector3 forward=>new(0,0,1); public static Vector3 up=>new(0,1,0); public static Vector3 right=>new(1,0,0);
     public static Vector3 one=>new(1,1,1); public static Vector3 zero=>default;
     public float sqrMagnitude => x*x+y*y+z*z; public float magnitude => MathF.Sqrt(sqrMagnitude);
@@ -58,6 +59,7 @@ struct Vector3(float x,float y,float z) {
     public static Vector3 ClampMagnitude(Vector3 a,float m)=>a.magnitude>m?a.normalized*m:a;
 }
 struct Quaternion {
+    public static Quaternion identity=>default;
     public static Quaternion Euler(float x,float y,float z)=>throw new NotSupportedException();
     public static Quaternion AngleAxis(float a,Vector3 v)=>a==0?default:throw new NotSupportedException();
     public static Quaternion FromToRotation(Vector3 a,Vector3 b)=>throw new NotSupportedException();
@@ -66,6 +68,7 @@ struct Quaternion {
     public static Vector3 operator *(Quaternion a,Vector3 b)=>b;
 }
 struct Matrix4x4 {
+    public static Matrix4x4 Rotate(Quaternion q)=>throw new NotSupportedException();
     public static Matrix4x4 identity=>default;
     public static Matrix4x4 Scale(Vector3 v)=>v.x==1 && v.y==1 && v.z==1?default:throw new NotSupportedException();
     public static Matrix4x4 TRS(Vector3 v,Quaternion q,Vector3 s)=>throw new NotSupportedException();
@@ -77,7 +80,7 @@ struct Matrix4x4 {
     public Vector3 MultiplyPoint3x4(Vector3 v)=>v+offset; public Vector3 MultiplyVector(Vector3 v)=>v;
 }
 static class Mathf {
-    public const float PI=MathF.PI, Rad2Deg=180/PI;
+    public const float PI=MathF.PI, Deg2Rad=PI/180, Rad2Deg=180/PI;
     public static float Min(float a,float b)=>Math.Min(a,b);
     public static float Max(float a,float b)=>Math.Max(a,b);
     public static float Atan2(float a,float b)=>MathF.Atan2(a,b);
