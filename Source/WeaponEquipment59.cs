@@ -281,7 +281,10 @@ public static partial class WeaponEquipment59 {
   UpdateLoadedProjectile(p,s);
   return s;
  }
- internal static void ObserveTakenOverFigure(FigureFrame f){
+ // Native callbacks following this figure must earn their own submission.
+ internal static void ObserveTakenOverFigure(FigureFrame f,bool replacedBody){
+  if(states.TryGetValue(f.Pawn,out var previous)){previous.TakeoverFrame=-1;previous.DrawFrame=-1;}
+  if(!replacedBody)return;
   var body=DailyHands.PassengerBody(f,BodyProfile53.Root(f));
   var s=Pose(f,body);
   SharedInventoryMount.Draw(f,body);

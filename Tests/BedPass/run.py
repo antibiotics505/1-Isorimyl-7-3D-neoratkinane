@@ -23,13 +23,15 @@ members = [
     bed[bed.index(" static Matrix4x4 BedRotation("):bed.rindex("}")],
 ]
 # Include the actual pre-eligibility calls and guard, followed by the figure's bed preparation.
-entry = part(playback, " static void Draw(FigureFrame f)", "  try{")
+signature = "static bool Draw" if "static bool Draw(FigureFrame f)" in playback else "static void Draw"
+entry = part(playback, signature + "(FigureFrame f)", "  try{")
+end = "\nreturn replacedBody;" if signature == "static bool Draw" else ""
 prepare = next(line for line in playback.splitlines() if "BedRest.PrepareFigure(f," in line)
 with tempfile.TemporaryDirectory() as directory:
     tmp = Path(directory)
     (tmp / "Bed.cs").write_text("using System.Runtime.CompilerServices;\nstatic partial class BedRest {\n"
                                  + "\n".join(members) + "\n}")
-    (tmp / "Draw.cs").write_text("static partial class PlaybackMod {\n public " + entry + prepare + "\n}}")
+    (tmp / "Draw.cs").write_text("static partial class PlaybackMod {\n public " + entry + prepare + end + "\n}}")
     for name in ("Program.cs", "Host.cs"):
         shutil.copyfile(here / name, tmp / name)
     shutil.copyfile(here.parent / "DailyHands/test.csproj", tmp / "Test.csproj")

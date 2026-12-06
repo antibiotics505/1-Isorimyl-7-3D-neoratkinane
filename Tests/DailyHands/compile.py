@@ -45,7 +45,9 @@ members.append(line(daily, 'bool OwnsItem('))
 
 # Preserve the real figure-entry code through its first eligibility return. The
 # fixture replaces body rendering between that guard and the hand pass.
-start = playback.index('static void Draw(FigureFrame f){')
+signature = 'static bool Draw' if 'static bool Draw(FigureFrame f)' in playback else 'static void Draw'
+start = playback.index(signature + '(FigureFrame f){')
+end = 'return replacedBody;' if signature == 'static bool Draw' else ''
 guard = playback[start:playback.index('  try{', start)]
 (out/'FigureEntry.production.cs').write_text('namespace Fixture;\nstatic partial class PlaybackMod {\npublic ' +
-    guard + 'HandPoses.Draw(f,Matrix4x4.identity,new MaterialPropertyBlock());\n}\n}\n')
+    guard + 'HandPoses.Draw(f,Matrix4x4.identity,new MaterialPropertyBlock());\n' + end + '\n}\n}\n')

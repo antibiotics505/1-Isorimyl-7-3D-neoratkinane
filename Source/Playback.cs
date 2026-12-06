@@ -277,16 +277,17 @@ public partial class PlaybackMod:Mod {
  }
  // Observe equipment after this provider has hidden the original body in the same figure pass.
  static void DrawOwnedFigure(FigureFrame frame){
-  Draw(frame);
-  if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame);
+  bool replacedBody=Draw(frame);
+  if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame,replacedBody);
  }
- static void Draw(FigureFrame f){
+ static bool Draw(FigureFrame f){
   BedRest.BeginFigure(f.Pawn);
   DailyHands.BeginFigure(f.Pawn);
-  if(!Ready||!Enabled||ReviewSession&&!InScope(f.Pawn))return;
+  if(!Ready||!Enabled||ReviewSession&&!InScope(f.Pawn))return false;
+  bool replacedBody=false;
   try{
-   if(BodyProfile53.Enabled&&!BodyProfile53.Read(f.Pawn).Ready)return;
-   if(!Clothing59.CanDraw(f.Pawn))return;
+   if(BodyProfile53.Enabled&&!BodyProfile53.Read(f.Pawn).Ready)return false;
+   if(!Clothing59.CanDraw(f.Pawn))return false;
    using var ownedShadow=FaceSelfShadowOwners.Enter(f.Pawn);
    HeadwearRuntime59.Begin(f);
    var tailState=TailRuntime.Requested?TailSourceVisibility.Read(f):null;
@@ -300,7 +301,7 @@ public partial class PlaybackMod:Mod {
     // Head and addons are claimed together below. Preserve the host figure when
     // its visible addon cannot be identified, even if the authored fit exists.
     if(route==EarRenderRoute.OriginalRenderer&&
-       (state.ForeignRendererClaimsPawn||!state.PawnInWorld||!state.HeadSuppressed&&!state.SourceKnown))return;
+       (state.ForeignRendererClaimsPawn||!state.PawnInWorld||!state.HeadSuppressed&&!state.SourceKnown))return false;
    }
    var face=FaceLive47.Read(f.Pawn);if(face!=null&&!face.valid)face=null;
    if(f.Lying)BedRest.PrepareFigure(f,BodyProfile53.UnposedRoot(f));
@@ -329,6 +330,7 @@ public partial class PlaybackMod:Mod {
    var focus=(body*head).MultiplyPoint3x4(new Vector3(0,.91f,0));
    var emoteAnchor=focus;RatkinEmotes.BeginHead(face);focus.y*=Api.HeightSquash;FaceFocus[f.Pawn.thingIDNumber]=focus;if(f.Lying)BedRest.MeasureHead(f.Pawn,focus,body,head);
    f.Hide(FigureParts.Head|FigureParts.Face|FigureParts.Hair|FigureParts.Beard|FigureParts.Headgear|FigureParts.EyeWear|FigureParts.MouthWear|FigureParts.Body|FigureParts.Clothes|FigureParts.Gear|FigureParts.Legs|FigureParts.Shield|FigureParts.Addons);
+   replacedBody=true;
    DisplayScale54.MarkDraw(f.Pawn);DisplayScale54.ChildPose(f,body);DisplayScale54.BabyPose(f,body);
    int unsupported=UnsupportedParts.For(f.Pawn);
    var bodyVariant53=BodyVariants53.ForPawn(f.Pawn);
@@ -401,6 +403,7 @@ public partial class PlaybackMod:Mod {
    if(tailState!=null)TailRuntime.Draw(f,tailState,silhouette,hairProperties,hairOutlineProperties,ShowCharacterOutline);
    DrawCalls++;DrawByPawn.TryGetValue(f.Pawn.thingIDNumber,out int num);DrawByPawn[f.Pawn.thingIDNumber]=num+1;
   }catch(Exception e){AssetCompatibility.Fault("figure",f.Pawn.def.defName,e);}
+  return replacedBody;
  }
 }
 
