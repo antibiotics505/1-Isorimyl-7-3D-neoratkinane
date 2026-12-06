@@ -20,7 +20,9 @@ def between(source, first, after):
 # Keep the real eligibility gate, f.Hide call, and dispatch even when drawing declines
 # or faults. Native geometry/registration and the pixel renderer are host substitutes.
 entry = between(playback, " static void DrawOwnedFigure(", "   using var ownedShadow")
-entry += between(playback, "   f.Hide(", "   DisplayScale54.MarkDraw")
+# End the equipment probe at native body takeover, before publishing a sleeper pose.
+takeover = between(playback, "   f.Hide(", "   DisplayScale54.MarkDraw")
+entry += takeover.split("   if(f.Lying&&recorded)BedRest.PublishPatientBody(",1)[0]
 entry += "   SubmitBody(f);\n" + playback[playback.rindex('  }catch(Exception e){AssetCompatibility.Fault("figure"'):]
 observation = between(gear, " internal static void ObserveTakenOverFigure(", " static EquipmentGrip? Grip(")
 eligibility = between(gear, " static State Pose(", "  var asset=ForWeapon")
