@@ -1,0 +1,87 @@
+{
+  "idle": {
+    "suite": "IX11ElasticClock",
+    "args": [
+      "--idle-gap"
+    ],
+    "checks": 20,
+    "red": [
+      "native figure gap 15 after tick 466 preserves its boundary behavior",
+      "native figure gap 15 after tick 1006632947 preserves its boundary behavior",
+      "V1 seconds caller classifies a gap of 15 ticks"
+    ],
+    "ratkinFix": "dcffc54e20129ff3f917d16aff7c229281b2d62f",
+    "engineFix": "fea97dc18ba813786de999e19355243646c23e83",
+    "engineOnlyRed": [
+      "native figure gap first representable after 15 after tick 466 preserves its boundary behavior",
+      "native figure gap first representable after 15 after tick 1006632947 preserves its boundary behavior"
+    ],
+    "usesEngine": true
+  },
+  "carry": {
+    "suite": "IX5CarryGeometry",
+    "args": [
+      "--long-save"
+    ],
+    "checks": 30,
+    "red": [
+      "466 a new map rejects the old same-frame cargo anchor",
+      "466 destination first draw starts its own ground reach",
+      "16777216 half tick ground reach matches young hand meshes and weight",
+      "16777216 one tick ground reach matches young hand meshes and weight",
+      "16777216 two ticks ground reach matches young hand meshes and weight",
+      "16777216 native pickup commits both hands and its live anchor on the same frame",
+      "16777216 a new map rejects the old same-frame cargo anchor",
+      "16777216 destination first draw starts its own ground reach",
+      "33554435 half tick ground reach matches young hand meshes and weight",
+      "33554435 one tick ground reach matches young hand meshes and weight",
+      "33554435 two ticks ground reach matches young hand meshes and weight",
+      "33554435 native pickup commits both hands and its live anchor on the same frame",
+      "33554435 a new map rejects the old same-frame cargo anchor",
+      "33554435 destination first draw starts its own ground reach",
+      "rewound clock cannot supply an old anchor before any new hand draw",
+      "rewound clock first draw starts from unoccupied hands",
+      "replacement manager cannot supply an old anchor before any new hand draw",
+      "replacement manager first draw starts from unoccupied hands"
+    ],
+    "ratkinFix": "123a0075526ca23c6e118f8c53d9d31fe582895f"
+  },
+  "gait": {
+    "suite": "IX11HandMotion",
+    "args": [
+      "--gap"
+    ],
+    "checks": 20,
+    "red": [
+      "gait and both hands at 466 after 30 ticks match the reference"
+    ],
+    "ratkinFix": "f5bfb0d92472f4e738d0720ed6c9a1ce96ed126d"
+  },
+  "portrait": {
+    "suite": "IX13PreviewClock",
+    "args": [],
+    "checks": 6,
+    "red": [
+      "portrait A before its deadline samples both visible channels",
+      "portrait A at its deadline samples both visible channels",
+      "portrait B after its deadline samples both visible channels"
+    ],
+    "ratkinFix": "3e47ec03e6ed52b199fc38c84dd8c6df767aa5ac",
+    "pairedEngine": "fea97dc18ba813786de999e19355243646c23e83",
+    "usesEngine": true
+  },
+  "hover": {
+    "suite": "OpeningViewport",
+    "args": [
+      "hover-stall"
+    ],
+    "checks": 12,
+    "red": [
+      "returning to the pre-drag hover before repaint moves the peer back once",
+      "the stationary cursor reaches the same peer once at the final point after recovery",
+      "restoring the viewport republishes the stationary inside hover once"
+    ],
+    "ratkinFix": "ba694dc814b121b9c4ccae4956a946e004b64e8c",
+    "pairedEngine": "fea97dc18ba813786de999e19355243646c23e83"
+  }
+}
