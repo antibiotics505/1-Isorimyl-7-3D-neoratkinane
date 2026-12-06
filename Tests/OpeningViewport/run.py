@@ -35,6 +35,11 @@ with TemporaryDirectory() as folder:
         methods.append(session[start:session.index(";",start)+1])
         methods.extend(method(session, head) for head in
                        ("public bool TryFitOpening(", "public void RetireForViewport("))
+    if "PosterFocusPress posterPress;" in session:
+        methods.append("PosterFocusPress posterPress;")
+        # EndPosterPress is inside the contiguous viewport methods extracted above.
+        shutil.copyfile(src/"PosterFocusPress.cs",target/"PosterFocusPress.cs")
+    shutil.copyfile(here/"PosterFocusHost.cs",target/"PosterFocusHost.cs")
     draw = method(session, "public bool Draw(Rect rect)")
     guard_start = draw.index("if(Volatile.Read(ref browserClose)")
     guard_end = draw.index("if(openingClaimed&&e.type==EventType.Repaint",guard_start)
@@ -85,7 +90,7 @@ with TemporaryDirectory() as folder:
         }
         """ + dispatch + "return false;}")
     mode = sys.argv[2] if len(sys.argv)>2 else None
-    if mode in ("opening", "poster", "disconnect", "apply-close", "apply-result", "backpressure"):
+    if mode in ("poster-focus", "opening", "poster", "disconnect", "apply-close", "apply-result", "backpressure"):
         methods[-1] = draw
         methods.extend(method(session, signature) for signature in
                        ("internal void ClaimOpening(", "void StartPreparedSettings(", "void SendOpeningProgress("))
@@ -93,7 +98,7 @@ with TemporaryDirectory() as folder:
         (target/"Poster.cs").write_text("using UnityEngine;\nnamespace RatkinSettingsEntryProof;\n" + poster + "}\n")
         shutil.copyfile(src/"V107StartupGate.cs",target/"V107StartupGate.cs")
         shutil.copyfile(here/"OpeningHost.cs",target/"OpeningHost.cs")
-    if mode in ("disconnect", "apply-close", "apply-result"):
+    if mode in ("poster-focus", "disconnect", "apply-close", "apply-result"):
         methods.extend(method(session, name) for name in ("async Task ReadFrames(", "internal static int DirectoryFrameStamp("))
         start = session.index("internal static bool PhotoControlIsCurrent(")
         methods.append(session[start:session.index(";", start)+1])
@@ -103,7 +108,7 @@ with TemporaryDirectory() as folder:
         for name in ("BrowserPaintPixels.cs", "V107OpeningCorners.cs"):
             shutil.copyfile(src/name,target/name)
         shutil.copyfile(here/"DisconnectHost.cs",target/"DisconnectHost.cs")
-    if mode in ("apply-close", "apply-result"):
+    if mode in ("poster-focus", "apply-close", "apply-result"):
         methods.extend(method(session, name) for name in ("void HandleSettingsRequests(", "void ReportClosingApplyFailure(", "void DisposeSession("))
         shutil.copyfile(here/"ApplyCloseHost.cs",target/"ApplyCloseHost.cs")
     source = "using System.Threading.Channels;\nusing System.Buffers.Binary;\nusing System.Diagnostics;\nusing SettingsPresentation;\nusing UnityEngine;\nusing Verse;\nnamespace RatkinSettingsEntryProof;\n"
@@ -113,7 +118,7 @@ with TemporaryDirectory() as folder:
     for name in ("SettingsEntryRoute.cs","HtmlFramePresenter.cs","PixelMount.cs","LatestHtmlFrameQueue.cs","ExactFrameBufferPool.cs"):
         shutil.copyfile(src/name,target/name)
     programs = {"texture": "TextureProgram.cs", "input": "InputProgram.cs", "opening": "OpeningProgram.cs",
-                "poster": "PosterProgram.cs", "disconnect": "DisconnectProgram.cs", "apply-close": "ApplyCloseProgram.cs",
+                "poster": "PosterProgram.cs", "poster-focus": "PosterProgram.cs", "disconnect": "DisconnectProgram.cs", "apply-close": "ApplyCloseProgram.cs",
                 "backpressure": "BackpressureProgram.cs", "apply-result": "ApplyResultProgram.cs"}
     program = "Program.cs" if mode is None else programs[mode]
     shutil.copyfile(here/program,target/"Program.cs")
@@ -130,6 +135,8 @@ with TemporaryDirectory() as folder:
         fixture = next(line for line in host.splitlines() if "Channel<byte[]> outgoing=" in line)
         (target/"Host.cs").write_text("using System.Threading.Channels;\n"+host.replace(fixture,field))
     flags = ["-p:DefineConstants=LIVE_PIPE"] if mode == "disconnect" else []
-    if mode in ("apply-close", "apply-result"):
+    if mode in ("poster-focus", "apply-close", "apply-result"):
         flags = ["-p:DefineConstants=LIVE_PIPE%3BAPPLY_CLOSE"]
+    if mode == "poster-focus":
+        flags += ["--", "focus"]
     sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",folder,"-p:NuGetAudit=false",*flags]).returncode)
