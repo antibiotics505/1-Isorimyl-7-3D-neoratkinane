@@ -5,6 +5,15 @@ namespace RatkinFacePlaybackTest;
 // independent of garment triangle count. Multiple worn pieces use the union.
 sealed class GarmentEnvelope59 {
  const int H=64,A=64;readonly float[] radius=new float[H*A];readonly float[] innerRadius,surfaceRadius;readonly float low,high,step;
+ static readonly Vector2[] directions=BuildDirections();
+ static Vector2[] BuildDirections(){
+  var result=new Vector2[A];
+  for(int a=0;a<A;a++){
+   float angle=2*MathF.PI*a/A;
+   result[a]=new Vector2(MathF.Sin(angle),MathF.Cos(angle));
+  }
+  return result;
+ }
  readonly bool inferTailCover;
  public readonly float UnderHemExit;public readonly bool RearRootBarrier;
  public static int Builds;public static double BuildMilliseconds;
@@ -46,7 +55,7 @@ sealed class GarmentEnvelope59 {
     bool recordInner=traceRoot&&(solidFaces==null||solidFaces[i/3]);
     var s=cut[1]-cut[0];
     for(int a=0;a<A;a++){
-     float angle=2*MathF.PI*a/A;var d=new Vector2(MathF.Sin(angle),MathF.Cos(angle));float cross=d.x*s.y-d.y*s.x;
+     var d=directions[a];float cross=d.x*s.y-d.y*s.x;
      if(Math.Abs(cross)<1e-8f)continue;
      float r=(cut[0].x*s.y-cut[0].y*s.x)/cross,t=(cut[0].x*d.y-cut[0].y*d.x)/cross;
      if(r>0&&t>=0&&t<=1){int index=h*A+a;radius[index]=Math.Max(radius[index],r);if(recordInner&&(innerRadius[index]==0||r<innerRadius[index]))innerRadius[index]=r;}
