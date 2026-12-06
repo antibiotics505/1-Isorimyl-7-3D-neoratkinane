@@ -32,7 +32,16 @@ static partial class WeaponEquipment59 {
         return EquipmentVisualPart.Main;
     }
     public static bool Resample(FigureFrame f){
-        var s=Pose(f,default);s.TakeoverFrame=Time.frameCount;
+#if EQUIPMENT_FIGURE_PASS
+        if(figurePass.Number!=0)EndEquipmentFigure(true);
+        BeginEquipmentFigure(f.Pawn,out _);
+#endif
+        var s=Pose(f,default);
+#if EQUIPMENT_FIGURE_PASS
+        figurePass.Owner=s;figurePass.Sample=s;figurePass.Item=s.Item;
+#else
+        s.TakeoverFrame=Time.frameCount;
+#endif
         return s.Pose.Parts["round"].Visible;
     }
     public static void ClaimHands(Pawn p){

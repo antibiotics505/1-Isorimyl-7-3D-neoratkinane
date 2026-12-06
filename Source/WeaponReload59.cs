@@ -110,9 +110,8 @@ public static partial class WeaponEquipment59 {
    prefix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(CarriedPrefix)));
  }
  static bool CarriedPrefix(Pawn carrier,Vector3 hold,float yaw){
-  if(InScope(carrier)&&states.TryGetValue(carrier,out var s)
-   &&s.TakeoverFrame==Time.frameCount&&OwnsCarried(s,carrier)){
-   if(s.DrawFrame!=Time.frameCount){Draw(carrier,s);s.DrawFrame=Time.frameCount;}
+  if(InScope(carrier)&&FigureOwner(carrier) is {} s&&OwnsCarried(s,carrier)){
+   if(!figurePass.Drawn){Draw(carrier,s);figurePass.Drawn=true;s.DrawFrame=Time.frameCount;}
    return false;
   }
   var item=carrier.carryTracker?.CarriedThing;

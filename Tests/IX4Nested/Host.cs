@@ -7,9 +7,16 @@ class Pawn {
     public Equipment equipment=new();
     public ApparelTracker apparel;
     public Def def=new();
+    public bool Drafted=true;
+    public (Thing CarriedThing,Thing Other)? carryTracker;
+    public Stances stances;
+    public PawnPosture GetPosture()=>PawnPosture.Standing;
     public bool FigureAvailable=true;
 }
 class Def { public string defName="fixture",sheathPart="cover"; }
+class Stances { public object curStance; }
+class Stance_Busy {}
+enum PawnPosture { Standing }
 class Equipment { public Thing Primary=new(); }
 class ApparelTracker { public Wearable[] WornApparel=Array.Empty<Wearable>(); }
 class Wearable { public void DrawWornExtras(){} }
@@ -29,7 +36,15 @@ static class DailyHands {
     public static void BeginFigure(Pawn p){}
     public static Matrix4x4 PassengerBody(FigureFrame f,Matrix4x4 body)=>body;
 }
-struct Matrix4x4 {}
+struct Matrix4x4 {
+    internal float m03,m13,m23;
+    internal Vector3 MultiplyPoint3x4(Vector3 p)=>new(p.x+m03,p.y+m13,p.z+m23);
+}
+record struct Vector3(float x,float y,float z) {
+    public static Vector3 operator -(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z);
+}
+record struct Vector2(float x,float y);
+class Material {}
 static class Time { public static int frameCount=12; }
 static class FigureWeapons { public static bool Capturing=true; }
 static class SharedInventoryMount {
@@ -77,11 +92,46 @@ static partial class WeaponEquipment59 {
     static bool ReloadCurrent(Pawn pawn,State s)=>true; // no reload, carried ammo or provider
     static bool VisualScope(Pawn pawn)=>true;
     static bool GroundPartReady(object part)=>true;
+    public static void Pass(Pawn pawn,Action body){
+#if EQUIPMENT_FIGURE_PASS
+        if(IsoRim.People.Begin==null&&!InstallFigurePass(new Harmony()))
+            throw new InvalidOperationException("Missing public candidate scope");
+#endif
+        IsoRim.People.InDraw(pawn,body);
+    }
     public static int Submits;
     static EquipmentVisualPart Draw(Pawn pawn,State state,bool requireWitness=false){
         Submits++;return EquipmentVisualPart.Main|EquipmentVisualPart.Sheath;
     }
-    readonly record struct EquippedCapture(Pawn Pawn,bool Measure,long Number,EquipmentSubmissionReceipt Receipt);
+    readonly record struct NativeAimCapture(Pawn Pawn,Thing Item,int Frame,long Figure);
+    readonly record struct EquippedCapture(Pawn Pawn,bool Measure,long Number,EquipmentSubmissionReceipt Receipt,long Figure=0,NativeAimCapture Recovered=default,Material RecoveredMaterial=null);
+#if !EQUIPMENT_FIGURE_PASS
+    readonly record struct DrawnPalm(Pawn Pawn,int Frame,long Figure,Vector3 Centre);
+    static DrawnPalm drawnPalm;
+    static NativeAimCapture recoveredAim;
+    static Material recoveredAimMaterial;
+#endif
+    internal static void Palm(Pawn pawn,float x)=>ObserveDrawnRightHand(pawn,new(x,0,0));
+    static float lastPlane;
+    static readonly Material material=new();
+    static bool drawNativeSlab(Material mat,Matrix4x4 m){lastPlane=m.m03;return true;}
+    static Vector2? NativeGrip(Thing item,Material mat)=>new(0,0);
+    internal static void Capture(Pawn pawn,Action body){
+        EquippedEnter(pawn,false,out var previous);
+        try{body();}finally{EquippedExit(previous);}
+    }
+    internal static bool NativeActive(Pawn pawn)=>EquippedAim(pawn.equipment.Primary);
+    internal static void Recover(Pawn pawn){
+        var aim=new NativeAimCapture(pawn,pawn.equipment.Primary,Time.frameCount,equipped.Number);
+#if EQUIPMENT_FIGURE_PASS
+        equipped=equipped with {Recovered=aim,RecoveredMaterial=material};
+#else
+        recoveredAim=aim;recoveredAimMaterial=material;
+#endif
+    }
+    internal static float Slab(Pawn pawn){
+        DrawSlabAtRecoveredGrip(material,default,pawn.equipment.Primary);return lastPlane;
+    }
     static EquippedCapture equipped;
     static long captureNumber;
     public static bool UseNative(Pawn pawn,bool measure=false){

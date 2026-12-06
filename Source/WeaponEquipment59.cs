@@ -169,6 +169,10 @@ public static partial class WeaponEquipment59 {
   outline=new Material(DefDatabase<ShaderDef>.GetNamed("RatkinCharacterSilhouette").Shader);
   foreach(var asset in assets.Values)try{RegisterGroundWeapon(asset);}catch(Exception e){AssetCompatibility.Fault("weapon asset",asset.Data.defName,e);}
   Log.Message("[WeaponGround59] Shared ground mesh registrations: "+string.Join(",",groundAssets.Keys.Select(d=>d.defName)));
+  if(!InstallFigurePass(harmony)){
+   Log.Warning("[WeaponEquipment59] Native figure draw scope unavailable; keeping host equipment.");
+   return;
+  }
   if(!equipped){
    if(!InstallEquippedHost())return;
    modernEquipped=true;Enabled=true;
@@ -291,12 +295,15 @@ public static partial class WeaponEquipment59 {
  }
  // Native callbacks following this figure must earn their own submission.
  internal static void ObserveTakenOverFigure(FigureFrame f,bool replacedBody){
-  if(states.TryGetValue(f.Pawn,out var previous)){previous.TakeoverFrame=-1;previous.DrawFrame=-1;}
+  if(InFigurePass(f.Pawn)){figurePass.Owner=null;figurePass.Item=null;figurePass.Drawn=false;}
+
   if(!replacedBody)return;
   var body=DailyHands.PassengerBody(f,BodyProfile53.Root(f));
   var s=Pose(f,body);
   SharedInventoryMount.Draw(f,body);
-  if(s!=null)s.TakeoverFrame=Time.frameCount;
+  if(s!=null&&InFigurePass(f.Pawn)){
+   figurePass.Owner=s;figurePass.Sample=s;figurePass.Item=s.Item;
+  }
  }
  static EquipmentGrip? Grip(State s,string id,float radius){
   if(id==null)return null;
@@ -330,9 +337,8 @@ public static partial class WeaponEquipment59 {
  static bool NativePrefix(Pawn pawn,ref bool __result){
   // This is a prefix of SYS's bool prefix, not a prefix of the game's original.
   // Returning false below must leave SYS's upstream suppression result false too.
-  if(!FigureWeapons.Capturing||!VisualScope(pawn)||!states.TryGetValue(pawn,out var s)
-     ||s.TakeoverFrame!=Time.frameCount||s.Item!=pawn.equipment?.Primary||!ReloadCurrent(pawn,s))return true;
-  if(s.DrawFrame!=Time.frameCount){Draw(pawn,s);s.DrawFrame=Time.frameCount;}
+  if(!FigureWeapons.Capturing||!VisualScope(pawn)||FigureOwner(pawn) is not {} s||!ReloadCurrent(pawn,s))return true;
+  if(!figurePass.Drawn){Draw(pawn,s);figurePass.Drawn=true;s.DrawFrame=Time.frameCount;}
   if(s.Asset.Sprite?.Failed==true)return true;
   if(pawn.apparel!=null)foreach(var apparel in pawn.apparel.WornApparel)apparel.DrawWornExtras();
   s.NativeSuppressions++;__result=false;return false;

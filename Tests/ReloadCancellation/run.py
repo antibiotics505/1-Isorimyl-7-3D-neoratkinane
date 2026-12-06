@@ -21,6 +21,8 @@ legacy = between(pose, " static bool NativePrefix(", " static void ConfigurePart
 modern = between(mount, " static EquipmentSubmissionReceipt EquippedSubmit(", " static bool EquippedAim(")
 popup = between(pose, " internal static bool TryReadPopupWeapon(", " public static object Snapshot(")
 receipts = mount[mount.index("[Flags]\ninternal enum EquipmentVisualPart"):]
+scope = src / "WeaponFigurePass59.cs"
+context = between(scope.read_text()," partial struct EquipmentFigurePass"," static bool InstallFigurePass(") if scope.exists() else ""
 # CarriedPrefix first evaluates the bound load. Distinct host loose paths follow
 # after our fallback witness; geometry and native submission remain host doubles.
 carried = between(reload, " static bool CarriedPrefix(", "  var item=carrier.carryTracker")
@@ -30,6 +32,7 @@ using static Fixture.ReloadTypes;
 namespace Fixture;
 {receipts}
 static partial class WeaponEquipment59 {{
+{context}
 {weights}
 {prefix}
     s.Asset=asset;s.Item=item;s.Frame=Time.frameCount;Builds++;
@@ -56,5 +59,5 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("Host.cs", "Program.cs"):
         (out / name).write_bytes((here / name).read_bytes())
     command = [os.environ.get("DOTNET", "dotnet"), "run", "--project", tmp,
-               "-p:NuGetAudit=false", "-p:DefineConstants=RELOAD_HANDOFF%3BRELOAD_CANCELLATION"]
+               "-p:NuGetAudit=false", "-p:DefineConstants=RELOAD_HANDOFF%3BRELOAD_CANCELLATION"+("%3BEQUIPMENT_FIGURE_PASS" if scope.exists() else "")]
     sys.exit(subprocess.run(command).returncode)

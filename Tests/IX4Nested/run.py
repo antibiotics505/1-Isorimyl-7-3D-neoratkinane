@@ -33,10 +33,18 @@ receipts = modern[modern.index("[Flags]\ninternal enum EquipmentVisualPart"):]
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
     (out / "Figure.cs").write_text("static partial class PlaybackMod {\n" + entry)
-    (out / "Gear.cs").write_text("static partial class WeaponEquipment59 {\n" + observation + eligibility +
+    pass_file = src / "WeaponFigurePass59.cs"
+    context = ""
+    if pass_file.exists():
+        context = pass_file.read_text().split("public static partial class WeaponEquipment59 {",1)[1].rsplit("}",1)[0]
+    palm = between(modern," internal static void ObserveDrawnRightHand(", " static void InstallNativeGripBridge(")
+    slab = between(modern," static bool DrawSlabAtRecoveredGrip(", " static void EquippedEnter(")
+    (out / "Gear.cs").write_text("static partial class WeaponEquipment59 {\n" + context + palm + slab + observation + eligibility +
         "return Sample(p,item);\n}\n" + legacy + witness + aim + "\n}\n" + receipts)
-    for name in ("Host.cs", "Program.cs"):
-        shutil.copyfile(here / name, out / name)
+    for host in ("Host.cs","ScopeHost.cs"):
+        shutil.copyfile(here / host, out / host)
+    program = "DrawScope.cs" if "--scope" in sys.argv[2:] else "Program.cs"
+    shutil.copyfile(here / program, out / "Program.cs")
     shutil.copyfile(here.parent / "DailyHands/test.csproj", out / "Test.csproj")
     sys.exit(subprocess.run([os.environ.get("DOTNET", "dotnet"), "run", "--project", tmp,
-                             "-p:NuGetAudit=false"]).returncode)
+                             "-p:NuGetAudit=false", "-p:DefineConstants="+("EQUIPMENT_FIGURE_PASS" if pass_file.exists() else "")]).returncode)

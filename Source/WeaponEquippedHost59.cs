@@ -15,7 +15,7 @@ public static partial class WeaponEquipment59 {
  [ThreadStatic] static long captureNumber;
  static bool surfaceWitnessReady;
  static readonly HashSet<Asset> equippedFailures=new();
- readonly record struct EquippedCapture(Pawn Pawn,bool Measure,long Number,EquipmentSubmissionReceipt Receipt);
+ readonly record struct EquippedCapture(Pawn Pawn,bool Measure,long Number,EquipmentSubmissionReceipt Receipt,long Figure,NativeAimCapture Recovered=default,Material RecoveredMaterial=null);
 
  // Adopt the host which actually exposes the verified equipment-capture route.
  // Unsupported/overridden routes do not replace native equipment.
@@ -110,7 +110,7 @@ public static partial class WeaponEquipment59 {
  static bool OwnNativeAimPlane(Mesh __0,Matrix4x4 __1,Material __2,int __3,int __4,MaterialPropertyBlock __5){
   var aim=nativeAim;
   if(aim.Item==null||!FigureWeapons.Capturing||aim.Frame!=Time.frameCount||aim.Figure!=equipped.Number||
-     !ReferenceEquals(aim.Pawn,equipped.Pawn)||!ReferenceEquals(aim.Item,aim.Pawn.equipment?.Primary)||
+     !InFigurePass(aim.Pawn)||equipped.Figure!=figurePass.Number||!ReferenceEquals(aim.Pawn,equipped.Pawn)||!ReferenceEquals(aim.Item,aim.Pawn.equipment?.Primary)||
      aim.Item.Spawned||!VisualScope(aim.Pawn)||__4!=0||__5!=null||
      (!ReferenceEquals(__0,MeshPool.plane10)&&!ReferenceEquals(__0,MeshPool.plane10Flip))||
      __2==null||!ReferenceEquals(__2,aim.Item.Graphic?.MatSingleFor(aim.Item)))return true;
@@ -120,24 +120,20 @@ public static partial class WeaponEquipment59 {
   var previousItem=nativeCaptureItem();
   var previousOwn=nativeCaptureOwn();
   nativeCaptureItem()=aim.Item;
-  try{captureNativeAim(__0,__1,__2,__3);recoveredAim=aim;recoveredAimMaterial=__2;}
+  try{captureNativeAim(__0,__1,__2,__3);equipped=equipped with {Recovered=aim,RecoveredMaterial=__2};}
   finally{nativeCaptureItem()=previousItem;nativeCaptureOwn()=previousOwn;}
   return false;
  }
 
- // Keep the actual main-hand centre from the immediately following figure
- // pass. This is in draw space, just like the host's final slab matrix.
- readonly record struct DrawnPalm(Pawn Pawn,int Frame,long Figure,Vector3 Centre);
- [ThreadStatic] static DrawnPalm drawnPalm;
- [ThreadStatic] static NativeAimCapture recoveredAim;
- [ThreadStatic] static Material recoveredAimMaterial;
+ // Keep the main-hand centre inside this native pawn draw, in the draw
+ // space of its final slab matrix.
  static MethodInfo nativeSlabDraw;
  static FieldInfo nativeCaughtWeapon;
  static Func<Material,Matrix4x4,bool> drawNativeSlab;
  static readonly Dictionary<SpriteKey,Vector2?> nativeGrips=new();
 
  internal static void ObserveDrawnRightHand(Pawn pawn,Vector3 centre){
-  drawnPalm=new(pawn,Time.frameCount,captureNumber+1,centre);
+  if(InFigurePass(pawn))figurePass.RightPalm=centre;
  }
 
  static void InstallNativeGripBridge(Harmony harmony,Type figures){
@@ -182,26 +178,26 @@ public static partial class WeaponEquipment59 {
   return nativeGrips[key]=authored is {} p?new Vector2(p.x/size.x,p.y/size.y):null;
  }
  static bool DrawSlabAtRecoveredGrip(Material material,Matrix4x4 matrix,Thing item){
-  var aim=recoveredAim;var palm=drawnPalm;
-  if(item!=null&&ReferenceEquals(item,aim.Item)&&ReferenceEquals(material,recoveredAimMaterial)&&
-     aim.Frame==Time.frameCount&&aim.Figure==equipped.Number&&palm.Frame==aim.Frame&&palm.Figure==aim.Figure&&
-     ReferenceEquals(palm.Pawn,aim.Pawn)&&ReferenceEquals(aim.Pawn,equipped.Pawn)&&
+  var aim=equipped.Recovered;
+  if(item!=null&&ReferenceEquals(item,aim.Item)&&ReferenceEquals(material,equipped.RecoveredMaterial)&&
+     aim.Frame==Time.frameCount&&aim.Figure==equipped.Number&&equipped.Figure==figurePass.Number&&InFigurePass(aim.Pawn)&&
+     figurePass.RightPalm is {} palm&&ReferenceEquals(aim.Pawn,equipped.Pawn)&&
      (aim.Pawn.Drafted||aim.Pawn.stances?.curStance is Stance_Busy)&&
      aim.Pawn.GetPosture()==PawnPosture.Standing&&aim.Pawn.carryTracker?.CarriedThing==null&&
      NativeGrip(item,material) is {} grip){
-   var delta=palm.Centre-matrix.MultiplyPoint3x4(new Vector3(grip.x,grip.y,0));
+   var delta=palm-matrix.MultiplyPoint3x4(new Vector3(grip.x,grip.y,0));
    matrix.m03+=delta.x;matrix.m13+=delta.y;matrix.m23+=delta.z;
   }
   return drawNativeSlab(material,matrix);
  }
 
  static void EquippedEnter(Pawn __0,bool __9,out EquippedCapture __state){
-  __state=equipped;equipped=new EquippedCapture(__0,__9,++captureNumber,default);
+  __state=equipped;equipped=new EquippedCapture(__0,__9,++captureNumber,default,figurePass.Number);
  }
  static void EquippedExit(EquippedCapture __state){equipped=__state;}
  static State EquippedState(Pawn pawn){
-  if(!modernEquipped||equipped.Measure||!ReferenceEquals(equipped.Pawn,pawn)||pawn==null||!VisualScope(pawn)||!states.TryGetValue(pawn,out var s)
-     ||s.TakeoverFrame!=Time.frameCount||s.Item!=pawn.equipment?.Primary||equippedFailures.Contains(s.Asset))return null;
+  if(!modernEquipped||equipped.Measure||!ReferenceEquals(equipped.Pawn,pawn)||equipped.Figure!=figurePass.Number||pawn==null||!VisualScope(pawn)
+     ||FigureOwner(pawn) is not {} s||equippedFailures.Contains(s.Asset))return null;
   return s;
  }
  static bool InstallSurfaceWitness(Harmony harmony,out MethodInfo submitOwn,out MethodInfo sceneDraw){

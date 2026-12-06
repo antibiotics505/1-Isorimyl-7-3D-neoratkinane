@@ -31,8 +31,9 @@ public static partial class WeaponEquipment59 {
   return ForWeapon(pawn,item);
  }
  static bool OwnsCombatBody(Pawn pawn) => CombatMotionEnabled && pawn != null && VisualScope(pawn)
-  && pawn.equipment?.Primary is { } item && states.TryGetValue(pawn,out var s)
-  && s.Item==item && s.Asset.Sprite?.Failed!=true && Time.frameCount-s.TakeoverFrame is 0 or 1;
+  && pawn.equipment?.Primary is { } item && (figurePass.Number!=0
+   ? FigureOwner(pawn) is {} owner && owner.Asset.Sprite?.Failed!=true
+   : states.TryGetValue(pawn,out var s) && s.Item==item && s.Asset.Sprite?.Failed!=true && Time.frameCount-s.TakeoverFrame is 0 or 1);
  static void InitCombatCompatibility(Harmony harmony) {
   if (!CombatMotionEnabled) return;
   // Optional runtime adapter; no assembly dependency or edits to Workshop files.
