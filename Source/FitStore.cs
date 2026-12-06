@@ -222,9 +222,9 @@ public sealed partial class FitStore {
         try{
             try{
                 if(valid())return true;
-            }catch(FitCacheBusyException){
-                // WAL recovery can make the optional duplicate probe busy. The transaction
-                // below still checks the caller's epoch, cancellation and existing row.
+            }catch(FitCacheBusyException) when(!deferred){
+                // Synchronous callers keep their guarded write fallback. A deferred writer
+                // retries this probe on its queue, preserving a valid incumbent's receipt history.
             }
             if(!deferred&&Stopwatch.GetTimestamp()<Interlocked.Read(ref pauseUntil)){Interlocked.Increment(ref Suppressed);return false;}
             var payload=encode();
