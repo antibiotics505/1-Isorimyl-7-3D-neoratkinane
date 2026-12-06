@@ -223,8 +223,18 @@ public sealed partial class FitStore {
             try{
                 if(valid())return true;
             }catch(FitCacheBusyException) when(!deferred){
-                // Synchronous callers keep their guarded write fallback. A deferred writer
-                // retries this probe on its queue, preserving a valid incumbent's receipt history.
+                // A second zero-timeout read can recognize an incumbent after WAL recovery.
+                // The deferred path propagates busy to its existing asynchronous retry queue.
+                token.ThrowIfCancellationRequested();
+                bool existing;
+                try{existing=valid();}
+                catch(FitCacheBusyException){
+                    token.ThrowIfCancellationRequested();
+                    Interlocked.Increment(ref Failures);
+                    return false;
+                }
+                token.ThrowIfCancellationRequested();
+                if(existing)return true;
             }
             if(!deferred&&Stopwatch.GetTimestamp()<Interlocked.Read(ref pauseUntil)){Interlocked.Increment(ref Suppressed);return false;}
             var payload=encode();
