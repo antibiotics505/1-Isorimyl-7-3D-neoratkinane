@@ -168,7 +168,7 @@ def verify(suite, command, work, env, mode, baseline, count, expected_red, contr
     return valid, set(names)
 
 
-def followup(engine, ratkin, dotnet, env, work):
+def followup(engine, ratkin, dotnet, env, work, expected=FOLLOWUP_EXPECTED):
     # Pin a complete source pair. Some fixtures read more than one package or class.
     # Local disposable clones leave the supplied worktrees and their refs untouched.
     def checkout(repo, revision, target):
@@ -192,7 +192,7 @@ def followup(engine, ratkin, dotnet, env, work):
             failures += 1
         else:
             print(f"{manifest} retains all declarations in the pinned 90ca54d manifest.", flush=True)
-    for suite, (count, expected_red) in FOLLOWUP_EXPECTED.items():
+    for suite, (count, expected_red) in expected.items():
         control_names = None
         for baseline in (True, False):
             mode = "previous" if baseline else "candidate"
@@ -213,13 +213,13 @@ def followup(engine, ratkin, dotnet, env, work):
             if not valid:
                 failures += 1
     if not failures:
-        total = sum(count for count, _ in FOLLOWUP_EXPECTED.values())
-        regressions = sum(len(names) for _, names in FOLLOWUP_EXPECTED.values())
+        total = sum(count for count, _ in expected.values())
+        regressions = sum(len(names) for _, names in expected.values())
         print(f"Verified {regressions} named previous-pair failures and {total}/{total} passing follow-up assertions.")
     return failures
 
 
-def run(engine, ratkin, dotnet, work):
+def run(engine, ratkin, dotnet, work, *, initial=UAT_EXPECTED, followups=FOLLOWUP_EXPECTED):
     base_engine, base_ratkin = work / "uat-engine", work / "uat-ratkin"
     export_sources(engine, ENGINE_UAT, ["SharedCore/Source/IdleMotion.cs", "SharedCore/Source/BehaviorContractsV1.cs", "SharedCore/Source/ApparelRuntime.cs"], base_engine)
     export_sources(ratkin, RATKIN_UAT,
@@ -233,7 +233,7 @@ def run(engine, ratkin, dotnet, work):
            "TERM": "dumb"}
     histories = {}
     failures = 0
-    for suite, (count, uat_failures) in UAT_EXPECTED.items():
+    for suite, (count, uat_failures) in initial.items():
         tests = (engine if suite == "IdleMotion" else ratkin) / "Tests" / suite
         for baseline in (True, False):
             mode = "UAT" if baseline else "candidate"
@@ -263,10 +263,10 @@ def run(engine, ratkin, dotnet, work):
             if not valid:
                 failures += 1
     if not failures:
-        total = sum(count for count, _ in UAT_EXPECTED.values())
-        regressions = sum(len(names) for _, names in UAT_EXPECTED.values())
+        total = sum(count for count, _ in initial.values())
+        regressions = sum(len(names) for _, names in initial.values())
         print(f"Verified {regressions} named UAT failures and {total}/{total} passing candidate assertions.")
-    failures += followup(engine, ratkin, dotnet, env, work)
+    failures += followup(engine, ratkin, dotnet, env, work, followups)
     return int(bool(failures))
 
 def main():
