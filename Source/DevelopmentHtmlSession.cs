@@ -13,7 +13,7 @@ using Verse;
 namespace RatkinSettingsEntryProof;
 
 // Development-only in-game test renderer. The route has no dependency on it.
-internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePageViewport,ISettingsCancelHandler {
+internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePageViewport,ISettingsCancelHandler,ISettingsOpeningViewport {
     readonly NamedPipeServerStream pipe;
     readonly Process browser; readonly Thread browserSta;
     readonly CancellationTokenSource shuttingDown=new();
@@ -22,6 +22,9 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     V107NativePhotoMount nativePhoto;
     readonly bool parkedOpening;
     bool openingClaimed,openingActivated,openingProgressClosed;
+    (int Width,int Height,float Scale)? replacementViewport;
+    double replacementObservedAt;
+    const float ViewportSettleSeconds=.12f;
     int openingPaintFrame=-1,openingRevision,openingReported=-1;
     long menuPaintAt,openingUploadedAt,openingActivatedAt;
     string openingToken;
@@ -98,11 +101,11 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     sealed record ViewportRequest(int Revision,int Width,int Height,float Scale);
     ViewportRequest inFlight;
     int nextViewportRevision;
-    bool viewportChanging,hostSettling,adaptiveViewportBounds; int observedW,observedH; float observedScale,measureChangedAt;
+    bool viewportChanging,hostSettling,adaptiveViewportBounds,retainingViewport; int observedW,observedH; float observedScale,measureChangedAt;
     readonly HtmlFramePresenter presenter=new();
     readonly byte[] openingPoster, openingPosterAlternate;
     bool alternatePosterDrawn;
-    HtmlFramePresenter openingPosterPresenter;
+    HtmlFramePresenter openingPosterPresenter,retainedPoster;
     long firstPosterPresent;
     bool posterClosePressed;
     bool resizeProof; int hostW,hostH; float hostScale;
@@ -338,7 +341,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         } catch(Exception e){if(!cancellation.IsCancellationRequested)Interlocked.Exchange(ref lastFault,e.ToString());}
     }
     public bool Cancel(){
-        if(disposed||!ownedChromium||!hasPaintedRect)return true;
+        if(disposed||!ownedChromium||!hasPaintedRect||RetainForLiveViewport())return true;
         if(Volatile.Read(ref browserClose)!=0){HandleSettingsRequests(closing:true);return true;}
         // The authored page knows whether its number field or its details card owns Escape.
         Send(new{type="keyDown",key="Escape",vk=27,mods=0,text=""});
@@ -349,6 +352,11 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         if(e==null||disposed)return false;
         if(e.type==EventType.Repaint&&firstRepaint==0)firstRepaint=Stopwatch.GetTimestamp();
         if(Volatile.Read(ref browserClose)!=0){HandleSettingsRequests(closing:true);return true;}
+        if(replacementViewport.HasValue){
+            DrawLastPoster(rect);
+            return ConsumeResizeInput(e);
+        }
+        if(RetainForLiveViewport()&&e.type!=EventType.Repaint)return ConsumeResizeInput(e);
         if(openingClaimed&&e.type==EventType.Repaint&&openingPaintFrame>=0&&!openingActivated&&Time.frameCount>openingPaintFrame){
             try{StartPreparedSettings();}
             catch(Exception error){openingGate.Fail(openRequest);Interlocked.Exchange(ref lastFault,error.Message);return true;}
@@ -365,7 +373,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 return true;
             }
         }
-        if(!ownedChromium||hasPaintedRect){HandleSettingsRequests();PollCacheState();}
+        if(!retainingViewport&&(!ownedChromium||hasPaintedRect)){HandleSettingsRequests();PollCacheState();}
         float paintScale=ownedChromium?Math.Max(.5f,Prefs.UIScale):scale;
         var area=new Rect(rect.x,rect.y,MathF.Round(width*scale)/paintScale,MathF.Round(height*scale)/paintScale);
         var posterViewport=Volatile.Read(ref receiveEpoch);
@@ -420,12 +428,9 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             bool awaitMatchingBeat=openingPosterAlternate!=null&&openingClaimed&&displayEpoch==null&&
                 exactPosterSize&&firstPosterPresent!=0&&posterBeat>=375;
             if(!awaitMatchingBeat&&epoch.Frames.Take(epoch.Owner) is {} frame){
-                if(!ReferenceEquals(epoch,Volatile.Read(ref receiveEpoch))){
-                    epoch.Pool.Return(frame.Rgba);return false;
-                }
-                // This size was superseded while its capture was being prepared.
-                // Retain the full displayed frame until a capture matches the live host.
-                if(!CanPresentViewport(epoch,UI.screenWidth,UI.screenHeight,paintScale)){
+                // Keep drawing the last complete surface when the capture was superseded.
+                if(!ReferenceEquals(epoch,Volatile.Read(ref receiveEpoch))||
+                   !CanPresentViewport(epoch,UI.screenWidth,UI.screenHeight,paintScale)){
                     epoch.Pool.Return(frame.Rgba);
                 }else{
                     SetAreaSize(frame.Width,frame.Height);q=Quad();
@@ -455,17 +460,23 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             if(displayEpoch==null&&openingClaimed&&exactPosterSize){
                 if(openingPosterPresenter==null){
                     openingPosterPresenter=new();
-                    if(!openingPosterPresenter.Present(1,epoch.Width,epoch.Height,openingPoster)){
+                    if(!openingPosterPresenter.Present(1,posterViewport.Width,posterViewport.Height,openingPoster)){
                         openingPosterPresenter.Dispose();openingPosterPresenter=null;
                     }
                 }
                 bool useAlternate=openingPosterAlternate!=null&&posterBeat>=500;
                 if(openingPosterPresenter!=null&&useAlternate!=alternatePosterDrawn){
-                    openingPosterPresenter.UpdatePixels(epoch.Width,epoch.Height,useAlternate?openingPosterAlternate:openingPoster);
+                    openingPosterPresenter.UpdatePixels(posterViewport.Width,posterViewport.Height,useAlternate?openingPosterAlternate:openingPoster);
                     alternatePosterDrawn=useAlternate;
                 }
-                if(openingPosterPresenter?.Draw(area,q)==true&&firstPosterPresent==0)
-                    firstPosterPresent=Stopwatch.GetTimestamp();
+                if(openingPosterPresenter?.Draw(area,q)==true){
+                    if(firstPosterPresent==0)firstPosterPresent=Stopwatch.GetTimestamp();
+                    retainedPoster?.Dispose();retainedPoster=null;
+                }else DrawLastPoster(rect);
+                return false;
+            }
+            if(retainingViewport&&!CurrentViewportReady(paintScale)){
+                presenter.DrawRetained(rect);
                 return false;
             }
             if(displayEpoch!=null){SetAreaSize(displayEpoch.Width,displayEpoch.Height);q=Quad();}
@@ -482,6 +493,8 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 uploaded++;
             }
             if(presenter.Draw(area,q)){
+                retainingViewport=false;
+                retainedPoster?.Dispose();retainedPoster=null;
                 if(Volatile.Read(ref openingRevealDrawAck)!=0&&drawnTextureSequence>openingRevealDrawnSequence){
                     openingRevealDrawnSequence=drawnTextureSequence;
                     Send(new{type="openingSurfacePresented",sequence=drawnTextureSequence});
@@ -530,7 +543,10 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                     qaStages[qaPresented]=(seq,take,qaPresentTicks[qaPresented]);
                     qaUploadMs[qaPresented++]=uploadMs;
                 }
-            }
+            }else if(retainingViewport){
+                presenter.DrawRetained(rect);
+                return false;
+            }else DrawLastPoster(rect);
             SampleCover(coverStart);
             if(!reported&&hasPaintedRect&&painted>=(ownedChromium?2:7)&&uploaded>0){
                 reported=true;
@@ -563,13 +579,67 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
     }
 
 
+    void DrawLastPoster(Rect rect){
+        (firstPosterPresent!=0?openingPosterPresenter:retainedPoster)?.DrawRetained(rect);
+    }
+
+    bool MatchesOpening((int Width,int Height) live,float actualScale)=>
+        live==(width,height)&&Math.Abs(actualScale-scale)<=.001f;
+
+    public bool TryFitOpening(out Rect bounds,out bool reopen){
+        bounds=default;reopen=false;
+        if(!openingClaimed||firstPresent!=0||disposed||Volatile.Read(ref browserClose)!=0)return false;
+        float actualScale=Math.Clamp(Prefs.UIScale,.5f,3f);
+        var live=V107OpeningViewport.LogicalSize(UI.screenWidth,UI.screenHeight,actualScale);
+        bool matches=MatchesOpening(live,actualScale);
+        if(matches&&!replacementViewport.HasValue)return false;
+        bounds=new Rect((UI.screenWidth-live.Width-36)*.5f,(UI.screenHeight-live.Height-36)*.5f,
+            live.Width+36,live.Height+36);
+        if(matches){
+            replacementViewport=null;
+            return true;
+        }
+        // A parked producer may emit just one opening frame. Start a matching page
+        // before dispatching another draw, including when that frame is already uploaded.
+        double now=Time.realtimeSinceStartupAsDouble;
+        var target=(live.Width,live.Height,actualScale);
+        if(replacementViewport!=target){
+            replacementViewport=target;replacementObservedAt=now;
+        }else reopen=Event.current?.type==EventType.Repaint&&now-replacementObservedAt>=ViewportSettleSeconds;
+        return true;
+    }
+
+    public void RetireForViewport(ISettingsPageSession next){
+        if(next is DevelopmentHtmlSession replacement){
+            if(firstPosterPresent!=0&&openingPosterPresenter!=null){
+                replacement.retainedPoster=openingPosterPresenter;
+                openingPosterPresenter=null;
+            }else{
+                replacement.retainedPoster=retainedPoster;
+                retainedPoster=null;
+            }
+        }
+        DisposeSession(writeDiagnostics:false);
+    }
+
     public bool TryReadWindowBounds(Rect current,out Rect desired){
         desired=current;
         adaptiveViewportBounds=false;
-        if(!ownedChromium||ShowResizeProbe||Event.current?.type!=EventType.Repaint||displayEpoch==null)return false;
+        if(!ownedChromium||ShowResizeProbe||replacementViewport.HasValue||displayEpoch==null)return false;
+        bool fitLive=RetainForLiveViewport();
+        bool repaint=Event.current?.type==EventType.Repaint;
+        if(!repaint&&!fitLive)return false;
         int w=UI.screenWidth,h=UI.screenHeight;
         float actualScale=Math.Clamp(Prefs.UIScale,.5f,3f);
-        ObserveHostViewport(w,h,actualScale);
+        if(repaint)ObserveHostViewport(w,h,actualScale);
+        if(fitLive){
+            var target=ViewportPixels(w,h,actualScale);
+            float fitW=Math.Min(w,MathF.Ceiling(target.Width/actualScale)+36);
+            float fitH=Math.Min(h,MathF.Ceiling(target.Height/actualScale)+36);
+            desired=new Rect((w-fitW)/2,(h-fitH)/2,fitW,fitH);
+            adaptiveViewportBounds=true;
+            return !current.Equals(desired);
+        }
 
         var request=Volatile.Read(ref inFlight);
         if(displayEpoch.Revision==0&&request==null&&Math.Abs(displayEpoch.Scale-actualScale)<=.001f)return false;
@@ -590,11 +660,45 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         =>(Math.Min(2048,(int)Math.Round(Math.Min(1004,w-36)*actualScale)),
             Math.Min(1536,(int)Math.Round(Math.Min(744,h-36)*actualScale)));
 
-    bool CanPresentViewport(SurfaceEpoch epoch,int w,int h,float actualScale){
-        if(!ownedChromium||ShowResizeProbe||displayEpoch==null||ReferenceEquals(epoch,displayEpoch))return true;
+    bool ViewportMatches(SurfaceEpoch epoch,int w,int h,float actualScale){
+        if(settingsV107&&epoch.Revision==0){
+            // Initial construction rounds the capped logical dimensions before allocating pixels.
+            return MatchesOpening(V107OpeningViewport.LogicalSize(w,h,actualScale),actualScale);
+        }
         var target=ViewportPixels(w,h,actualScale);
-        if(epoch.Width==target.Width&&epoch.Height==target.Height&&Math.Abs(epoch.Scale-actualScale)<=.001f)return true;
+        return epoch.Width==target.Width&&epoch.Height==target.Height&&Math.Abs(epoch.Scale-actualScale)<=.001f;
+    }
+
+    bool CurrentViewportReady(float actualScale){
         var pending=Volatile.Read(ref inFlight);
+        return ReferenceEquals(displayEpoch,Volatile.Read(ref receiveEpoch))&&
+            (pending==null||pending.Revision==displayEpoch.Revision)&&
+            ViewportMatches(displayEpoch,UI.screenWidth,UI.screenHeight,actualScale);
+    }
+
+    bool ConsumeResizeInput(Event e){
+        bool close=e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape;
+        if(e.type==EventType.MouseUp&&e.button==0)pointerDown=false;
+        if(e.type is EventType.MouseDown or EventType.MouseUp or EventType.MouseDrag or EventType.MouseMove
+            or EventType.ScrollWheel or EventType.KeyDown or EventType.KeyUp)e.Use();
+        return close;
+    }
+
+    bool RetainForLiveViewport(){
+        if(!settingsV107||firstPresent==0||displayEpoch==null||ShowResizeProbe)return false;
+        if(!retainingViewport&&!ViewportMatches(displayEpoch,UI.screenWidth,UI.screenHeight,Math.Clamp(Prefs.UIScale,.5f,3f))){
+            retainingViewport=true;
+            nativePhoto?.Hide();
+            lastPointer=new(float.NaN,float.NaN);
+        }
+        return retainingViewport;
+    }
+
+    bool CanPresentViewport(SurfaceEpoch epoch,int w,int h,float actualScale){
+        if(!ownedChromium||ShowResizeProbe||!openingClaimed&&!retainingViewport&&(displayEpoch==null||ReferenceEquals(epoch,displayEpoch)))return true;
+        var pending=Volatile.Read(ref inFlight);
+        if(retainingViewport&&pending!=null&&pending.Revision!=epoch.Revision)return false;
+        if(ViewportMatches(epoch,w,h,actualScale))return true;
         if(pending?.Revision==epoch.Revision){
             Volatile.Write(ref inFlight,null);
             viewportChanging=false;
@@ -609,7 +713,7 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             measureChangedAt=Time.realtimeSinceStartup;hostSettling=true;
             return;
         }
-        if(hostSettling&&Time.realtimeSinceStartup-measureChangedAt<.12f)return;
+        if(hostSettling&&Time.realtimeSinceStartup-measureChangedAt<ViewportSettleSeconds)return;
         bool scaleChanged=Math.Abs(actualScale-hostScale)>.001f;
         if(w!=hostW||h!=hostH||scaleChanged){
             // Keep the previous request geometry while a predecessor still owns the transition.
@@ -801,20 +905,21 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
         if(ownedChromium){if(!outgoing.Writer.TryWrite(bytes))Interlocked.Exchange(ref lastFault,"Chromium input mailbox full");}
         else try{pipe.Write(bytes);}catch(IOException){}
     }
-    public void DiscardUnappliedAndDispose(){
+    public void DiscardUnappliedAndDispose()=>DisposeSession(writeDiagnostics:true);
+    void DisposeSession(bool writeDiagnostics){
         if(disposed)return;disposed=true;
         try{
             try{
                 if(Volatile.Read(ref browserClose)!=0)HandleSettingsRequests(closing:true);
             }finally{nativePhoto?.Dispose();}
-            WriteCloseDiagnostics();
+            if(writeDiagnostics)WriteCloseDiagnostics();
             Send(new{type="quit"});
         }catch(Exception error) when(error is IOException or UnauthorizedAccessException){
             Log.Warning("[Ratkin settings] Close diagnostics or renderer mailbox unavailable: "+error.Message);
         }finally{
             openingSource=openingMask=null;releaseCover?.Invoke();
             openingGate?.Close();openPreparedData=null;
-            outgoing.Writer.TryComplete();shuttingDown.Cancel();Volatile.Read(ref receiveEpoch).End();pipe.Dispose();presenter.Dispose();openingPosterPresenter?.Dispose();openingPosterPresenter=null;shuttingDown.Dispose();
+            outgoing.Writer.TryComplete();shuttingDown.Cancel();Volatile.Read(ref receiveEpoch).End();pipe.Dispose();presenter.Dispose();openingPosterPresenter?.Dispose();openingPosterPresenter=null;retainedPoster?.Dispose();retainedPoster=null;shuttingDown.Dispose();
             _=Task.Run(()=>{
                 if(browser!=null)using(browser){if(!browser.WaitForExit(3000)){browser.Kill(true);browser.WaitForExit(2000);}}
                 if(browserSta!=null){

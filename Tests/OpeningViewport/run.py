@@ -1,0 +1,87 @@
+"""Exercise the selected checkout's settings window and managed viewport decisions."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+here = Path(__file__).resolve().parent
+repo = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else here.parents[1]
+
+
+def method(text, name):
+    start = text.index(name)
+    end = text.index("{", start) + 1
+    depth = 1
+    while depth:
+        depth += (text[end] == "{") - (text[end] == "}")
+        end += 1
+    return text[start:end]
+
+
+with TemporaryDirectory() as folder:
+    target = Path(folder)
+    src = repo / "Source"
+    session = (src / "DevelopmentHtmlSession.cs").read_text(encoding="utf-8")
+    opening = (src / "V107OpeningPrewarm.cs").read_text(encoding="utf-8")
+    methods = [method(session, "bool CanPresentViewport("),
+               session[session.index("static (int Width,int Height) ViewportPixels("):session.index("bool CanPresentViewport(")]]
+    interfaces = ""
+    if "public bool TryFitOpening(" in session:
+        interfaces = ": ISettingsOpeningViewport"
+        methods.append(next(row for row in session.splitlines() if "const float ViewportSettleSeconds" in row))
+        start = session.index("bool MatchesOpening(")
+        methods.append(session[start:session.index(";",start)+1])
+        methods.extend(method(session, head) for head in
+                       ("public bool TryFitOpening(", "public void RetireForViewport("))
+    draw = method(session, "public bool Draw(Rect rect)")
+    guard_start = draw.index("if(Volatile.Read(ref browserClose)")
+    guard_end = draw.index("if(openingClaimed&&e.type==EventType.Repaint",guard_start)
+    methods += [method(session, "public bool Cancel()"), method(session, "public bool TryReadWindowBounds("),
+                method(session, "void ObserveHostViewport(")]
+    extent = session.index("internal static float RequiredViewportExtent(")
+    methods.append(session[extent:session.index(";",extent)+1])
+    methods.append(method(session, "void DrawLastPoster(") if "void DrawLastPoster(" in session else
+                   "void DrawLastPoster(Rect rect){}")
+
+    # Use the complete Take/admit/upload/return block, including the original
+    # method's early return on a superseded epoch. The queue observer changes
+    # receiveEpoch after the real Take and before control returns to this block.
+    begin = draw.index("if(!awaitMatchingBeat&&epoch.Frames.Take(")
+    end = draw.index("// The real WebView frame always wins.",begin)
+    retained = (method(draw,"if(retainingViewport&&!CurrentViewportReady(") if
+                "if(retainingViewport&&!CurrentViewportReady(" in draw else "")
+    if_presented = draw.index("if(presenter.Draw(area,q))")
+    presented_end = draw.index("if(Volatile.Read(ref openingRevealDrawAck)",if_presented)
+    release = draw.index("var requested=Volatile.Read(ref inFlight);",presented_end)
+    release_end = draw.index("var photoControl=",release)
+    dispatch = method(draw,"if(ownedChromium){")
+    fallback = ("else " + method(draw, "if(retainingViewport){") + "else DrawLastPoster(rect);"
+                if "else if(retainingViewport){" in draw else "else DrawLastPoster(rect);")
+    methods.append("public bool Draw(Rect rect){var e=Event.current;"+draw[guard_start:guard_end]+"""
+        if(e.type==EventType.Repaint){
+        var area=rect;var epoch=Volatile.Read(ref receiveEpoch);float paintScale=Prefs.UIScale;
+        bool awaitMatchingBeat=false,fresh=false;
+        long seq=0,take=0;double uploadMs=0;
+        PixelQuad Quad()=>SurfaceQuad(area,paintScale);
+        void SetAreaSize(int w,int h){area=new Rect(0,0,w/paintScale,h/paintScale);}
+        var q=Quad();
+        """ + draw[begin:end] + retained + """
+        if(displayEpoch!=null){SetAreaSize(displayEpoch.Width,displayEpoch.Height);q=Quad();}
+        """ + draw[if_presented:presented_end] + """
+            firstPresent=1;DrawCount++;hasPaintedRect=true;paintedRect=area;
+            NativePhotoUpdates++;DirectoryPaints++;
+        """ + draw[release:release_end] + """
+        }""" + fallback + """
+        }
+        """ + dispatch + "return false;}")
+    source = "using System.Diagnostics;\nusing SettingsPresentation;\nusing UnityEngine;\nusing Verse;\nnamespace RatkinSettingsEntryProof;\n"
+    source += method(opening, "internal readonly record struct V107OpeningViewport") + "\n"
+    source += "partial class DevelopmentHtmlSession " + interfaces + "{\n" + "\n".join(methods) + "\n}"
+    (target / "Viewport.cs").write_text(source, encoding="utf-8")
+    for name in ("SettingsEntryRoute.cs","HtmlFramePresenter.cs","PixelMount.cs","LatestHtmlFrameQueue.cs","ExactFrameBufferPool.cs"):
+        shutil.copyfile(src/name,target/name)
+    for name in ("Host.cs","Program.cs","test.csproj"):
+        shutil.copyfile(here/name,target/name)
+    sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",folder,"-p:NuGetAudit=false"]).returncode)

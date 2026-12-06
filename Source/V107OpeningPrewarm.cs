@@ -10,11 +10,13 @@ using Verse;
 namespace RatkinSettingsEntryProof;
 
 internal readonly record struct V107OpeningViewport(int Width,int Height,float Scale,string Locale,int Device) {
+    internal static (int Width,int Height) LogicalSize(int screenWidth,int screenHeight,float scale)=>(
+        Math.Clamp(screenWidth-36,1,Math.Min(1004,(int)(2048/scale))),
+        Math.Clamp(screenHeight-36,1,Math.Min(744,(int)(1536/scale))));
     internal static V107OpeningViewport Capture(){
         float scale=Math.Clamp(Prefs.UIScale,.5f,3f);
-        return new(Math.Clamp(UI.screenWidth-36,1,Math.Min(1004,(int)(2048/scale))),
-            Math.Clamp(UI.screenHeight-36,1,Math.Min(744,(int)(1536/scale))),
-            scale,RatkinNativeSettingsInstall.LocaleFor(LanguageDatabase.activeLanguage?.folderName??"English"),
+        var size=LogicalSize(UI.screenWidth,UI.screenHeight,scale);
+        return new(size.Width,size.Height,scale,RatkinNativeSettingsInstall.LocaleFor(LanguageDatabase.activeLanguage?.folderName??"English"),
             SystemInfo.graphicsDeviceID);
     }
 }

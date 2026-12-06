@@ -32,5 +32,13 @@ internal sealed class HtmlFramePresenter : IDisposable {
         try { GUI.color=Color.white;GUI.DrawTexture(slot,surface,ScaleMode.StretchToFill,true);return true; }
         finally {GUI.color=old;}
     }
+    // A frozen opening poster has no live hit targets. Fit its complete texture
+    // while a replacement renderer prepares the first exact-size frame.
+    internal void DrawRetained(Rect slot){
+        if(surface==null||Event.current?.type!=EventType.Repaint)return;
+        var old=GUI.color;
+        try{GUI.color=Color.white;GUI.DrawTexture(slot,surface,ScaleMode.ScaleToFit,true);}
+        finally{GUI.color=old;}
+    }
     public void Dispose(){if(surface!=null)UnityEngine.Object.Destroy(surface);surface=null;version=-1;}
 }

@@ -1,0 +1,7 @@
+# Claimed opening viewport
+
+With Python 3 and the .NET 9 SDK, run `python Tests/OpeningViewport/run.py` from the Ratkin source checkout. To compare two source trees, pass the other checkout as an argument to the same runner. The original review baseline is `2f9a52ccb39d1f57f48ec8dc81522514cf290257`.
+
+The fixture compiles the selected checkout's settings window, opening geometry, texture presenter, pixel mount, frame queue and buffer pool. It also compiles the original capture block from Take through acceptance, upload and buffer return, plus the relevant window bounds and input gates. A queue observer can switch the receiving generation after Take but before the production admission check. A deterministic host drives window events, enqueues distinct pixel tokens, advances geometry settling and records the texture, draw rectangle, scaling mode and bounds of each draw. The parked producer can supply a single frame, including one already uploaded into its own presenter. Rejected baseline assertions produce exit code 1. A successful run exits with code 0.
+
+Windows acceptance still covers actual Chromium capture and resize receipts, named-pipe cancellation, Waylith texture sampling, poster loading latency and the full opening animation. Exercise a drag that starts before resizing and ends during the transition to check the embedded browser's pointer-capture release. The fixture does not launch the game or renderer.

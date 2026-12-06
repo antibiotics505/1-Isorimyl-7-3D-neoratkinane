@@ -74,9 +74,10 @@ public static class SettingsEntryRoute {
         return route.CurrentIn(stack,(s,w)=>s.IsOpen(w)) is not IndependentPage settings ||
             !ReferenceEquals(settings.Origin,__instance);
     }
-    static Window CreatePage(Window origin){
+    static Window CreatePage(Window origin)=>StartSession() is {} page ? new IndependentPage(page,origin) : null;
+    static ISettingsPageSession StartSession(){
         OpenRequestTicks=System.Diagnostics.Stopwatch.GetTimestamp();
-        try{return new IndependentPage(openSession(),origin);}
+        try{return openSession();}
         catch(Exception e) when(e is not UnityEngine.ExitGUIException){
             Log.Warning("[Ratkin settings] Could not start the settings renderer: "+e);
             return null;
@@ -88,7 +89,7 @@ public static class SettingsEntryRoute {
         openSession=sessionFactory;
     }
     sealed class IndependentPage : Window {
-        readonly ISettingsPageSession session;
+        ISettingsPageSession session;
         bool closed;
         internal readonly Window Origin;
         internal IndependentPage(ISettingsPageSession page,Window origin){
@@ -99,6 +100,15 @@ public static class SettingsEntryRoute {
         }
         public override Vector2 InitialSize => session.Size;
         public override void WindowOnGUI(){
+            if(!closed&&session is ISettingsOpeningViewport opening&&opening.TryFitOpening(out var bounds,out bool reopen)){
+                if(reopen){
+                    var next=StartSession();
+                    if(next==null){Close();return;}
+                    opening.RetireForViewport(next);
+                    session=next;
+                }
+                windowRect=bounds;
+            }
             if(!closed&&session is IAdaptivePageViewport responsive&&
                responsive.TryReadWindowBounds(windowRect,out var fitted))
                 windowRect=fitted;
@@ -127,6 +137,10 @@ public static class SettingsEntryRoute {
 }
 internal interface ISettingsCancelHandler {
     bool Cancel(); // True requests dismissal of this window; otherwise its focused editor handles the key.
+}
+internal interface ISettingsOpeningViewport {
+    bool TryFitOpening(out Rect bounds,out bool reopen);
+    void RetireForViewport(ISettingsPageSession next);
 }
 internal interface IAdaptivePageViewport {
     bool TryReadWindowBounds(Rect current,out Rect desired);
