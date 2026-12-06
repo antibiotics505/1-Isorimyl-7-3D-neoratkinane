@@ -13,28 +13,23 @@ class HarmonyMethod(Type owner,string name) {
 class Harmony {
     public void Patch(MethodInfo target,HarmonyMethod prefix,HarmonyMethod finalizer){
         if(target.DeclaringType!=typeof(IsoRim.People)||target.Name!="Draw")throw new InvalidOperationException();
-        IsoRim.People.Begin=prefix.Method.CreateDelegate<IsoRim.People.BeginDraw>();
-        if(finalizer.Method.GetParameters().Length==2)
-            IsoRim.People.End=finalizer.Method.CreateDelegate<Action<bool,Exception>>();
-        else {
-            var end=finalizer.Method.CreateDelegate<Action<bool>>();
-            IsoRim.People.End=(state,fault)=>end(state);
-        }
+        IsoRim.People.Begin=prefix.Method;
+        IsoRim.People.End=finalizer.Method;
     }
 }
 namespace IsoRim {
     static class People {
-        public delegate void BeginDraw(Pawn pawn,out bool state);
-        internal static BeginDraw Begin;
-        internal static Action<bool,Exception> End;
+        internal static MethodInfo Begin,End;
         public static bool Draw(Pawn pawn,Vector3 position,bool other)=>true;
         // The absent native assembly is represented only by its enclosing call.
         // The body hook, ownership decisions and capture hooks are selected source.
         internal static void InDraw(Pawn pawn,Action body){
-            bool state=false;
-            Begin?.Invoke(pawn,out state);
+            object[] arguments={pawn,null};
+            Begin?.Invoke(null,arguments);
             Exception fault=null;
-            try{body();}catch(Exception e){fault=e;throw;}finally{End?.Invoke(state,fault);}
+            try{body();}catch(Exception e){fault=e;throw;}finally{
+                if(End!=null)End.Invoke(null,End.GetParameters().Length==2?new[]{arguments[1],fault}:new[]{arguments[1]});
+            }
         }
     }
 }

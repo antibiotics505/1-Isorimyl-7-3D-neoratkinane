@@ -25,12 +25,16 @@ with tempfile.TemporaryDirectory(prefix="ix8-harmony-") as directory:
     out = Path(directory)
     shutil.copy(dll, out/"0Harmony.dll")
     shutil.copy(src/"WeaponFigurePass59.cs",out)
+    shutil.copy(src/"WeaponPresentation59.cs",out)
     shutil.copy(here/"Host.cs",out)
     shutil.copy(here/"Program.cs",out)
     methods = before(host, " static bool InstallSurfaceWitness(", " static void RemoveSurfaceWitness(")
     methods += before(host, " struct SurfaceRequest", " static EquipmentSubmissionReceipt EquippedSubmit(")
     methods += before(gear, " internal static void ObserveTakenOverFigure(", " static EquipmentGrip? Grip(")
     methods += before(gear, " static EquipmentVisualPart SubmitFigureParts(", " static void ConfigurePartDrawing(")
+    methods += before(gear, " public static bool TrySocketDrawingWorld(", " public static bool TryReviewDrawingBounds(")
+    combat = (src/"WeaponCombatMotion59.cs").read_text(encoding="utf-8")
+    methods += before(combat, " static bool OwnsCombatBody(", " static void InitCombatCompatibility(")
     types = host[host.index("[Flags]\ninternal enum EquipmentVisualPart"):host.index("internal readonly record struct EquipmentSubmissionReceipt")]
     (out/"Gear.cs").write_text("using System.Reflection;\nusing HarmonyLib;\nusing IsoRim;\nusing UnityEngine;\nusing Verse;\n"
                                "namespace RatkinFacePlaybackTest;\n"+types+"\npublic static partial class WeaponEquipment59 {\n"+
@@ -38,10 +42,12 @@ with tempfile.TemporaryDirectory(prefix="ix8-harmony-") as directory:
     shutil.copy(here/"Replay.csproj",out)
     sdk = os.environ.get("DOTNET","dotnet")
     if mode == "compile":
-        result = subprocess.run([sdk,"build",out,"--nologo","-v:q"],capture_output=True,text=True)
+        result = subprocess.run([sdk,"build",out,"--nologo","-v:q"],capture_output=True,text=True,
+                                env=dict(os.environ, DOTNET_CLI_UI_LANGUAGE="en-US", VSLANG="1033"))
         if result.returncode:
             print(result.stdout, result.stderr)
-            diagnostics = {line.strip() for line in result.stdout.splitlines() if "error " in line and "error CS" in line}
+            diagnostics = {line.strip() for line in (result.stdout + result.stderr).splitlines()
+                           if re.search(r"\berror\s+[A-Za-z]*\d+\s*:",line,re.IGNORECASE)}
             if not diagnostics or any(not re.search(r"Gear\.cs\(\d+,\d+\): error CS1628: .*'sceneDraw'",line)
                                       for line in diagnostics):
                 raise SystemExit(2)

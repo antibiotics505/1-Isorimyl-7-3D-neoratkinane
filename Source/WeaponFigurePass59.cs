@@ -25,10 +25,10 @@ public static partial class WeaponEquipment59 {
  static State FigureOwner(Pawn pawn)=>InFigurePass(pawn)&&figurePass.Owner is {} owner&&
   ReferenceEquals(figurePass.Item,pawn.equipment?.Primary)&&ReferenceEquals(figurePass.Item,owner.Item)?owner:null;
 
- static void BeginEquipmentFigure(Pawn __0,out bool __state){
-  __state=true;
+ static void BeginEquipmentFigure(Pawn __0,out (Pawn Pawn,long Number) __state){
+  __state=(__0,++nextFigureNumber);
   if(figurePass.Number!=0)(suspendedFigures??=new()).Push(figurePass);
-  figurePass=new EquipmentFigurePass{Pawn=__0,Number=++nextFigureNumber};
+  figurePass=new EquipmentFigurePass{Pawn=__0,Number=__state.Number};
   if(__0==null||suspendedFigures==null)return;
   foreach(var outer in suspendedFigures){
    if(!ReferenceEquals(outer.Pawn,__0))continue;
@@ -37,8 +37,13 @@ public static partial class WeaponEquipment59 {
    break;
   }
  }
- static void EndEquipmentFigure(bool __state,Exception __exception=null){
-  if(!__state)return;
+ static void EndEquipmentFigure((Pawn Pawn,long Number) __state,Exception __exception=null){
+  if(__state.Number==0)return;
+  if(figurePass.Number!=__state.Number){
+   // A later finalizer fault can re-enter after this call restored its parent.
+   if(__exception!=null)RetireFailedPresentation(__state.Pawn,__state.Number);
+   return;
+  }
   // Simulation hooks outside drawing can consult the most recent completed
   // top-level draw. A skipped provider explicitly retires that observation.
   if(figurePass.Pawn!=null&&!figurePass.NestedPawn&&states.TryGetValue(figurePass.Pawn,out var last))
@@ -48,6 +53,7 @@ public static partial class WeaponEquipment59 {
  }
 
  static partial void CompletePresentation(bool clean);
+ static partial void RetireFailedPresentation(Pawn pawn,long number);
 
  static bool InstallFigurePass(Harmony harmony){
   var people=typeof(Api).Assembly.GetType("IsoRim.People");

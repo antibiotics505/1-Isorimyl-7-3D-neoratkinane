@@ -13,6 +13,7 @@ public static partial class WeaponEquipment59 {
   internal Map Map;
   internal Asset Asset;
   internal int Frame;
+  internal long Figure;
   internal bool Held;
   internal string Muzzle;
   internal ReloadInput Reload;
@@ -32,6 +33,7 @@ public static partial class WeaponEquipment59 {
    figurePass.Presented=null;
   }
   var shown=bank.Spare??new();bank.Spare=null;
+  shown.Figure=InFigurePass(pawn)?figurePass.Number:0;
   shown.Item=s.Item;shown.Asset=s.Asset;shown.Map=pawn.Map;shown.Frame=Time.frameCount;
   shown.Held=s.Pose.Held;shown.Muzzle=s.Pose.MuzzleSocket;shown.Reload=s.ObservedReload;
   shown.FlightScale=null;shown.Parts.Clear();
@@ -55,6 +57,10 @@ public static partial class WeaponEquipment59 {
   if(figurePass.NestedPawn){bank.Spare=figurePass.Presented??bank.Spare;return;}
   bank.Spare=bank.Last??(clean?null:figurePass.Presented)??bank.Spare;
   bank.Last=clean?figurePass.Presented:null;
+ }
+ static partial void RetireFailedPresentation(Pawn pawn,long number){
+  if(pawn==null||!presentations.TryGetValue(pawn,out var bank)||bank.Last?.Figure!=number)return;
+  bank.Spare=bank.Last;bank.Last=null;
  }
  static bool TryPresentation(Pawn pawn,Thing item,out PresentedEquipment shown){
   shown=InFigurePass(pawn)?figurePass.Presented:

@@ -7,6 +7,7 @@ using Verse;
 enum PathKind { Normal, OriginalFault, LaterFinalizerFault }
 sealed class CallbackFault(string where) : Exception(where) {}
 static class Replay {
+    static Action beforeLaterFault;
     static PathKind path;
     static int level,failures;
     static readonly List<string> visits=new();
@@ -14,7 +15,10 @@ static class Replay {
         if(level==2) visits.Add(__exception is null?"clean":"fault");
     }
     static void Later(Exception __exception){
-        if(level==2&&path==PathKind.LaterFinalizerFault&&__exception is null)throw new CallbackFault("later finalizer");
+        if(level==2&&path==PathKind.LaterFinalizerFault&&__exception is null){
+            beforeLaterFault?.Invoke();
+            throw new CallbackFault("later finalizer");
+        }
     }
     static void Check(string name,bool ok){Console.WriteLine($"{(ok?"PASS":"FAIL")} {name}");if(!ok)failures++;}
     static void Figure(){
@@ -41,6 +45,25 @@ static class Replay {
         Check(path+" middle B recovers its own equipment after inner A",middleCorrect);
         Check(path+" outer A recovers its own equipment after middle B",outerCorrect);
         Check(path+" next independent figure has no prior gear claim",!WeaponEquipment59.UsesReplacement(a));
+    }
+    static void Publication(bool anotherDraw){
+        var pawn=new Pawn();
+        People.Original=p=>{
+            WeaponEquipment59.Claim(p);
+            if(!WeaponEquipment59.UsesReplacement(p))throw new Exception("No main receipt");
+            if(level==2&&path==PathKind.OriginalFault)throw new CallbackFault("host body");
+        };
+        beforeLaterFault=anotherDraw?()=>{
+            level=3;
+            try{People.Draw(pawn,default,false);}finally{level=2;}
+        }:null;
+        level=2;
+        try{People.Draw(pawn,default,false);}catch(CallbackFault){}finally{level=0;beforeLaterFault=null;}
+        bool expected=path==PathKind.Normal||anotherDraw&&path==PathKind.LaterFinalizerFault;
+        Check(path+(anotherDraw?" later valid draw keeps its own socket receipt":" an event sees a socket only from a completed draw"),
+            WeaponEquipment59.HasSocket(pawn)==expected);
+        Check(path+(anotherDraw?" later valid draw retains combat ownership":" previously replaced body keeps its optional motion authority"),
+            WeaponEquipment59.CanOwnCombat(pawn));
     }
     static void Surface(){
         var root=new Mesh();var inner=new Mesh();var material=new Material();
@@ -70,6 +93,7 @@ static class Replay {
             Console.WriteLine(route+" callbacks "+string.Join(" -> ",visits));
             string[] expected=route switch{PathKind.Normal=>["clean"],PathKind.OriginalFault=>["fault"],_=>["clean","fault"]};
             Check(route+" follows real Harmony finalizer dispatch",visits.SequenceEqual(expected));
+            if(figure){Publication(false);if(path==PathKind.LaterFinalizerFault)Publication(true);}
         }
         return failures==0?0:1;
     }

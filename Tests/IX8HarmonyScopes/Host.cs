@@ -7,17 +7,26 @@ using Verse;
 namespace UnityEngine {
     class Mesh {}
     class Material {}
-    struct Matrix4x4 {}
-    struct Vector3 {}
+    struct Matrix4x4 {
+        public Vector3 MultiplyPoint3x4(Vector3 p)=>p;
+        public Vector3 MultiplyVector(Vector3 v)=>v;
+        public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>a;
+    }
+    public record struct Vector3(float x,float y,float z) {
+        public static Vector3 right=>new(1,0,0);public static Vector3 up=>new(0,1,0);public static Vector3 forward=>new(0,0,1);
+        public float magnitude=>MathF.Sqrt(x*x+y*y+z*z);
+        public Vector3 normalized=>this;
+    }
     class MaterialPropertyBlock {}
     static class Time { public const int frameCount=16; }
 }
 namespace Verse {
-    class Thing {}
+    public class Thing {}
+    class Map {}
     class Equipment { public Thing Primary=new(); }
     class Worn { public void DrawWornExtras(){} }
     class Apparel { public Worn[] WornApparel=[]; }
-    class Pawn { public Equipment equipment=new(); public Apparel apparel; }
+    public class Pawn { internal Equipment equipment=new(); internal Apparel apparel; internal Map Map=new(); }
 }
 namespace IsoRim {
     class FigureFrame(Pawn p) { public Pawn Pawn=p; }
@@ -52,20 +61,41 @@ namespace RatkinFacePlaybackTest {
     static class AssetCompatibility { internal static void Fault(string module,string item,Exception fault)=>throw fault; }
     static class SharedInventoryMount {internal static void Draw(FigureFrame f,Matrix4x4 matrix){}}
     public static partial class WeaponEquipment59 {
-        class Descriptor {public string defName="fixture",mainPart="main",sheathPart;}
-        class Asset {public Descriptor Data=new();}
-        class Part {public bool Visible=true;}
-        class PoseData {public Dictionary<string,Part> Parts=new(){{"main",new()}};}
+        class Projectile { public string partId; }
+        class Descriptor {public string defName="fixture",mainPart="main",sheathPart,reloadPart;public Projectile projectile;}
+        class Motion {public Descriptor Data=new();}
+        record Socket(string Part,Vector3 Point,Vector3 Axis);
+        readonly record struct ReloadInput {public bool SameAuthority(ReloadInput other)=>true;}
+        static ReloadInput ObserveReload(Pawn p,Thing t)=>default;
+        const bool CombatMotionEnabled=true;
+        class Sprite {public bool Failed;}
+        class Asset {
+            public Sprite Sprite;
+            public Descriptor Data=new();public Motion Motion;
+            public Dictionary<string,Socket> Sockets=new(){{"muzzle",new("main",default,Vector3.forward)}};
+        }
+        class Part {public bool Visible=true;public Matrix4x4 BodyLocal;}
+        class PoseData {public bool Held=true;public string MuzzleSocket="muzzle";public Dictionary<string,Part> Parts=new(){{"main",new()}};}
         class State {
             public Asset Asset=new();public PoseData Pose=new();public Thing Item;
-            public int TakeoverFrame,DrawFrame,NativeSuppressions;
+            public int TakeoverFrame,DrawFrame,NativeSuppressions,Frame;public ReloadInput ObservedReload;
         }
         static readonly ConditionalWeakTable<Pawn,State> states=new();
         static bool surfaceWitnessReady;
         static State Pose(FigureFrame f,Matrix4x4 matrix){var s=states.GetOrCreateValue(f.Pawn);s.Item=f.Pawn.equipment.Primary;return s;}
         static bool VisualScope(Pawn p)=>true;
         static bool ReloadCurrent(Pawn p,State s)=>true;
-        static EquipmentVisualPart Draw(Pawn p,State s,bool requireWitness)=>EquipmentVisualPart.Main;
+        static EquipmentVisualPart Draw(Pawn p,State s,bool requireWitness){
+            var receipt=BeginPresentation(p,s);
+            RecordPresentedPart(receipt,"main",default,default);
+            FinishPresentation(p,receipt,true);
+            return EquipmentVisualPart.Main;
+        }
+        record struct Placement {public Matrix4x4 Root(State s,string part)=>default;}
+        static Placement PlacementFor(Pawn p,State s)=>default;
+        static bool TryPlacedState(Pawn p,out State s)=>states.TryGetValue(p,out s);
+        internal static bool CanOwnCombat(Pawn p)=>OwnsCombatBody(p);
+        internal static bool HasSocket(Pawn p)=>TrySocketDrawingWorld(p,p.equipment.Primary,"muzzle",out _,out _);
         public static void Install(Harmony harmony){
             if(!InstallFigurePass(harmony)||!InstallSurfaceWitness(harmony,out _,out _))throw new Exception("Production hook installation failed");
         }

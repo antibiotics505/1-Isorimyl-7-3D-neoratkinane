@@ -37,10 +37,12 @@ static partial class WeaponEquipment59 {
         return EquipmentVisualPart.Main;
 #endif
     }
+    static Action finishFigure;
     public static bool Resample(FigureFrame f){
 #if EQUIPMENT_FIGURE_PASS
-        if(figurePass.Number!=0)EndEquipmentFigure(true);
-        BeginEquipmentFigure(f.Pawn,out _);
+        finishFigure?.Invoke();
+        BeginEquipmentFigure(f.Pawn,out var current);
+        finishFigure=()=>EndEquipmentFigure(current);
 #endif
         var s=Pose(f,default);
 #if EQUIPMENT_FIGURE_PASS
