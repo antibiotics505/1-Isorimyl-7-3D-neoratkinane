@@ -10,7 +10,6 @@ public sealed record SettingRow(string Id, string Label, ControlKind Kind,
     Action Invoke = null, Func<string> Status = null, Func<string> CommandLabel = null,
     Func<SettingsDraft,int> Selection = null, int[] Icons = null, float DisplayScale = 1, Func<SettingsDraft,float,PhotoShot> DraftPreview = null, Func<int> CommandIcon = null) {
     internal string UnavailableLabel {get;init;}
-    internal float StepFrom(float value,int direction)=>(float)Math.Clamp((double)value+direction*Step,Min,Max);
     internal string EditNumber(float value){
         try{return ((decimal)value*(decimal)DisplayScale).ToString("G29",CultureInfo.CurrentCulture);}
         catch(OverflowException){return ((double)value*DisplayScale).ToString("G9",CultureInfo.CurrentCulture);}
@@ -40,7 +39,7 @@ public sealed record SettingRow(string Id, string Label, ControlKind Kind,
 }
 public sealed record SettingChapter(string Label, params SettingRow[] Entries);
 public sealed class SettingsDraft {
-    readonly Dictionary<string,(float saved,float edit)> values = new();
+    readonly Dictionary<string,(float saved,double edit)> values = new();
     readonly SettingRow[] stored;
     readonly Action save;
     internal int Pending { get; private set; }
@@ -55,12 +54,19 @@ public sealed class SettingsDraft {
         stored = rows.Where(x=>x.Store!=null).ToArray();
         foreach (var row in stored) { float value=row.Read(); values.Add(row.Id,(value,value)); }
     }
-    public float Get(string id) => values[id].edit;
-    public void Set(string id,float value) {
+    public float Get(string id) => (float)values[id].edit;
+    public void Set(string id,float value) => Edit(id,value);
+    internal void Step(SettingRow row,int direction) {
+        // Keep intermediate button steps at draft precision. The row still reads and stores floats.
+        Edit(row.Id,Math.Clamp(values[row.Id].edit+(double)direction*row.Step,row.Min,row.Max));
+    }
+    void Edit(string id,double value) {
         var previous=values[id];
-        if(previous.edit==value) return;
-        Pending += (value!=previous.saved?1:0)-(previous.edit!=previous.saved?1:0);
-        values[id]=(previous.saved,value);Revision++;
+        float before=(float)previous.edit,after=(float)value;
+        values[id]=(previous.saved,value);
+        if(before==after)return;
+        Pending += (after!=previous.saved?1:0)-(before!=previous.saved?1:0);
+        Revision++;
     }
     internal bool FinishNumberEdit(SettingRow row,string initial,string input,bool commit){
         if(!commit || input==initial || !(row.Available?.Invoke()??true) || !row.TryNumber(input,out var value) || Get(row.Id)==value)return false;
@@ -79,9 +85,9 @@ public sealed class SettingsDraft {
         try {
             foreach(var row in stored) {
                 var v=values[row.Id];
-                if(v.edit==v.saved)continue;
+                if((float)v.edit==v.saved)continue;
                 previous.Push((row, row.Read()));
-                row.Store(v.edit);
+                row.Store((float)v.edit);
                 restart |= row.Restart;
             }
             save();
