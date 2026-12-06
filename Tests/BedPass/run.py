@@ -25,8 +25,10 @@ members = [
     bed[bed.index(" static Matrix4x4 BedRotation("):bed.rindex("}")],
 ]
 # Include the actual pre-eligibility calls and guard, followed by the figure's bed preparation.
-signature = "static bool Draw" if "static bool Draw(FigureFrame f)" in playback else "static void Draw"
-entry = part(playback, signature + "(FigureFrame f)", "  try{")
+signature = "static bool Draw" if "static bool Draw(FigureFrame f" in playback else "static void Draw"
+entry = part(playback, signature + "(FigureFrame f", "  try{")
+# The bed fixture only observes the lifecycle and discards the equipment body output.
+entry = entry.replace(",out Matrix4x4 drawnBody", "").replace("  drawnBody=default;", "")
 end = "\nreturn replacedBody;" if signature == "static bool Draw" else ""
 prepare = next(line for line in playback.splitlines() if "BedRest.PrepareFigure(f," in line)
 with tempfile.TemporaryDirectory() as directory:

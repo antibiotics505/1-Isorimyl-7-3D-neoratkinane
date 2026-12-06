@@ -13,7 +13,7 @@ start = playback.index("   EarSides earSides=EarSides.None;")
 end = playback.index("   var face=", start)
 claim = next(line for line in playback.splitlines() if "f.Hide(FigureParts.Head|" in line)
 
-reports_ownership = "static bool Draw(FigureFrame f)" in playback
+reports_ownership = "static bool Draw(FigureFrame f" in playback
 result = "bool" if reports_ownership else "void"
 complete = "return true;" if reports_ownership else ""
 

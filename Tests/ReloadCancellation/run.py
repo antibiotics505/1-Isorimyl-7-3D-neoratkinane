@@ -16,6 +16,22 @@ pose = (src / "WeaponEquipment59.cs").read_text()
 mount = (src / "WeaponEquippedHost59.cs").read_text()
 reload = (src / "WeaponReload59.cs").read_text()
 prefix = between(pose, " static State Pose(", "  if(s.Item!=item||s.Asset!=asset)")
+placed = src / "WeaponPlacement59.cs"
+returned = "s"
+placement_helpers = ""
+if placed.exists():
+    # This fixture substitutes matrices while preserving the pass's actual state selection.
+    prefix = between(pose, " static State Pose(", "  if(s.SharedSample){") + "  s.ObservedReload=reloadInput;s.ReloadFigureVisible=reloadFigureVisible;\n"
+    placement_helpers = between(placed.read_text(), " static State StateForFigure(", " static EquipmentPlacement PlacementFor(")
+    placement_helpers += """
+    partial struct EquipmentFigurePass { internal bool HasState,Placed; }
+    internal partial class State { public bool Sampling; public State Fork()=>throw new InvalidOperationException(); }
+    static State PlaceSample(Pawn p,State s,Matrix4x4 body){
+        if(InFigurePass(p))figurePass.Placed=true;
+        return s;
+    }
+    """
+    returned = "PlaceSample(p,s,body)"
 read_phase = between(pose, "  bool reloading=ReloadPhase(", "  bool held=")
 submit = " static EquipmentVisualPart SubmitFigureParts("
 legacy = between(pose, submit if submit in pose else " static bool NativePrefix(", " static void ConfigurePartDrawing(")
@@ -34,6 +50,7 @@ namespace Fixture;
 {receipts}
 static partial class WeaponEquipment59 {{
 {context}
+{placement_helpers}
 {weights}
 {prefix}
     s.Asset=asset;s.Item=item;s.Frame=Time.frameCount;Builds++;
@@ -42,7 +59,7 @@ static partial class WeaponEquipment59 {{
     s.Pose.CarriedItem=reloadAmmo;s.Pose.CarriedPart=null;s.Pose.Reload=reloadFrame;
     s.Pose.Parts["body"].Visible=ShowPart;
     ReloadAttachment.Bind(s.Pose);
-    return s;
+    return {returned};
  }}
 {legacy}
 {modern}

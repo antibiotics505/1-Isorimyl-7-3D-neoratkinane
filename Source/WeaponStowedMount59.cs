@@ -18,7 +18,7 @@ public static partial class WeaponEquipment59 {
    slotId=cache.Layout?.Mounts.FirstOrDefault(mount=>ReferenceEquals(mount.Item,item))?.Slot;
    return slotId!=null;
   }
-  if(!states.TryGetValue(pawn,out var s)||
+  if(!TryPlacedState(pawn,out var s)||
    s.Frame!=Time.frameCount||!ReferenceEquals(s.Item,item)||!ReloadCurrent(pawn,s))return false;
   slotId=s.Pose.ResolvedStowedMountSlot;
   return slotId!=null;

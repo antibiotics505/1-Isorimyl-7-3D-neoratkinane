@@ -83,7 +83,15 @@ public static partial class WeaponEquipment59 {
   public bool FromInventoryMount,UsesResolvedMount;public int InventoryDrawFrame=-1;
   public int Frame=-1,TakeoverFrame=-1,DrawFrame=-1,ClaimFrame=-1;public Thing LeftOwner,RightOwner;
   public int PartDraws,SurfaceDraws,NativeSuppressions;public StanceVisual Visual=new();public SpriteMount SpriteMount;public RearMountFit RearFit;
-  public readonly MaterialPropertyBlock Block=new(),Ink=new();
+  public MaterialPropertyBlock Block=new(),Ink=new();
+  public EquipmentPlacement LastPlacement;
+  public bool SharedSample,Sampling;
+  public State Fork(){
+   var copy=(State)MemberwiseClone();
+   copy.Block=new();copy.Ink=new();
+   copy.SharedSample=true;
+   return copy;
+  }
  }
  static readonly Dictionary<string,Asset> assets=new();
  static readonly ConditionalWeakTable<Pawn,State> states=new();
@@ -201,19 +209,28 @@ public static partial class WeaponEquipment59 {
   if(!VisualScope(p)||(f.Hidden&FigureParts.Body)==0||p.equipment?.Primary is not { } item)return null;
 
   var asset=ForWeapon(p,item);if(asset==null)return null;
-  var s=states.GetValue(p,static _=>new State());
+  var s=StateForFigure(p);
+  if(s.Sampling)return null;
   bool tracksReload=asset.Motion?.Data.reloadPart!=null;
   var reloadInput=tracksReload?ObserveReload(p,item):default;
   bool reloadFigureVisible=FrameAllowsReload(f);
   if(s.Frame==Time.frameCount&&s.Item==item&&s.Asset==asset&&
-     (!tracksReload||s.ObservedReload.SamePose(reloadInput)&&s.ReloadFigureVisible==reloadFigureVisible)){
-   // A local pose follows its current figure. A world-directed aim was solved
-   // in the sampled basis and may only move with it until the next solve.
-   if(!s.Pose.Aiming||s.Body.GetColumn(0).Equals(body.GetColumn(0))&&
-      s.Body.GetColumn(1).Equals(body.GetColumn(1))&&s.Body.GetColumn(2).Equals(body.GetColumn(2))){
-    s.Body=body;
+     (!tracksReload||s.ObservedReload.SamePose(reloadInput)&&s.ReloadFigureVisible==reloadFigureVisible))return PlaceSample(p,s,body);
+  s.Sampling=true;
+  try{return SampleFigure(f,body,p,item,asset,s,tracksReload,reloadInput,reloadFigureVisible);}
+  catch{s.Frame=-1;throw;}
+  finally{s.Sampling=false;}
+ }
+ static State SampleFigure(FigureFrame f,Matrix4x4 body,Pawn p,Thing item,Asset asset,State s,
+  bool tracksReload,ReloadInput reloadInput,bool reloadFigureVisible){
+  if(s.SharedSample){
+   // Only a divergent nested observation needs writable part poses. A cache
+   // hit reads the completed sample without running animation callbacks again.
+   s.SharedSample=false;
+   if(s.Item==item&&s.Asset==asset){
+    s.Pose=new WeaponPose59();s.Visual=s.Visual.Fork();
+    foreach(string id in asset.Parts.Keys)s.Pose.Parts.Add(id,new WeaponPartPose59());
    }
-   return s;
   }
   s.ObservedReload=reloadInput;s.ReloadFigureVisible=reloadFigureVisible;
   if(s.Item!=item||s.Asset!=asset){
@@ -292,45 +309,46 @@ public static partial class WeaponEquipment59 {
    (asset.Data.sheathPart!=null||pose.DrawProgress<=0)?resolvedSlot:null;
   CombatWeaponPose(f,s,s.UsesResolvedMount);
   UpdateLoadedProjectile(p,s);
-  return s;
+  return PlaceSample(p,s,body);
  }
  // Native callbacks following this figure must earn their own submission.
- internal static void ObserveTakenOverFigure(FigureFrame f,bool replacedBody){
+ internal static void ObserveTakenOverFigure(FigureFrame f,bool replacedBody,Matrix4x4 body){
   if(InFigurePass(f.Pawn)){figurePass.Owner=null;figurePass.Item=null;figurePass.Drawn=false;}
 
   if(!replacedBody)return;
-  var body=DailyHands.PassengerBody(f,BodyProfile53.Root(f));
   var s=Pose(f,body);
   SharedInventoryMount.Draw(f,body);
   if(s!=null&&InFigurePass(f.Pawn)){
    figurePass.Owner=s;figurePass.Sample=s;figurePass.Item=s.Item;
   }
  }
- static EquipmentGrip? Grip(State s,string id,float radius){
+ static EquipmentGrip? Grip(State s,EquipmentPlacement placed,string id,float radius){
   if(id==null)return null;
   var g=s.Asset.Grips[id];var part=s.Pose.Parts[g.Part];if(!part.Visible)return null;
   var palm=part.BodyLocal.MultiplyVector(g.Palm).normalized;
   // Contact is scaled with the weapon; the already-measured body-local hand radius is not.
   var centre=part.BodyLocal.MultiplyPoint3x4(g.Point)-palm*(radius*g.Radius);
-  return new EquipmentGrip(s.Body.MultiplyPoint3x4(centre),s.Body.MultiplyVector(palm).normalized);
+  var root=placed.Root(s,g.Part);
+  return new EquipmentGrip(root.MultiplyPoint3x4(centre),root.MultiplyVector(palm).normalized);
  }
  internal static EquipmentGrips Resolve(FigureFrame f,Matrix4x4 body){
   var s=Pose(f,body);if(s==null)return default;
   float radius=Clothing59.HandPlacementFor(f.Pawn)?.Radius??HandPoses.RadiusFor(BodyVariants53.ForPawn(f.Pawn)??HandPoses.BaseBody);
-  var left=Grip(s,s.Pose.LeftGrip,radius);
-  if(s.Pose.LeftGripBlendTarget!=null&&left is { } from&&Grip(s,s.Pose.LeftGripBlendTarget,radius) is { } to)
+  var placed=PlacementFor(f.Pawn,s);
+  var left=Grip(s,placed,s.Pose.LeftGrip,radius);
+  if(s.Pose.LeftGripBlendTarget!=null&&left is { } from&&Grip(s,placed,s.Pose.LeftGripBlendTarget,radius) is { } to)
    left=new EquipmentGrip(Vector3.Lerp(from.Position,to.Position,s.Pose.LeftGripBlend),Vector3.Slerp(from.PalmDirection,to.PalmDirection,s.Pose.LeftGripBlend));
-  return new EquipmentGrips(s.Item,left,Grip(s,s.Pose.RightGrip,radius));
+  return new EquipmentGrips(s.Item,left,Grip(s,placed,s.Pose.RightGrip,radius));
  }
  internal static (float Left,float Right) GripWeights(Pawn pawn){
-  if(!states.TryGetValue(pawn,out var s)||s.Item==null||s.ClaimFrame!=Time.frameCount||!ReloadCurrent(pawn,s))return (1f,1f);
+  if(!TryPlacedState(pawn,out var s)||s.Item==null||s.ClaimFrame!=Time.frameCount||!ReloadCurrent(pawn,s))return (1f,1f);
   return (s.LeftOwner==s.Item?s.Pose.LeftGripWeight:1f,s.RightOwner==s.Item?s.Pose.RightGripWeight:1f);
  }
  internal static EquipmentGrips Merge(FigureFrame f,EquipmentGrips apparel,EquipmentGrips weapon){
   if(!Enabled)return apparel;
   // Existing shield/flag has first claim on the left; the primary weapon on the right.
   var left=apparel.Left??weapon.Left;var right=weapon.Right??apparel.Right;
-  var s=states.GetValue(f.Pawn,static _=>new State());s.ClaimFrame=Time.frameCount;
+  var s=StateForFigure(f.Pawn);s.ClaimFrame=Time.frameCount;
   s.LeftOwner=apparel.Left.HasValue?apparel.Item:weapon.Left.HasValue?weapon.Item:null;
   s.RightOwner=weapon.Right.HasValue?weapon.Item:apparel.Right.HasValue?apparel.Item:null;
   return new EquipmentGrips(s.RightOwner??s.LeftOwner,left,right);
@@ -388,10 +406,10 @@ public static partial class WeaponEquipment59 {
   ConfigurePartDrawing(s.Item.DrawColor,s.Block,s.Ink);
   // Body is drawn space, before floor remapping. Undo only height squash here;
   // SubmitFigureMesh applies it and the actual floor exactly once.
-  var trueBody=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*s.Body;
+  var placed=PlacementFor(pawn,s).Physical();
   foreach(var part in s.Asset.Parts){
    var pose=s.Pose.Parts[part.Key];if(!pose.Visible)continue;s.PartDraws++;
-   var matrix=trueBody*pose.BodyLocal;var p=part.Value;
+   var matrix=placed.Root(s,part.Key)*pose.BodyLocal;var p=part.Value;
    int count=s.Asset.Sprite!=null?(DrawSprite(s,matrix)?2:0):DrawPart(p,matrix,s.Block,s.Ink,pose.FrameIndex,attached:true,requireWitness:requireWitness);
    s.SurfaceDraws+=count;
    if(count==0||requireWitness&&s.Asset.Sprite==null&&count<p.HiddenAttachedSlots.Length&&count!=p.HiddenAttachedSlots.Count(hidden=>!hidden))continue;
@@ -400,24 +418,24 @@ public static partial class WeaponEquipment59 {
    if(part.Key==s.Asset.Data.sheathPart)submitted|=EquipmentVisualPart.Sheath;
   }
   if(s.Pose.Held&&s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var socket)&&s.Pose.Parts[socket.Part].Visible){
-   var m=trueBody*s.Pose.Parts[socket.Part].BodyLocal;
+   var m=placed.Root(s,socket.Part)*s.Pose.Parts[socket.Part].BodyLocal;
    Api.ReportMuzzle(pawn,s.Item,m.MultiplyPoint3x4(socket.Point),m.MultiplyPoint3x4(socket.Point-socket.Axis*.1f));
   }
-  DrawCombatEffects(pawn,s,trueBody);
+  DrawCombatEffects(pawn,s,placed);
   return submitted;
  }
  public static bool TrySocketDrawingWorld(Pawn pawn,Thing item,string id,out Vector3 point,out Vector3 axis){
   point=axis=default;
-  if(!VisualScope(pawn)||item!=pawn.equipment?.Primary||!states.TryGetValue(pawn,out var s)||s.Frame!=Time.frameCount||s.Item!=item||!ReloadCurrent(pawn,s)||!s.Asset.Sockets.TryGetValue(id,out var socket)||!s.Pose.Parts[socket.Part].Visible)return false;
-  var m=s.Body*s.Pose.Parts[socket.Part].BodyLocal;point=m.MultiplyPoint3x4(socket.Point);axis=m.MultiplyVector(socket.Axis).normalized;return true;
+  if(!VisualScope(pawn)||item!=pawn.equipment?.Primary||!TryPlacedState(pawn,out var s)||s.Frame!=Time.frameCount||s.Item!=item||!ReloadCurrent(pawn,s)||!s.Asset.Sockets.TryGetValue(id,out var socket)||!s.Pose.Parts[socket.Part].Visible)return false;
+  var m=PlacementFor(pawn,s).Root(s,socket.Part)*s.Pose.Parts[socket.Part].BodyLocal;point=m.MultiplyPoint3x4(socket.Point);axis=m.MultiplyVector(socket.Axis).normalized;return true;
  }
  public static bool TryReviewDrawingBounds(Pawn pawn,out Vector3[] points){
   points=Array.Empty<Vector3>();
-  if(!VisualScope(pawn)||!states.TryGetValue(pawn,out var s)||Time.frameCount-s.Frame>1||s.Item!=pawn.equipment?.Primary||!ReloadCurrent(pawn,s))return false;
+  if(!VisualScope(pawn)||!TryPlacedState(pawn,out var s)||Time.frameCount-s.Frame>1||s.Item!=pawn.equipment?.Primary||!ReloadCurrent(pawn,s))return false;
   var corners=new List<Vector3>();
   foreach(var part in s.Asset.Parts){
    var pose=s.Pose.Parts[part.Key];if(!pose.Visible)continue;
-   var bounds=s.Asset.Sprite==null?FrameMesh(part.Value,pose.FrameIndex).bounds:SpriteBounds(s.Asset);var matrix=s.Body*pose.BodyLocal;
+   var bounds=s.Asset.Sprite==null?FrameMesh(part.Value,pose.FrameIndex).bounds:SpriteBounds(s.Asset);var matrix=PlacementFor(pawn,s).Root(s,part.Key)*pose.BodyLocal;
    foreach(float x in new[]{bounds.min.x,bounds.max.x})foreach(float y in new[]{bounds.min.y,bounds.max.y})foreach(float z in new[]{bounds.min.z,bounds.max.z})corners.Add(matrix.MultiplyPoint3x4(new Vector3(x,y,z)));
   }
   points=corners.ToArray();return true;

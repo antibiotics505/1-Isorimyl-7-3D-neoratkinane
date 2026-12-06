@@ -37,6 +37,7 @@ public static partial class WeaponEquipment59 {
   public (Vector3 Contact,Quaternion Rotation)[] Waypoints;
  }
  sealed class StanceVisual {
+  internal StanceVisual Fork()=>(StanceVisual)MemberwiseClone();
   public int Tick=-1;public float Deploy,AimPitch,Clock=-1,AimClock=-1;
   public Vector3 AimContact;public Quaternion AimRotation;
   public Stance_Busy Stance;public int StanceTicks;

@@ -41,8 +41,8 @@ public static partial class WeaponEquipment59 {
   var item=projectileEquipment(projectile);
   // Use the actual weapon instance and a recent drawn scale, including the body
   // profile. Without a measured weapon pose retain IsoRim's native appearance.
-  if(!states.TryGetValue(pawn,out var s)||s.Item!=item||Time.frameCount-s.Frame>1||!s.Pose.Held)return null;
-  var matrix=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*s.Body*s.Pose.Parts[binding.partId].BodyLocal;
+  if(!TryPlacedState(pawn,out var s)||s.Item!=item||Time.frameCount-s.Frame>1||!s.Pose.Held)return null;
+  var matrix=PlacementFor(pawn,s).Physical().Root(s,binding.partId)*s.Pose.Parts[binding.partId].BodyLocal;
   var flight=new FlightPart{Asset=asset,Weapon=item,LaunchTick=Find.TickManager.TicksGame,
    Scale=new Vector3(matrix.MultiplyVector(Vector3.right).magnitude,matrix.MultiplyVector(Vector3.up).magnitude,matrix.MultiplyVector(Vector3.forward).magnitude)};
   projectileParts.Add(projectile,flight);return flight;

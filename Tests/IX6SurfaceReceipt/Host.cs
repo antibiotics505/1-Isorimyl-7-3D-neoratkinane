@@ -71,7 +71,16 @@ static partial class WeaponEquipment59 {
     static bool DrawSprite(State s,Matrix4x4 m)=>throw new NotSupportedException();
     static void ConfigurePartDrawing(object colour,MaterialPropertyBlock props,MaterialPropertyBlock ink){}
     static void UpdateLoadedProjectile(Pawn pawn,State s){}
+#if SURFACE_PLACEMENT
+    readonly record struct EquipmentPlacement(Matrix4x4 Body){
+        public EquipmentPlacement Physical()=>this;
+        public Matrix4x4 Root(State s,string part)=>Body;
+    }
+    static EquipmentPlacement PlacementFor(Pawn pawn,State s)=>new(s.Body);
+    static void DrawCombatEffects(Pawn pawn,State s,EquipmentPlacement placement){}
+#else
     static void DrawCombatEffects(Pawn pawn,State s,Matrix4x4 trueBody){}
+#endif
     static bool GroundPartReady(LoadedPart part)=>true;
     static bool VisualScope(Pawn p)=>true;
     static bool InScope(Pawn p)=>true;

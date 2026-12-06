@@ -277,10 +277,11 @@ public partial class PlaybackMod:Mod {
  }
  // Observe equipment after this provider has hidden the original body in the same figure pass.
  static void DrawOwnedFigure(FigureFrame frame){
-  bool replacedBody=Draw(frame);
-  if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame,replacedBody);
+  bool replacedBody=Draw(frame,out var body);
+  if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame,replacedBody,body);
  }
- static bool Draw(FigureFrame f){
+ static bool Draw(FigureFrame f,out Matrix4x4 drawnBody){
+  drawnBody=default;
   BedRest.BeginFigure(f.Pawn);
   DailyHands.BeginFigure(f.Pawn);
   if(!Ready||!Enabled||ReviewSession&&!InScope(f.Pawn))return false;
@@ -305,7 +306,7 @@ public partial class PlaybackMod:Mod {
    }
    var face=FaceLive47.Read(f.Pawn);if(face!=null&&!face.valid)face=null;
    if(f.Lying)BedRest.PrepareFigure(f,BodyProfile53.UnposedRoot(f));
-   var body=DailyHands.PassengerBody(f,BodyProfile53.Root(f));var head=HeadPose(f);FaceLive47.SetPostureGaze(face,LastPostureGaze);ElasticMotion52.Begin(f);BreastMotion54.Begin(f);
+   var body=drawnBody=DailyHands.PassengerBody(f,BodyProfile53.Root(f));var head=HeadPose(f);FaceLive47.SetPostureGaze(face,LastPostureGaze);ElasticMotion52.Begin(f);BreastMotion54.Begin(f);
    Clothing59.PrepareCartonMotion(f,body);RememberBodyFrame(f.Pawn,body);if(f.Carried)DailyHands.Passenger(f,body);
    var nx=body.MultiplyVector(Vector3.right);nx.y*=Api.HeightSquash;nx.Normalize();
    var ny=body.MultiplyVector(Vector3.up);ny.y*=Api.HeightSquash;ny.Normalize();

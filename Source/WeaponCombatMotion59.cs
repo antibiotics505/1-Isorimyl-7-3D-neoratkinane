@@ -152,7 +152,7 @@ public static partial class WeaponEquipment59 {
  }
  internal static void CombatFreeHands(FigureFrame f, Vector3 autoLeft, Vector3 autoRight,
   ref Vector3 left, ref Vector3 right, bool leftHeld, bool rightHeld) {
-  if (!CombatMotionEnabled || !VisualScope(f.Pawn) || !states.TryGetValue(f.Pawn, out var s)
+  if (!CombatMotionEnabled || !VisualScope(f.Pawn) || !TryPlacedState(f.Pawn, out var s)
       || s.Frame != Time.frameCount || !s.Pose.Held&&!s.UsesResolvedMount
       || !combatMotions.TryGetValue(f.Pawn, out var c) || c.Item != s.Item || c.Placement == null) return;
   c.HandFrame = Time.frameCount;
