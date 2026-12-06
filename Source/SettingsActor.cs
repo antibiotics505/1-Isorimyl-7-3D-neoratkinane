@@ -603,7 +603,7 @@ internal sealed class SettingsActor : IBookActorSource {
     bool CaptureSubject(PreviewPawnOwner subject,PortraitPass picture,FaceLive47.State expression,ElasticIdle52 motion,
         M4 world,bool still,int index,int tick,int w,int h,float pixel,float displayHeight,bool mayShow,V3 shotForward,float visibility=1){
         subject.SampleIdle(tick);
-        motion.Sample((float)elapsed,ElasticMotion52.Enabled,still,subject.Subject.thingIDNumber+index*37);
+        motion.SamplePrecise(elapsed,ElasticMotion52.Enabled,still,subject.Subject.thingIDNumber+index*37);
         int side=(index&1)==1?-1:1;
         bool popup=mayShow&&index<scene.VisibleBubbles;
         if(popup){
