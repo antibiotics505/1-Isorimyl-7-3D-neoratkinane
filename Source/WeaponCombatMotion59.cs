@@ -10,13 +10,19 @@ namespace RatkinFacePlaybackTest;
 public static partial class WeaponEquipment59 {
  public static bool CombatMotionEnabled => modernEquipped || GenCommandLine.CommandLineArgPassed("ratkincombat59");
  sealed class CombatMotion {
-  public Thing Item; public Map Map; public readonly WeaponCombatSignal59 Signal = new();
+  public Thing Item; public Map Map; public WeaponCombatSignal59 Signal = new();
   public Vector3 Direction = Vector3.forward, Clearance;
   public float FitTime = -1; public int MeleeTick = -1, MeleeEventTick = -1, MeleeIndex = -1;
   public HandPlacement.Result Placement; public GarmentEnvelope59[] Envelopes;
   public Vector3 LastLeft, LastRight, LeftOffset, RightOffset;
   public string LeftGrip, RightGrip; public float LeftChanged, RightChanged; public bool HandsSeen;
   public int HandFrame = -1;
+  public long ShotSequence;
+  public CombatMotion Fork(){
+   var copy=(CombatMotion)MemberwiseClone();
+   copy.Signal=Signal.Fork();
+   return copy;
+  }
  }
  static readonly ConditionalWeakTable<Pawn, CombatMotion> combatMotions = new();
  static float CombatClock=>BodyPartMotion.Clock;
@@ -47,13 +53,41 @@ public static partial class WeaponEquipment59 {
   if (!OwnsCombatBody(pawn)) return true;
   __result = false; return false;
  }
- static CombatMotion CombatFor(Pawn p, Thing item) {
-  var c = combatMotions.GetValue(p, static _ => new CombatMotion());
+ partial struct EquipmentFigurePass {internal CombatMotion Motion;}
+ static CombatMotion FigureMotion(Pawn pawn,bool create){
+  if(!InFigurePass(pawn)||!figurePass.NestedPawn){
+   if(create)return combatMotions.GetValue(pawn,static _=>new CombatMotion());
+   combatMotions.TryGetValue(pawn,out var existing);return existing;
+  }
+  combatMotions.TryGetValue(pawn,out var world);
+  if(figurePass.Motion==null){
+   var seed=world;
+   foreach(var outer in suspendedFigures){
+    if(ReferenceEquals(outer.Pawn,pawn)&&outer.Motion!=null){seed=outer.Motion;break;}
+   }
+   if(seed==null&&!create)return null;
+   figurePass.Motion=seed?.Fork()??new CombatMotion();
+  }
+  var c=figurePass.Motion;
+  // A real discharge may occur while this view is suspended. Bring only the
+  // native impulse forward; hand history, clearance and orientation stay local.
+  if(world!=null&&ReferenceEquals(c.Item,world.Item)&&c.Map==world.Map&&c.ShotSequence!=world.ShotSequence){
+   c.Signal=world.Signal.Fork();
+   c.ShotSequence=world.ShotSequence;
+  }
+  return c;
+ }
+ static CombatMotion CombatFor(Pawn p, Thing item,bool drawing=false) {
+  var c = drawing?FigureMotion(p,true):combatMotions.GetValue(p, static _ => new CombatMotion());
   if (c.Item != item || c.Map != p.Map) {
    c.Item = item; c.Map = p.Map; c.Signal.Reset(CombatClock / 60);
    c.Clearance = Vector3.zero; c.FitTime = -1; c.MeleeTick = c.MeleeEventTick = c.MeleeIndex = -1;
    c.HandsSeen = false; c.LeftGrip = c.RightGrip = null;
    c.LeftOffset = c.RightOffset = Vector3.zero; c.HandFrame = -1;
+   if(drawing&&InFigurePass(p)&&figurePass.NestedPawn&&combatMotions.TryGetValue(p,out var world)&&
+      ReferenceEquals(world.Item,item)&&world.Map==p.Map){
+    c.Signal=world.Signal.Fork();c.ShotSequence=world.ShotSequence;
+   }
   }
   return c;
  }
@@ -65,8 +99,8 @@ public static partial class WeaponEquipment59 {
   float rise = Mathf.Clamp(motion?.AttackAngles.magnitude ?? 2, 1, 7);
   // Bows use the same impulse path with a lighter stock/string response.
   float weight = asset.Data.projectile != null || asset.Sprite?.Kind=="bow" ? .3f : 1;
-  c.Signal.Shot(Find.TickManager.TicksGame, CombatClock / 60,
-   travel * weight, rise * weight, travel * .22f * weight);
+  if(c.Signal.Shot(Find.TickManager.TicksGame, CombatClock / 60,
+   travel * weight, rise * weight, travel * .22f * weight))c.ShotSequence++;
  }
  // Applied before ElasticMotion52.Begin and BreastMotion54.Begin. Both sample
  // this same root; no second chest oscillator or changes to accepted tuning.
@@ -78,10 +112,10 @@ public static partial class WeaponEquipment59 {
   if (asset==null
       || !f.BodyShown || f.Lying || f.Carried || f.Dead || p.jobs?.curDriver?.asleep == true
       || p.CurJob?.def.neverShowWeapon == true || p.carryTracker?.CarriedThing != null) {
-   if (combatMotions.TryGetValue(p, out var old)) { old.Item = null; old.Signal.Reset(CombatClock / 60); }
+   if (FigureMotion(p,false) is {} old) { old.Item = null; old.Signal.Reset(CombatClock / 60); }
    return root;
   }
-  var c = CombatFor(p, item); float clock = CombatClock, now = clock / 60;
+  var c = CombatFor(p, item,drawing:true); float clock = CombatClock, now = clock / 60;
   c.Signal.Advance(now);
   if (p.stances?.curStance is Stance_Busy busy && MatchesWeapon(busy.verb, item)) {
    if (busy.focusTarg.IsValid) {
@@ -104,7 +138,7 @@ public static partial class WeaponEquipment59 {
  const float GripContactBlendTicks=6f;
  static void CombatWeaponPose(FigureFrame f, State s, bool mounted) {
   if (!CombatMotionEnabled || !VisualScope(f.Pawn)) return;
-  var pose = s.Pose; var c = CombatFor(f.Pawn, s.Item); float now = CombatClock / 60;
+  var pose = s.Pose; var c = CombatFor(f.Pawn, s.Item,drawing:true); float now = CombatClock / 60;
   c.Signal.Advance(now);
   if (!pose.Parts[s.Asset.Data.mainPart].Visible) { c.Clearance = Vector3.zero; c.FitTime = now; return; }
   var root = pose.RootBodyLocal; var main = s.Asset.Grips["main"];
@@ -154,7 +188,7 @@ public static partial class WeaponEquipment59 {
   ref Vector3 left, ref Vector3 right, bool leftHeld, bool rightHeld) {
   if (!CombatMotionEnabled || !VisualScope(f.Pawn) || !TryPlacedState(f.Pawn, out var s)
       || s.Frame != Time.frameCount || !s.Pose.Held&&!s.UsesResolvedMount
-      || !combatMotions.TryGetValue(f.Pawn, out var c) || c.Item != s.Item || c.Placement == null) return;
+      || FigureMotion(f.Pawn,false) is not {} c || c.Item != s.Item || c.Placement == null) return;
   c.HandFrame = Time.frameCount;
   float weight = s.Pose.State == WeaponState59.Combat ? .65f : .15f;
   weight *= Mathf.SmoothStep(0, 1, s.Pose.DrawProgress);

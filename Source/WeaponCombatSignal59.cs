@@ -7,6 +7,7 @@ internal sealed class WeaponCombatSignal59 {
  float kickVelocity, riseVelocity, bodyVelocity, leanVelocity, time = -1;
  int lastShot = -1;
  public int Shots { get; private set; }
+ internal WeaponCombatSignal59 Fork()=>(WeaponCombatSignal59)MemberwiseClone();
  public void Reset(float now) {
   Kick = Rise = Body = Lean = kickVelocity = riseVelocity = bodyVelocity = leanVelocity = 0;
   time = now; lastShot = -1; Shots = 0;
