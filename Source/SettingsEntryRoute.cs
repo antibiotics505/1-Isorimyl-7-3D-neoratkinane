@@ -26,9 +26,9 @@ public static class SettingsEntryRoute {
                 TryOpenFromOrigin(stack,Origin);
             }
         }
-        static string package,label;
+        static Mod installedOwner;
         internal static void Install(Mod owner){
-            if(package!=null)return;
+            if(installedOwner!=null)return;
             try{
                 var assembly=System.Array.Find(System.AppDomain.CurrentDomain.GetAssemblies(),a=>a.GetName().Name==VefAssembly);
                 var settingsType=assembly?.GetType("ModSettingsFramework.Page_ModsConfig_DoModInfo_Transpiler",false);
@@ -38,8 +38,7 @@ public static class SettingsEntryRoute {
                 if(method==null)return;
                 var harmony=new HarmonyLib.Harmony("rimmod.ratkin.settings.vef");
                 harmony.Patch(method,postfix:new HarmonyLib.HarmonyMethod(typeof(VefMenu),nameof(Append)));
-                label="ModOptions".Translate()+" · "+owner.SettingsCategory();
-                package=owner.Content.PackageIdPlayerFacing;
+                installedOwner=owner;
             }catch(System.Exception e){
                 Verse.Log.Warning("[Ratkin settings] Optional VEF menu adapter: "+e.Message);
             }
@@ -47,8 +46,9 @@ public static class SettingsEntryRoute {
         internal static bool Matches(string actual,string target)=>target!=null&&string.Equals(actual,target,System.StringComparison.OrdinalIgnoreCase);
 
         static void Append(System.Collections.Generic.List<FloatMenuOption> __0,ModMetaData __1,RimWorld.Page_ModsConfig __2){
-            if(__0==null||__1==null||__2==null||!HasAuthoredPage||!Matches(__1.PackageIdPlayerFacing,package))return;
+            if(__0==null||__1==null||__2==null||!HasAuthoredPage||!Matches(__1.PackageIdPlayerFacing,installedOwner?.Content.PackageIdPlayerFacing))return;
             if(__0.Exists(option=>option.action?.Target is OriginAction item&&ReferenceEquals(item.Origin,__2)))return;
+            var label="ModOptions".Translate()+" · "+installedOwner.SettingsCategory();
             __0.Add(new FloatMenuOption(label,new OriginAction(__2).Open));
         }
     }
