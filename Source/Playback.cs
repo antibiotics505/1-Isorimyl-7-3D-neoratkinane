@@ -277,14 +277,18 @@ public partial class PlaybackMod:Mod {
  }
  // Observe equipment after this provider has hidden the original body in the same figure pass.
  static void DrawOwnedFigure(FigureFrame frame){
-  Draw(frame);
-  if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame);
+  bool replacedBody=Draw(frame,out var body);
+  if(WeaponEquipment59.Enabled)WeaponEquipment59.ObserveTakenOverFigure(frame,replacedBody,body);
  }
- static void Draw(FigureFrame f){
-  if(!Ready||!Enabled||ReviewSession&&!InScope(f.Pawn))return;
+ static bool Draw(FigureFrame f,out Matrix4x4 drawnBody){
+  drawnBody=default;
+  BedRest.BeginFigure(f.Pawn);
+  DailyHands.BeginFigure(f.Pawn);
+  if(!Ready||!Enabled||ReviewSession&&!InScope(f.Pawn))return false;
+  bool replacedBody=false;
   try{
-   if(BodyProfile53.Enabled&&!BodyProfile53.Read(f.Pawn).Ready)return;
-   if(!Clothing59.CanDraw(f.Pawn))return;
+   if(BodyProfile53.Enabled&&!BodyProfile53.Read(f.Pawn).Ready)return false;
+   if(!Clothing59.CanDraw(f.Pawn))return false;
    using var ownedShadow=FaceSelfShadowOwners.Enter(f.Pawn);
    HeadwearRuntime59.Begin(f);
    var tailState=TailRuntime.Requested?TailSourceVisibility.Read(f):null;
@@ -295,11 +299,14 @@ public partial class PlaybackMod:Mod {
     state=state with {FitValidated=EarAssetCatalog.HasFit(f.Pawn),GearAdapted=Clothing59.HeadgearAdapted(f.Pawn),GearShown=state.GearShown&&!Clothing59.SkipsHead(f.Pawn)};
     var route=EarVisibilityPolicy.Resolve(state);EarAssetCatalog.LastRoute[f.Pawn.thingIDNumber]=route;
     earSides=EarVisibilityPolicy.DrawSides(state);EarAssetCatalog.LastDrawn[f.Pawn.thingIDNumber]=earSides;
-    if(route==EarRenderRoute.OriginalRenderer&&(state.ForeignRendererClaimsPawn||!state.PawnInWorld))return;
+    // Head and addons are claimed together below. Preserve the host figure when
+    // its visible addon cannot be identified, even if the authored fit exists.
+    if(route==EarRenderRoute.OriginalRenderer&&
+       (state.ForeignRendererClaimsPawn||!state.PawnInWorld||!state.HeadSuppressed&&!state.SourceKnown))return false;
    }
    var face=FaceLive47.Read(f.Pawn);if(face!=null&&!face.valid)face=null;
    if(f.Lying)BedRest.PrepareFigure(f,BodyProfile53.UnposedRoot(f));
-   var body=DailyHands.PassengerBody(f,BodyProfile53.Root(f));var head=HeadPose(f);FaceLive47.SetPostureGaze(face,LastPostureGaze);ElasticMotion52.Begin(f);BreastMotion54.Begin(f);
+   var body=drawnBody=DailyHands.PassengerBody(f,BodyProfile53.Root(f));var head=HeadPose(f);FaceLive47.SetPostureGaze(face,LastPostureGaze);ElasticMotion52.Begin(f);BreastMotion54.Begin(f);
    Clothing59.PrepareCartonMotion(f,body);RememberBodyFrame(f.Pawn,body);if(f.Carried)DailyHands.Passenger(f,body);
    var nx=body.MultiplyVector(Vector3.right);nx.y*=Api.HeightSquash;nx.Normalize();
    var ny=body.MultiplyVector(Vector3.up);ny.y*=Api.HeightSquash;ny.Normalize();
@@ -324,6 +331,7 @@ public partial class PlaybackMod:Mod {
    var focus=(body*head).MultiplyPoint3x4(new Vector3(0,.91f,0));
    var emoteAnchor=focus;RatkinEmotes.BeginHead(face);focus.y*=Api.HeightSquash;FaceFocus[f.Pawn.thingIDNumber]=focus;if(f.Lying)BedRest.MeasureHead(f.Pawn,focus,body,head);
    f.Hide(FigureParts.Head|FigureParts.Face|FigureParts.Hair|FigureParts.Beard|FigureParts.Headgear|FigureParts.EyeWear|FigureParts.MouthWear|FigureParts.Body|FigureParts.Clothes|FigureParts.Gear|FigureParts.Legs|FigureParts.Shield|FigureParts.Addons);
+   replacedBody=true;
    DisplayScale54.MarkDraw(f.Pawn);DisplayScale54.ChildPose(f,body);DisplayScale54.BabyPose(f,body);
    int unsupported=UnsupportedParts.For(f.Pawn);
    var bodyVariant53=BodyVariants53.ForPawn(f.Pawn);
@@ -396,6 +404,7 @@ public partial class PlaybackMod:Mod {
    if(tailState!=null)TailRuntime.Draw(f,tailState,silhouette,hairProperties,hairOutlineProperties,ShowCharacterOutline);
    DrawCalls++;DrawByPawn.TryGetValue(f.Pawn.thingIDNumber,out int num);DrawByPawn[f.Pawn.thingIDNumber]=num+1;
   }catch(Exception e){AssetCompatibility.Fault("figure",f.Pawn.def.defName,e);}
+  return replacedBody;
  }
 }
 

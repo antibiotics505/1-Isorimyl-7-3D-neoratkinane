@@ -11,7 +11,7 @@ namespace RatkinFacePlaybackTest;
 // Native jobs own item transfers, timing and cancellation. These spheres convey
 // support and contact through their positions; there is no finger/wrist gesture.
 static class CarryWearHands {
- enum Contact { None, Carry, Wear }
+ enum Contact { None, PickupReach, Carry, Wear }
  sealed class State {
   public JobDriver Wear;public int WearToil,WearDuration,WearTick=-1;
   public Thing Item;public Vector3 Size,Offset,Left,Right,Hold,SideLeft,SideRight;public LooseApparel59.PickupContact UnderLeft,UnderRight;public bool Rotated,Valid,ClothContacts,Sprite;
@@ -37,11 +37,11 @@ static class CarryWearHands {
      !ReferenceEquals(s.Item,pawn.carryTracker?.CarriedThing))return false;
   hold=s.Hold;return true;
  }
- public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,ref Vector3 left,ref Vector3 right,bool dailyItem=false){
+ public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,ref Vector3 left,ref Vector3 right,bool otherOwner){
   LastKind="none";LastProgress=LastWeight=0;
   var p=f.Pawn;var s=states.GetOrCreateValue(p);int style=Style(p);
   s.Frame=-1;
-  if(dailyItem||WeaponEquipment59.OwnsCarried(f,body)){
+  if(otherOwner){
    s.Weight=0;s.Item=null;s.Kind="none";s.Committed=Contact.None;return false;
   }
   var attachedItem=p.carryTracker?.CarriedThing;
@@ -86,7 +86,10 @@ static class CarryWearHands {
      s.Size=new(half.x*2,model.maxY*k,half.z*2);
     }else{
      var g=item.Graphic;var mat=g?.MatSingleFor(item);var solid=mat==null?null:spriteFor.Invoke(null,new object[]{mat});
-     if(solid==null)s.Valid=false;
+     if(solid==null){
+      // A carried graphic may become available after the first figure draw.
+      s.Item=null;s.Valid=false;
+     }
      else{
       var b=((Mesh)spriteSides.GetValue(solid)).bounds;var draw=g.drawSize;
       s.Size=new(b.size.x*draw.x*.8f,Mathf.Clamp(Forms.ItemThickness(item.def),.04f,.2f),b.size.y*draw.y*.8f);
@@ -100,7 +103,8 @@ static class CarryWearHands {
   if(item==null)s.Item=null;
   s.Lower=Mathf.MoveTowards(s.Lower,carry?lower:0,dt*4);
   bool attached=carry&&attachedItem!=null;
-  var contact=attached?Contact.Carry:!carry&&wear?Contact.Wear:Contact.None;
+  // An interrupted reach must release its hands even before the item changes owner.
+  var contact=attached?Contact.Carry:carry?Contact.PickupReach:wear?Contact.Wear:Contact.None;
   float targetWeight=carry&&!attached?reach:wear||attached?1f:0f;
   // The item is already submitted at the hold anchor after a native pickup.
   // Between ticks, a committed change can also end a paused grip or wear pose.

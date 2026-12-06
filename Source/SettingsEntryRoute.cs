@@ -26,9 +26,9 @@ public static class SettingsEntryRoute {
                 TryOpenFromOrigin(stack,Origin);
             }
         }
-        static string package,label;
+        static Mod installedOwner;
         internal static void Install(Mod owner){
-            if(package!=null)return;
+            if(installedOwner!=null)return;
             try{
                 var assembly=System.Array.Find(System.AppDomain.CurrentDomain.GetAssemblies(),a=>a.GetName().Name==VefAssembly);
                 var settingsType=assembly?.GetType("ModSettingsFramework.Page_ModsConfig_DoModInfo_Transpiler",false);
@@ -38,8 +38,7 @@ public static class SettingsEntryRoute {
                 if(method==null)return;
                 var harmony=new HarmonyLib.Harmony("rimmod.ratkin.settings.vef");
                 harmony.Patch(method,postfix:new HarmonyLib.HarmonyMethod(typeof(VefMenu),nameof(Append)));
-                label="ModOptions".Translate()+" · "+owner.SettingsCategory();
-                package=owner.Content.PackageIdPlayerFacing;
+                installedOwner=owner;
             }catch(System.Exception e){
                 Verse.Log.Warning("[Ratkin settings] Optional VEF menu adapter: "+e.Message);
             }
@@ -47,8 +46,9 @@ public static class SettingsEntryRoute {
         internal static bool Matches(string actual,string target)=>target!=null&&string.Equals(actual,target,System.StringComparison.OrdinalIgnoreCase);
 
         static void Append(System.Collections.Generic.List<FloatMenuOption> __0,ModMetaData __1,RimWorld.Page_ModsConfig __2){
-            if(__0==null||__1==null||__2==null||!HasAuthoredPage||!Matches(__1.PackageIdPlayerFacing,package))return;
+            if(__0==null||__1==null||__2==null||!HasAuthoredPage||!Matches(__1.PackageIdPlayerFacing,installedOwner?.Content.PackageIdPlayerFacing))return;
             if(__0.Exists(option=>option.action?.Target is OriginAction item&&ReferenceEquals(item.Origin,__2)))return;
+            var label="ModOptions".Translate()+" · "+installedOwner.SettingsCategory();
             __0.Add(new FloatMenuOption(label,new OriginAction(__2).Open));
         }
     }
@@ -74,9 +74,10 @@ public static class SettingsEntryRoute {
         return route.CurrentIn(stack,(s,w)=>s.IsOpen(w)) is not IndependentPage settings ||
             !ReferenceEquals(settings.Origin,__instance);
     }
-    static Window CreatePage(Window origin){
+    static Window CreatePage(Window origin)=>StartSession() is {} page ? new IndependentPage(page,origin) : null;
+    static ISettingsPageSession StartSession(){
         OpenRequestTicks=System.Diagnostics.Stopwatch.GetTimestamp();
-        try{return new IndependentPage(openSession(),origin);}
+        try{return openSession();}
         catch(Exception e) when(e is not UnityEngine.ExitGUIException){
             Log.Warning("[Ratkin settings] Could not start the settings renderer: "+e);
             return null;
@@ -88,7 +89,7 @@ public static class SettingsEntryRoute {
         openSession=sessionFactory;
     }
     sealed class IndependentPage : Window {
-        readonly ISettingsPageSession session;
+        ISettingsPageSession session;
         bool closed;
         internal readonly Window Origin;
         internal IndependentPage(ISettingsPageSession page,Window origin){
@@ -99,6 +100,15 @@ public static class SettingsEntryRoute {
         }
         public override Vector2 InitialSize => session.Size;
         public override void WindowOnGUI(){
+            if(!closed&&session is ISettingsOpeningViewport opening&&opening.TryFitOpening(out var bounds,out bool reopen)){
+                if(reopen){
+                    var next=StartSession();
+                    if(next==null){Close();return;}
+                    opening.RetireForViewport(next);
+                    session=next;
+                }
+                windowRect=bounds;
+            }
             if(!closed&&session is IAdaptivePageViewport responsive&&
                responsive.TryReadWindowBounds(windowRect,out var fitted))
                 windowRect=fitted;
@@ -127,6 +137,10 @@ public static class SettingsEntryRoute {
 }
 internal interface ISettingsCancelHandler {
     bool Cancel(); // True requests dismissal of this window; otherwise its focused editor handles the key.
+}
+internal interface ISettingsOpeningViewport {
+    bool TryFitOpening(out Rect bounds,out bool reopen);
+    void RetireForViewport(ISettingsPageSession next);
 }
 internal interface IAdaptivePageViewport {
     bool TryReadWindowBounds(Rect current,out Rect desired);

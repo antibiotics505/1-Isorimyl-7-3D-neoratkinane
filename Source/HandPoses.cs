@@ -98,7 +98,20 @@ static class HandPoses {
    seen=true;
   }
  }
+ [ThreadStatic] static bool drawingHands;
  public static void Draw(FigureFrame f,Matrix4x4 body,MaterialPropertyBlock colour){
+  bool nested=drawingHands;
+  var previous=(LastPose,LastLeft,LastRight);
+  drawingHands=true;
+  try{DrawHands(f,body,colour);}
+  finally{
+   drawingHands=nested;
+   // Carry, daily actions and optional grip providers inspect the current sample
+   // as it changes. Return that exact in-flight sample to the outer callback.
+   if(nested)(LastPose,LastLeft,LastRight)=previous;
+  }
+ }
+ static void DrawHands(FigureFrame f,Matrix4x4 body,MaterialPropertyBlock colour){
   if(!PlaybackMod.ShowHands||!f.BodyShown||BabyBody58.IsBaby(f.Pawn))return;
   var placement=Clothing59.HandPlacementFor(f.Pawn);
   if(placement==null){
@@ -119,10 +132,12 @@ static class HandPoses {
   }
   var driver=f.Pawn.jobs?.curDriver;
   var action=!PlaybackMod.DailyActive||driver==null||f.Carried||f.Dead||!f.Pawn.Spawned?DailyHands.Act.None:DailyHands.Select(f.Pawn,WorkToolHands.currentToil(driver));
-  bool gripped=CarryWearHands.Apply(f,placement,body,ref LastLeft,ref LastRight,DailyHands.OwnsItem(action));
+  bool weaponOwnsLoad=f.Pawn.carryTracker?.CarriedThing!=null&&WeaponEquipment59.OwnsCarried(f,body);
+  bool gripped=CarryWearHands.Apply(f,placement,body,ref LastLeft,ref LastRight,weaponOwnsLoad||DailyHands.OwnsItem(action));
   bool leftHeld=false,rightHeld=false;
-  bool working=PlaybackMod.DailyActive&&WorkToolHands.Apply(f,placement,body,gripped||CarryWearHands.LastWeight>0,ref LastLeft,ref LastRight);
-  bool daily=PlaybackMod.DailyActive&&DailyHands.Apply(f,placement,body,action,working||gripped||CarryWearHands.LastWeight>0,ref LastLeft,ref LastRight);
+  bool handsBusy=weaponOwnsLoad||gripped||CarryWearHands.LastWeight>0;
+  bool working=PlaybackMod.DailyActive&&WorkToolHands.Apply(f,placement,body,handsBusy,ref LastLeft,ref LastRight);
+  bool daily=PlaybackMod.DailyActive&&DailyHands.Apply(f,placement,body,action,working||handsBusy,ref LastLeft,ref LastRight);
   working|=daily;
   if(!working)EquipmentHands.Apply(f,body,ref LastLeft,ref LastRight,out leftHeld,out rightHeld);
   gripped|=working;
@@ -132,15 +147,20 @@ static class HandPoses {
      hidesIdleHands,gripped||leftHeld||rightHeld||f.Crawling||CarryWearHands.LastWeight>0||
      !f.Dead&&!f.Carried&&(action!=DailyHands.Act.None||f.Pawn.carryTracker?.CarriedThing!=null)))return;
   skin.SetFloat("_SkinMode",PlaybackMod.SkinMode);skin.SetFloat("_SkinLightMode",PlaybackMod.SkinLightMode);
+  int unsupported=UnsupportedParts.For(f.Pawn),submittedHands=0;
   for(int i=0;i<4;i++){
-   if((UnsupportedParts.For(f.Pawn) & (i<2?1:2))!=0)continue;
+   int hand=i<2?1:2;
+   if((unsupported&hand)!=0)continue;
    bool shell=(i&1)==1;if(shell&&!PlaybackMod.ShowCharacterOutline)continue;
    var target=i<2?LastLeft:LastRight;
    var matrix=body*Matrix4x4.Translate(target)*Matrix4x4.Scale(Vector3.one*((shell?shellScale:1)*placement.Scale))*Matrix4x4.Translate(-centres[i]);
    if(i==2)WeaponEquipment59.ObserveDrawnRightHand(f.Pawn,matrix.MultiplyPoint3x4(centres[i]));
    var block=shell?PlaybackMod.SkinOutlineProperties:colour;
    if(gripped||(i<2?leftHeld:rightHeld)){block.SetVector("_Elastic52",FaceSelfShadowOwners.Pack(Vector4.zero));Graphics.DrawMesh(hands[i].mesh,matrix,shell?outline:skin,0,null,0,block);}
-   else ElasticMotion52.Draw(hands[i].mesh,matrix,shell?outline:skin,0,null,0,block);Draws++;
+   else ElasticMotion52.Draw(hands[i].mesh,matrix,shell?outline:skin,0,null,0,block);
+   Draws++;
+   if(!shell)submittedHands|=hand;
   }
+  if(daily)DailyHands.ConfirmHold(f.Pawn,submittedHands);
  }
 }

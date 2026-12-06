@@ -16,11 +16,30 @@ public static partial class WeaponEquipment59 {
   public float Flash=-1, FlashScale=1, LastTime=-1; public Material FlashMaterial;
   public readonly Vector3[] Base=new Vector3[12],Tip=new Vector3[12];
   public readonly float[] Times=new float[12]; public int Count;
-  public Mesh Ribbon; public readonly Vector3[] Vertices=new Vector3[24];
+  public RibbonUpload Ribbon,UploadedRibbon;
+  public List<RibbonUpload> ExtraRibbons;
+  public int MeshFrame=-1,MeshesUsed,HistoryVersion,UploadedVersion;
+  public float UploadedAt;
+  public readonly Vector3[] Vertices=new Vector3[24];
   public readonly Color[] Colours=new Color[24];
   public readonly Vector2[] Uv=new Vector2[24];
   public readonly MaterialPropertyBlock Block=new();
   public int RibbonDraws,FlashDraws,DistortionDraws,FlameDraws;
+ }
+ // Each upload owns the heat parameters that vary with its sampled fade.
+ sealed class RibbonUpload {
+  public readonly Mesh Mesh;public Vector3 Pivot;
+  public readonly MaterialPropertyBlock Heat=new();
+  public static readonly MaterialPropertyBlock Light=CreateLight();
+  public RibbonUpload(Mesh mesh){
+   Mesh=mesh;Heat.SetColor(fxSecond,Color.white);Heat.SetFloat(fxDistortion,.022f);
+  }
+  static MaterialPropertyBlock CreateLight(){
+   var block=new MaterialPropertyBlock();
+   block.SetColor(fxSecond,Color.white);block.SetFloat(fxDistortion,.022f);
+   block.SetColor(fxColour,new Color(CombatTrailBrightness,CombatTrailBrightness,CombatTrailBrightness,1));
+   return block;
+  }
  }
  sealed class CombatTracer { public Color Colour; public int DrawFrame=-1,Draws; }
  static readonly Dictionary<Pawn,CombatFx> combatFx=new();
@@ -60,12 +79,17 @@ public static partial class WeaponEquipment59 {
   }
   fx.Seen=Time.frameCount;return fx;
  }
+ // A second view may project a live effect, but cannot replace the pawn's
+ // primary effect owner. A real discharge from a temporary item stays native.
+ static CombatFx NestedEffectHistory(Pawn pawn,Thing item)=>
+  combatFx.TryGetValue(pawn,out var fx)&&ReferenceEquals(fx.Item,item)&&ReferenceEquals(fx.Map,pawn.Map)?fx:null;
  static bool CombatFlashPrefix(Map map,FleckDef fleck,float scale,Verb verb) {
-  if(!CombatEffectsEnabled||verb?.CasterPawn is not {} p||!OwnsCombatBody(p)
-     ||!states.TryGetValue(p,out var s)||s.Asset.Sprite?.Kind is "bow" or "thrown"||s.Asset.Data.projectile!=null
-     ||s.Item!=verb.EquipmentSource||!s.Pose.Held
-     ||!s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var socket)||!s.Pose.Parts[socket.Part].Visible)return true;
-  var fx=FxFor(p,s.Item);int tick=Find.TickManager.TicksGame;
+  if(!CombatEffectsEnabled||verb?.CasterPawn is not {} p||!CombatMotionEnabled||
+     !ReferenceEquals(map,p.Map)||!TryPresentation(p,verb.EquipmentSource,out var shown)||!shown.Held||!shown.HasMuzzle||
+     shown.Asset.Sprite?.Kind is "bow" or "thrown"||shown.Asset.Data.projectile!=null)return true;
+  var fx=InFigurePass(p)&&figurePass.NestedPawn?NestedEffectHistory(p,shown.Item):FxFor(p,shown.Item);
+  if(fx==null)return true;
+  int tick=Find.TickManager.TicksGame;
   if(fx.FlashTick!=tick) {
    fx.FlashTick=tick;fx.Flash=CombatClock/60;fx.FlashScale=Mathf.Clamp(scale,.2f,1.1f);
    fx.FlashMaterial=fleck.graphicData.Graphic.MatSingle;
@@ -74,10 +98,11 @@ public static partial class WeaponEquipment59 {
   Projectiles.Flashes++;Projectiles.LastFlasher=p;return false;
  }
  static void CombatProjectileFx(Projectile p) {
-  if(!CombatEffectsEnabled||p.Launcher is not Pawn pawn||!OwnsCombatBody(pawn)
+  if(!CombatEffectsEnabled||p.Launcher is not Pawn pawn||!CombatMotionEnabled
+     ||!TryPresentation(pawn,projectileEquipment(p),out var shown)||!shown.Held
      ||p.def.projectile.flyOverhead||p.def.projectile.spinRate!=0)return;
-  var asset=CombatAsset(pawn,projectileEquipment(p));
-  if(asset==null||asset.Data.projectile!=null||asset.Sprite?.Kind is "bow" or "thrown")return;
+  var asset=shown.Asset;
+  if(asset.Data.projectile!=null||asset.Sprite?.Kind is "bow" or "thrown")return;
   combatTracers.Add(p,new(){Colour=p.EquipmentDef?.GetModExtension<WeaponSpriteOverride59>()?.tracerColor
    ??WeaponSpriteOverride59.DefaultTracerColor});
  }
@@ -111,58 +136,93 @@ public static partial class WeaponEquipment59 {
   ("trailBase","bladeTip"),("trailBase","tip"),("blade_trail_base","blade_trail_tip"),
   ("blade_trail_base","melee_tip"),("trailLower","trailUpper"),("trailHeel","trailTip"),
   ("trailBottom","trailTop"),("trailLeft","trailRight")};
- static void DrawCombatEffects(Pawn pawn,State s,Matrix4x4 trueBody) {
+ static void DrawCombatEffects(Pawn pawn,State s,EquipmentPlacement placed,PresentedEquipment shown) {
   if(!CombatEffectsEnabled||!OwnsCombatBody(pawn))return;
+  bool nested=InFigurePass(pawn)&&figurePass.NestedPawn;
   if(!s.Pose.Held||pawn.Dead||pawn.Downed||pawn.jobs?.curDriver?.asleep==true) {
-   if(combatFx.TryGetValue(pawn,out var previous)){previous.Count=0;previous.Flash=-1;}return;
+   if(!nested&&combatFx.TryGetValue(pawn,out var previous)){previous.Count=0;previous.Flash=-1;}return;
   }
-  var fx=FxFor(pawn,s.Item);float now=CombatClock/60;
-  float age=now-fx.Flash;
-  if(fx.Flash>=0&&MuzzleVisible(age)&&s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var muzzle)
-     &&s.Pose.Parts[muzzle.Part].Visible) {
-   var m=trueBody*s.Pose.Parts[muzzle.Part].BodyLocal;
+  var fx=nested?NestedEffectHistory(pawn,s.Item):FxFor(pawn,s.Item);
+  float now=CombatClock/60,age=now-(fx?.Flash??-1);
+  if(fx!=null&&fx.Flash>=0&&MuzzleVisible(age)&&s.Asset.Sockets.TryGetValue(s.Pose.MuzzleSocket,out var muzzle)
+     &&shown.Parts.ContainsKey(muzzle.Part)) {
+   var m=placed.Root(s,muzzle.Part)*s.Pose.Parts[muzzle.Part].BodyLocal;
    MuzzleRay(m,muzzle,out var at,out var axis);
    DrawMuzzleFlash(age,fx.FlashScale,at,axis,View3D.Forward,fx.FlashMaterial,flameMaterial,fx.Block,SubmitMapCard);
    fx.FlashDraws++;
   }
   bool swinging=s.Pose.ActiveVerb?.verbProps.IsMeleeAttack==true
    &&s.Pose.AttackProgress is >=.18f and <=.72f;
-  if(TrailSockets(s.Asset,out var rootSocket,out var tipSocket)) {
-   if(s.Pose.AttackTick>=0&&fx.Attack!=s.Pose.AttackTick||now<fx.LastTime||now-fx.LastTime>.2f)fx.Count=0;
-   if(s.Pose.AttackTick>=0)fx.Attack=s.Pose.AttackTick;
-   if(swinging&&(fx.Count==0||now-fx.Times[fx.Count-1]>=1f/120f)
-      &&s.Pose.Parts[rootSocket.Part].Visible&&s.Pose.Parts[tipSocket.Part].Visible) {
-    var a=(trueBody*s.Pose.Parts[rootSocket.Part].BodyLocal).MultiplyPoint3x4(rootSocket.Point);
-    var b=(trueBody*s.Pose.Parts[tipSocket.Part].BodyLocal).MultiplyPoint3x4(tipSocket.Point);
-    if(fx.Count==12){Array.Copy(fx.Base,1,fx.Base,0,11);Array.Copy(fx.Tip,1,fx.Tip,0,11);Array.Copy(fx.Times,1,fx.Times,0,11);fx.Count--;}
-    fx.Base[fx.Count]=a;fx.Tip[fx.Count]=b;fx.Times[fx.Count++]=now;
+  if(fx!=null&&TrailSockets(s.Asset,out var rootSocket,out var tipSocket)) {
+   // The history advances with animation in its sampled world coordinates.
+   // Reproject the entire sweep together when a second figure draws it here.
+   var sampledBody=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*s.Body;
+   if(!nested){
+    if(s.Pose.AttackTick>=0&&fx.Attack!=s.Pose.AttackTick||now<fx.LastTime||now-fx.LastTime>.2f)fx.Count=0;
+    if(s.Pose.AttackTick>=0)fx.Attack=s.Pose.AttackTick;
+    if(swinging&&(fx.Count==0||now-fx.Times[fx.Count-1]>=1f/120f)
+       &&shown.Parts.ContainsKey(rootSocket.Part)&&shown.Parts.ContainsKey(tipSocket.Part)) {
+     var a=(sampledBody*s.Pose.Parts[rootSocket.Part].BodyLocal).MultiplyPoint3x4(rootSocket.Point);
+     var b=(sampledBody*s.Pose.Parts[tipSocket.Part].BodyLocal).MultiplyPoint3x4(tipSocket.Point);
+     if(fx.Count==12){Array.Copy(fx.Base,1,fx.Base,0,11);Array.Copy(fx.Tip,1,fx.Tip,0,11);Array.Copy(fx.Times,1,fx.Times,0,11);fx.Count--;}
+     fx.Base[fx.Count]=a;fx.Tip[fx.Count]=b;fx.Times[fx.Count++]=now;fx.HistoryVersion++;
+    }
+    fx.LastTime=now;
    }
-   fx.LastTime=now;
-   if(fx.Count>1&&now-fx.Times[fx.Count-1]<CombatTrailLifetime)DrawCombatRibbon(fx,now);
+   bool currentAttack=s.Pose.AttackTick<0||s.Pose.AttackTick==fx.Attack;
+   if(currentAttack&&fx.Count>1&&now-fx.Times[fx.Count-1] is >=0 and <CombatTrailLifetime){
+    var bladeRoot=placed.Root(s,tipSocket.Part);
+    var projection=bladeRoot==sampledBody?Matrix4x4.identity:bladeRoot*sampledBody.inverse;
+    DrawCombatRibbon(fx,now,projection);
+   }
   }
   // Decorative flame follows the authored region during native melee only.
   // It does not create Fire things or repeat the weapon's actual Burn damage.
-  if(swinging&&s.Asset.Sockets.TryGetValue("flame_effect_region",out var flame)) {
-   var m=trueBody*s.Pose.Parts[flame.Part].BodyLocal;var at=m.MultiplyPoint3x4(flame.Point);
-   var along=m.MultiplyVector(flame.Axis).normalized;
+  if(swinging&&s.Asset.Sockets.TryGetValue("flame_effect_region",out var flame)&&shown.Parts.ContainsKey(flame.Part)) {
+   var m=placed.Root(s,flame.Part)*s.Pose.Parts[flame.Part].BodyLocal;var at=m.MultiplyPoint3x4(flame.Point);
+   var along=m.MultiplyVector(flame.Axis).normalized;var block=fx?.Block??tracerBlock;
    for(int i=0;i<3;i++) {
     float wave=.5f+.5f*Mathf.Sin(now*37+i*2.1f);
-    fx.Block.SetColor(fxColour,new Color(1,.8f,.48f,.65f+wave*.25f));
-    FxCard(at+along*((i-1)*.13f)+Vector3.up*.06f,Vector3.up,.14f,.18f+wave*.12f,flameMaterial,fx.Block);fx.FlameDraws++;
+    block.SetColor(fxColour,new Color(1,.8f,.48f,.65f+wave*.25f));
+    FxCard(at+along*((i-1)*.13f)+Vector3.up*.06f,Vector3.up,.14f,.18f+wave*.12f,flameMaterial,block);if(fx!=null)fx.FlameDraws++;
    }
   }
  }
- static void DrawCombatRibbon(CombatFx fx,float now) {
-  if(fx.Ribbon==null) {
-   fx.Ribbon=new Mesh{name="Ratkin combat trail"};fx.Ribbon.MarkDynamic();
-   var triangles=new int[11*12];
-   for(int i=0;i<11;i++) {
-    int n=i*2,j=i*12;
-    int[] quad={n,n+1,n+2,n+1,n+3,n+2,n+2,n+1,n,n+2,n+3,n+1};
-    Array.Copy(quad,0,triangles,j,12);
+ static void DrawCombatRibbon(CombatFx fx,float now,Matrix4x4 projection) {
+  if(fx.MeshFrame!=Time.frameCount){fx.MeshFrame=Time.frameCount;fx.MeshesUsed=0;}
+  var upload=fx.UploadedRibbon;
+  if(fx.MeshesUsed==0||fx.UploadedVersion!=fx.HistoryVersion||fx.UploadedAt!=now){
+   // Keep each submitted Mesh unchanged for this frame. Views of the same
+   // upload share a slot, and later frames can reuse all of the slots.
+   if(fx.MeshesUsed==0)upload=fx.Ribbon??=CreateRibbon(fx);
+   else{
+    var extra=fx.ExtraRibbons??=new();
+    int slot=fx.MeshesUsed-1;
+    if(slot==extra.Count)extra.Add(CreateRibbon(fx));
+    upload=extra[slot];
    }
-   fx.Ribbon.vertices=fx.Vertices;fx.Ribbon.uv=fx.Uv;fx.Ribbon.triangles=triangles;
+   upload.Pivot=UploadRibbon(fx,upload.Mesh,now);
+   float fade=Mathf.Clamp01(1-(now-fx.Times[fx.Count-1])/CombatTrailLifetime);
+   upload.Heat.SetColor(fxColour,new Color(1,1,1,.9f*fade));
+   fx.UploadedAt=now;fx.UploadedVersion=fx.HistoryVersion;fx.UploadedRibbon=upload;fx.MeshesUsed++;
   }
+  // A submission can enter another view. Both layers belong to this upload and projection.
+  var placement=projection*Matrix4x4.Translate(upload.Pivot);
+  Api.SubmitFigureMesh(upload.Mesh,heatMaterial,placement*Matrix4x4.Scale(Vector3.one*1.22f),upload.Heat,FigureMeshFlags.None);fx.DistortionDraws++;
+  Api.SubmitFigureMesh(upload.Mesh,slashMaterial,placement,RibbonUpload.Light,FigureMeshFlags.None);fx.RibbonDraws++;
+ }
+ static RibbonUpload CreateRibbon(CombatFx fx) {
+  var mesh=new Mesh{name="Ratkin combat trail"};mesh.MarkDynamic();
+  var triangles=new int[11*12];
+  for(int i=0;i<11;i++) {
+   int n=i*2,j=i*12;
+   int[] quad={n,n+1,n+2,n+1,n+3,n+2,n+2,n+1,n,n+2,n+3,n+1};
+   Array.Copy(quad,0,triangles,j,12);
+  }
+  mesh.vertices=fx.Vertices;mesh.uv=fx.Uv;mesh.triangles=triangles;
+  return new RibbonUpload(mesh);
+ }
+ static Vector3 UploadRibbon(CombatFx fx,Mesh mesh,float now) {
   // Keep mesh coordinates near the pawn; the submission pivot identifies its floor.
   var pivot=fx.Base[fx.Count-1];
   for(int i=0;i<12;i++) {
@@ -176,15 +236,8 @@ public static partial class WeaponEquipment59 {
    fx.Uv[i*2]=new Vector2(.5f,.5f)+radial*.12f;
    fx.Uv[i*2+1]=new Vector2(.5f,.5f)+radial*.48f;
   }
-  fx.Ribbon.vertices=fx.Vertices;fx.Ribbon.colors=fx.Colours;fx.Ribbon.uv=fx.Uv;fx.Ribbon.RecalculateBounds();
-  float fade=Mathf.Clamp01(1-(now-fx.Times[fx.Count-1])/CombatTrailLifetime);
-  fx.Block.SetColor(fxSecond,Color.white);
-  // Distort the swept arc, not a stationary card at the latest blade position.
-  // Same cached mesh, 22% wider influence, five times the old peak displacement.
-  fx.Block.SetColor(fxColour,new Color(1,1,1,.9f*fade));fx.Block.SetFloat(fxDistortion,.022f);
-  Api.SubmitFigureMesh(fx.Ribbon,heatMaterial,Matrix4x4.Translate(pivot)*Matrix4x4.Scale(Vector3.one*1.22f),fx.Block,FigureMeshFlags.None);fx.DistortionDraws++;
-  fx.Block.SetColor(fxColour,new Color(CombatTrailBrightness,CombatTrailBrightness,CombatTrailBrightness,1));
-  Api.SubmitFigureMesh(fx.Ribbon,slashMaterial,Matrix4x4.Translate(pivot),fx.Block,FigureMeshFlags.None);fx.RibbonDraws++;
+  mesh.vertices=fx.Vertices;mesh.colors=fx.Colours;mesh.uv=fx.Uv;mesh.RecalculateBounds();
+  return pivot;
  }
  delegate void SubmitCard(Matrix4x4 matrix,Material material,MaterialPropertyBlock block);
  static void SubmitMapCard(Matrix4x4 matrix,Material material,MaterialPropertyBlock block)=>
@@ -216,7 +269,8 @@ public static partial class WeaponEquipment59 {
   submit(matrix,material,block);
  }
  static void ReleaseCombatFx(KeyValuePair<Pawn,CombatFx> pair) {
-  if(pair.Value.Ribbon!=null)UnityEngine.Object.Destroy(pair.Value.Ribbon);
+  if(pair.Value.Ribbon!=null)UnityEngine.Object.Destroy(pair.Value.Ribbon.Mesh);
+  if(pair.Value.ExtraRibbons is {} extra)foreach(var upload in extra)UnityEngine.Object.Destroy(upload.Mesh);
   combatFx.Remove(pair.Key);
  }
  static void ReleaseMapEffects(Map __instance) {
@@ -248,7 +302,7 @@ public static partial class WeaponEquipment59 {
   float area=0;for(int i=1;i<fx.Count;i++)area+=Vector3.Cross(fx.Tip[i-1]-fx.Base[i-1],fx.Base[i]-fx.Base[i-1]).magnitude;
   return new{fx.Count,age=CombatClock/60-fx.Times[fx.Count-1],area,
    first=new[]{fx.Base[0].x,fx.Base[0].y,fx.Base[0].z},last=new[]{fx.Tip[fx.Count-1].x,fx.Tip[fx.Count-1].y,fx.Tip[fx.Count-1].z},
-   indices=fx.Ribbon?.GetIndexCount(0),vertices=fx.Ribbon?.vertexCount};
+   indices=fx.Ribbon?.Mesh.GetIndexCount(0),vertices=fx.Ribbon?.Mesh.vertexCount};
  }
  public static object CombatEffectsSnapshot(Pawn p)=>combatFx.TryGetValue(p,out var fx)
   ?new{fx.Count,fx.Attack,fx.FlashTick,fx.RibbonDraws,fx.FlashDraws,fx.DistortionDraws,fx.FlameDraws}:null;

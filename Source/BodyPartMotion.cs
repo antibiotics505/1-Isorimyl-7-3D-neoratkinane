@@ -10,7 +10,7 @@ namespace RatkinFacePlaybackTest;
 // Optional binding to the installed DG animation evaluator. No copied sine,
 // random-event generator or required assembly reference. All source samples
 // honor the upstream switches, actor filters and camera-distance policy.
-static class BodyPartMotion {
+static partial class BodyPartMotion {
  public readonly record struct Sample(Vector3 Offset,float Angle,Vector2 Scale) {
   public static Sample Identity=>new(Vector3.zero,0,Vector2.one);
   public static Sample Blend(Sample a,Sample b,float t)=>new(a.Offset+(b.Offset-a.Offset)*t,a.Angle+(b.Angle-a.Angle)*t,a.Scale+(b.Scale-a.Scale)*t);
@@ -21,9 +21,8 @@ static class BodyPartMotion {
  static Func<PawnDrawParms,bool> eligible,enabled;
  static Func<int> interval;static Func<float> distance;static Func<bool> tailBreathing,tailFlick;
  public static bool Available{get;private set;}public static string Status="not initialized";
- public static bool SuppressedForReview=default;public static float ReviewTick=float.NaN;
+ public static bool SuppressedForReview=default;
  public static int SourceCalls;public static double SourceMilliseconds;
- static int lastTick=-1;static float tickTime;
  static T BindGetter<T>(Type t,string name)=>Expression.Lambda<Func<T>>(Expression.Field(null,t.GetField(name))).Compile()();
  static Func<T> Getter<T>(Type t,string name)=>Expression.Lambda<Func<T>>(Expression.Field(null,t.GetField(name))).Compile();
  public static void Init(){
@@ -38,13 +37,6 @@ static class BodyPartMotion {
   }catch(Exception e){Available=false;Status="optional API unavailable; neutral pose: "+e.Message;Log.Warning("[RatkinBodyMotion] "+Status);}
   Log.Message("[RatkinBodyMotion] "+Status);
  }
- static float Now(){
-  if(float.IsFinite(ReviewTick))return ReviewTick;
-  int tick=Find.TickManager.TicksGame;if(lastTick!=tick){lastTick=tick;tickTime=Time.realtimeSinceStartup;}
-  if(Find.TickManager.Paused)return tick;
-  return tick+Mathf.Clamp01((Time.realtimeSinceStartup-tickTime)*60f);
- }
- public static float Clock=>Now();
  public static bool TailAllowed(Pawn p)=>Allows(p)&&(tailBreathing()||tailFlick());
  public static bool Allows(Pawn pawn){
   if(!Available||SuppressedForReview)return false;

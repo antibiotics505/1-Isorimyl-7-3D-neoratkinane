@@ -11,6 +11,7 @@ sealed class TailMotionDriver {
  public readonly float[] Bend=new float[11],Curl=new float[11];
  readonly float[] bendVelocity=new float[11],curlVelocity=new float[11];
  float lastTime,lastYaw,phase,turnGoal,moveVelocity,acceleration;Vector3 lastPosition;bool active;
+ int lastMapId;
  public float MovingBlend{get;private set;}public float Speed{get;private set;}
  public bool Active=>active;
  public string State{get;private set;}="natural-rest";
@@ -22,12 +23,30 @@ sealed class TailMotionDriver {
   const float damping=.72f;float decay=MathF.Exp(-damping*omega*dt),wd=omega*MathF.Sqrt(1-damping*damping),c=MathF.Cos(wd*dt),s=MathF.Sin(wd*dt),x=value-target,v=velocity;
   value=target+decay*(x*c+(v+damping*omega*x)*s/wd);velocity=decay*(v*c-(damping*omega*v+omega*omega*x)*s/wd);
  }
- public bool Update(FigureFrame f,BodyPartMotion.Sample side,BodyPartMotion.Sample front){
+ void ResetMotion(){
+  Array.Clear(Bend);
+  Array.Clear(Curl);
+  Array.Clear(bendVelocity);
+  Array.Clear(curlVelocity);
+  MovingBlend=Speed=phase=turnGoal=moveVelocity=moveBlend=acceleration=0;
+  State="natural-rest";
+ }
+ public bool Update(FigureFrame f,BodyPartMotion.Sample side,BodyPartMotion.Sample front,out bool discontinuity){
+  discontinuity=false;
   float now=BodyPartMotion.Clock;Vector3 position=f.Pawn.DrawPos;position.y=0;
   if(!BodyPartMotion.TailAllowed(f.Pawn)){
-   if(!active)return false;Array.Clear(Bend);Array.Clear(Curl);Array.Clear(bendVelocity);Array.Clear(curlVelocity);MovingBlend=Speed=phase=turnGoal=moveVelocity=moveBlend=acceleration=0;active=false;State="natural-rest";return true;
+   if(!active)return false;
+   ResetMotion();
+   active=false;
+   return true;
   }
-  if(!active||now<lastTime||now-lastTime>60){lastTime=now;lastPosition=position;lastYaw=f.Yaw;active=true;return false;}
+  int mapId=f.Pawn.MapHeld?.uniqueID??-1;
+  discontinuity=active&&(lastMapId!=mapId||now<lastTime||now-lastTime>60);
+  if(!active||discontinuity){
+   if(discontinuity)ResetMotion();
+   lastTime=now;lastPosition=position;lastYaw=f.Yaw;lastMapId=mapId;active=true;
+   return discontinuity;
+  }
   float dt=(now-lastTime)/60;if(dt<=0)return false;dt=Math.Min(dt,.1f);lastTime=now;
   float travelled=(position-lastPosition).magnitude;lastPosition=position;
   if(travelled>1){travelled=0;lastYaw=f.Yaw;turnGoal=acceleration=Speed=0;} // teleport is not gait

@@ -21,10 +21,49 @@ static class WorkToolHands {
   internal bool SurfaceSampled, BarkAim;
   internal float ActualBarkGap;
   internal Action Action;
-  internal int Start, Period, Style, Frame=-1, OfferedFrame=-1, HandledFrame=-1;
+  internal int Start, Period, Style, Frame=-1;
+  internal Grip ForNestedDraw()=>(Grip)MemberwiseClone();
   internal float Weight, LastTime=float.NaN, Phase;
   internal Vector3 Left, Right, Step, StepGoal, ContactPoint;
   internal int LastStepTick;
+ }
+ // The engine may skip Animate, or draw the same pawn recursively before it
+ // finishes its first tool. Keep the offer and submission inside People.Draw.
+ struct DrawPass {
+  internal Pawn Pawn;
+  internal Grip Grip;
+  internal Model Offered,Submitted,DailySource;
+  internal ModelHandle DailyTool;
+  internal bool Entered,Observed;
+ }
+ [ThreadStatic] static DrawPass pass;
+ [ThreadStatic] static Stack<DrawPass> parents;
+ static void EnterDraw(Pawn __0,out bool __state){
+  __state=true;
+  if(pass.Entered)(parents??=new()).Push(pass);
+  pass=new DrawPass{Pawn=__0,Entered=true};
+  if(__0==null)return;
+  DailyHands.BeginToolPass(__0);
+  grips.TryGetValue(__0,out pass.Grip);
+  if(parents==null)return;
+  foreach(var outer in parents){
+   if(outer.Pawn!=__0)continue;
+   // Inner sampling may rebind the shaft, target and phase. Keep those changes
+   // in the inner draw and resume the already sampled outer geometry on return.
+   pass.Grip=outer.Grip?.ForNestedDraw()??new Grip();
+   break;
+  }
+ }
+ static void LeaveDraw(bool __state){
+  if(__state)pass=parents is {Count:>0}?parents.Pop():default;
+ }
+ internal static ModelHandle DailyToolFor(Pawn pawn)=>pass.Pawn==pawn?pass.DailyTool:null;
+ internal static void OfferDailyTool(Pawn pawn,Model model,ModelHandle tool){
+  if(pass.Pawn!=pawn||!pass.Observed)return;
+  pass.DailySource=model;pass.DailyTool=tool;
+ }
+ internal static void SubmittedDailyTool(Pawn pawn,ModelHandle tool){
+  if(pass.Pawn==pawn&&ReferenceEquals(pass.DailyTool,tool)&&ReferenceEquals(pass.DailySource,pass.Offered))pass.Submitted=pass.Offered;
  }
  static readonly ConditionalWeakTable<Pawn,Grip> grips=new();
  static readonly Dictionary<(Model,int),ModelHandle> shafts=new();
@@ -62,16 +101,18 @@ static class WorkToolHands {
    _=pickCountdown;
    var contract=FindContract(PatchProcessor.GetOriginalInstructions(draw));
    attempted=true;
-   h.Patch(draw,transpiler:new HarmonyMethod(typeof(WorkToolHands),nameof(WorkCalls)));
+   h.Patch(draw,prefix:new HarmonyMethod(typeof(WorkToolHands),nameof(EnterDraw)){priority=Priority.First},
+    transpiler:new HarmonyMethod(typeof(WorkToolHands),nameof(WorkCalls)),
+    finalizer:new HarmonyMethod(typeof(WorkToolHands),nameof(LeaveDraw)));
    var patch=Harmony.GetPatchInfo(draw);
-   if(patch==null||!patch.Transpilers.Any(p=>p.owner==Owner))
+   if(patch==null||!patch.Prefixes.Any(p=>p.owner==Owner)||!patch.Transpilers.Any(p=>p.owner==Owner)||!patch.Finalizers.Any(p=>p.owner==Owner))
     throw new InvalidOperationException("Harmony did not register the work renderer");
    BridgeActive=true;
    Log.Message($"[Ratkin3D] Work tool bridge active (IsoRim API {AssetCompatibility.HostVersion}; verified Animate → FigureHook → native tool, legacy lift={legacyLift}; station lift={!legacyLift&&contract.Lift>=0}).");
   }catch(Exception e){
-   // No prefix/postfix or second work patch can survive a failed preflight.
+   // Roll back the complete bridge if any of its three hooks failed.
    if(attempted&&draw!=null){
-    try{h.Unpatch(draw,HarmonyPatchType.Transpiler,Owner);}
+    try{h.Unpatch(draw,HarmonyPatchType.All,Owner);}
     catch(Exception cleanup){Log.Error("[Ratkin3D] Work bridge rollback failed: "+cleanup.Message);}
    }
    BridgeActive=false;
@@ -168,7 +209,7 @@ static class WorkToolHands {
 
  static bool Animate(Pawn pawn,Vector3 pos,ref float yaw,out Model tool,out Matrix4x4 local,out float lean,out float dip,ref Vector3 renderPos){
   bool working=Observe(pawn,pos,ref yaw,out tool,out local,out lean,out dip);
-  if(grips.TryGetValue(pawn,out var g)&&PlaybackMod.Enabled&&PlaybackMod.ShowHands){
+  if(pass.Pawn==pawn&&pass.Grip is { } g&&PlaybackMod.Enabled&&PlaybackMod.ShowHands){
    // Take the final fraction of the occupied cell at the start of work; plant
    // the feet there through all strokes. The original path and job stay intact.
    int tick=Find.TickManager.TicksGame;
@@ -180,10 +221,12 @@ static class WorkToolHands {
  }
  static bool Observe(Pawn pawn,Vector3 pos,ref float yaw,out Model tool,out Matrix4x4 local,out float lean,out float dip){
   bool working=WorkAnimations.Animate(pawn,pos,ref yaw,out tool,out local,out lean,out dip);
+  if(pass.Pawn!=pawn)return working;
+  pass.Observed=true;pass.Offered=tool;pass.Submitted=null;pass.DailyTool=null;pass.DailySource=null;
+  var grip=pass.Grip;
+  if(grip!=null)grip.Frame=-1;
   if(!PlaybackMod.DailyActive||!PlaybackMod.Ready||!PlaybackMod.Enabled||!PlaybackMod.ShowHands||!PlaybackMod.InScope(pawn))return working;
   if(legacyLift)DailyHands.FaceSubject(pawn,ref yaw);
-  grips.TryGetValue(pawn,out var grip);
-  if(grip!=null){grip.Frame=-1;grip.OfferedFrame=-1;grip.HandledFrame=-1;}
   if(!working||tool==null||BabyBody58.IsBaby(pawn))return working;
   var driver=pawn.jobs.curDriver;
   var target=pawn.CurJob.targetA.Thing;
@@ -195,8 +238,7 @@ static class WorkToolHands {
   };
   if(PlaybackMod.DailyActive&&action==Action.None&&Clothing59.CanDraw(pawn))DailyHands.NativeOffer(pawn,tool);
   if(action==Action.None||!Clothing59.CanDraw(pawn)||(BodyProfile53.Enabled&&!BodyProfile53.Read(pawn).Ready))return working;
-  grip??=grips.GetOrCreateValue(pawn);
-  grip.OfferedFrame=Time.frameCount;
+  grip??=pass.Grip=grips.GetOrCreateValue(pawn);
   var toil=currentToil(driver);
   if(toil?.defaultCompleteMode!=ToilCompleteMode.Never||toil.tickIntervalAction==null){
    // The engine can already face the target on an instant/arrival toil.
@@ -204,8 +246,13 @@ static class WorkToolHands {
    return working;
   }
   int tick=Find.TickManager.TicksGame;
-  if(grip.Driver!=driver||grip.Target!=target){
-   grip.Driver=driver;grip.Target=target;grip.Action=action;grip.Source=tool;grip.Tool=handle(tool);grip.Fit=null;grip.Extension=0;grip.SurfaceSampled=false;grip.BarkAim=false;grip.ActualBarkGap=float.NaN;grip.Start=tick;
+  bool newWork=grip.Driver!=driver||grip.Target!=target;
+  if(newWork||!ReferenceEquals(grip.Source,tool)){
+   grip.Source=tool;grip.Tool=handle(tool);grip.Fit=null;grip.Extension=0;
+   grip.SurfaceSampled=false;grip.BarkAim=false;grip.ActualBarkGap=float.NaN;
+  }
+  if(newWork){
+   grip.Driver=driver;grip.Target=target;grip.Action=action;grip.Start=tick;
    var towards=target.DrawPos-(action==Action.Chop?pawn.Position.ToVector3Shifted():pawn.DrawPos);towards.y=0;
    float inset=Math.Clamp(towards.magnitude-(action==Action.Mine?.82f:.67f),0,.42f);
    grip.StepGoal=(Quaternion.AngleAxis(yaw,Vector3.up)*Vector3.forward)*inset;grip.LastStepTick=tick;
@@ -242,13 +289,14 @@ static class WorkToolHands {
   catch(Exception e) when(e is TypeLoadException or MissingMemberException or TypeInitializationException){point=Vector3.zero;return false;}
  }
  static void NativeTool(Model model,Vector3 pos,float yaw,Matrix4x4 local,Color tint,string swatch,Pawn pawn){
-  if((PlaybackMod.DailyActive&&DailyHands.ReplacedTool(pawn))||(grips.TryGetValue(pawn,out var grip)&&grip.HandledFrame==Time.frameCount))return;
+  if(pass.Pawn==pawn&&model!=null&&ReferenceEquals(model,pass.Submitted))return;
   DynamicModels.DrawLocal(model,pos,yaw,local,tint,swatch);
  }
 
  internal static bool Apply(FigureFrame frame,HandPlacement.Result fit,Matrix4x4 body,bool handsBusy,ref Vector3 left,ref Vector3 right){
-  if(!grips.TryGetValue(frame.Pawn,out var grip))return false;
-  bool active=grip.Frame==Time.frameCount&&!frame.Lying&&!frame.Carried&&!frame.Dead;
+  var grip=pass.Pawn==frame.Pawn?pass.Grip:null;
+  if(grip==null&&!grips.TryGetValue(frame.Pawn,out grip))return false;
+  bool active=pass.Pawn==frame.Pawn&&pass.Observed&&grip.Frame==Time.frameCount&&!frame.Lying&&!frame.Carried&&!frame.Dead;
   // Keep the native tool until the replacement was actually attached.
   float time=BodyPartMotion.Clock;
   float delta=float.IsFinite(grip.LastTime)?Math.Clamp(time-grip.LastTime,0,12):0;
@@ -385,7 +433,7 @@ static class WorkToolHands {
     // Standing body root includes the native life-stage transform exactly once.
     var attachment=Matrix4x4.Scale(Vector3.one*BodyProfile53.Relative(frame.Pawn))*pose;
     frame.AttachToBody(grip.Tool,attachment,Color.white,"Wood");
-    if(grip.OfferedFrame==Time.frameCount)grip.HandledFrame=Time.frameCount;
+    pass.Submitted=grip.Source;
    }
   }
   if(grip.Weight>=1){left=grip.Left;right=grip.Right;}

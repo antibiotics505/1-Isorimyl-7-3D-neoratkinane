@@ -13,16 +13,15 @@ public static partial class WeaponEquipment59 {
  static bool modernEquipped;
  [ThreadStatic] static EquippedCapture equipped;
  [ThreadStatic] static long captureNumber;
- [ThreadStatic] static bool waitingForSurface,acceptedSurface;
- static MethodInfo sceneDraw;
+ static bool surfaceWitnessReady;
  static readonly HashSet<Asset> equippedFailures=new();
- readonly record struct EquippedCapture(Pawn Pawn,bool Measure,long Number,EquipmentSubmissionReceipt Receipt);
+ readonly record struct EquippedCapture(Pawn Pawn,bool Measure,long Number,EquipmentSubmissionReceipt Receipt,long Figure,NativeAimCapture Recovered=default,Material RecoveredMaterial=null);
 
  // Adopt the host which actually exposes the verified equipment-capture route.
  // Unsupported/overridden routes do not replace native equipment.
  static bool InstallEquippedHost(){
   var h=new Harmony(EquippedOwner);
-  MethodInfo draw=null,aim=null,sheath=null,sysAim=null,submitOwn=null;
+  MethodInfo draw=null,aim=null,sheath=null,sysAim=null,submitOwn=null,sceneDraw=null;
   try{
    var type=typeof(Api).Assembly.GetType("IsoRim.FigureWeapons",true);
    draw=AccessTools.DeclaredMethod(type,"Draw",new[]{typeof(Pawn),typeof(bool),typeof(Vector3),typeof(Vector3),typeof(float),typeof(Matrix4x4),typeof(float),typeof(float),typeof(float),typeof(bool)});
@@ -49,16 +48,8 @@ public static partial class WeaponEquipment59 {
      sysAim=direct;
     if(sheath?.ReturnType!=typeof(void)||!PatchProcessor.GetOriginalInstructions(sheath).Any(i=>i.operand is MethodInfo m&&m.DeclaringType==typeof(Graphics)&&m.Name=="DrawMesh"))return false;
    }
-   var models=typeof(Api).Assembly.GetType("IsoRim.DynamicModels",true);
-   var glow=typeof(Api).Assembly.GetType("IsoRim.IsoGlow",true);
-   submitOwn=AccessTools.DeclaredMethod(models,"SubmitOwn",new[]{typeof(Mesh),typeof(Material),typeof(Matrix4x4),
-    typeof(MaterialPropertyBlock),typeof(FigureMeshFlags),typeof(int),typeof(float)});
-   sceneDraw=AccessTools.DeclaredMethod(glow,"DrawLit",new[]{typeof(Mesh),typeof(Matrix4x4),typeof(Material),
-    typeof(int),typeof(MaterialPropertyBlock),typeof(int),typeof(bool)});
-   if(submitOwn?.ReturnType!=typeof(void)||sceneDraw?.ReturnType!=typeof(void)||
-      PatchProcessor.GetOriginalInstructions(submitOwn).Count(i=>i.Calls(sceneDraw))!=1)return false;
+   if(!InstallSurfaceWitness(h,out submitOwn,out sceneDraw))return false;
    var scope=typeof(WeaponEquipment59);
-   h.Patch(submitOwn,transpiler:new HarmonyMethod(scope,nameof(ObserveSurfaceSubmission)));
    if(sheath!=null)h.Patch(sheath,prefix:new HarmonyMethod(scope,nameof(EquippedSheath)));
    h.Patch(draw,prefix:new HarmonyMethod(scope,nameof(EquippedEnter)),postfix:new HarmonyMethod(scope,nameof(EquippedRest)),finalizer:new HarmonyMethod(scope,nameof(EquippedExit)));
    h.Patch(aim,prefix:new HarmonyMethod(scope,nameof(EquippedAim)));
@@ -72,7 +63,7 @@ public static partial class WeaponEquipment59 {
    if(draw!=null)h.Unpatch(draw,HarmonyPatchType.All,EquippedOwner);
    if(aim!=null)h.Unpatch(aim,HarmonyPatchType.All,EquippedOwner);
    if(sysAim!=null)h.Unpatch(sysAim,HarmonyPatchType.All,EquippedOwner);
-   if(submitOwn!=null)h.Unpatch(submitOwn,HarmonyPatchType.All,EquippedOwner);
+   RemoveSurfaceWitness(h,submitOwn,sceneDraw);
    Log.Warning("[WeaponEquipment59] Keeping native equipment: "+e.GetBaseException().Message);return false;
   }
  }
@@ -119,7 +110,7 @@ public static partial class WeaponEquipment59 {
  static bool OwnNativeAimPlane(Mesh __0,Matrix4x4 __1,Material __2,int __3,int __4,MaterialPropertyBlock __5){
   var aim=nativeAim;
   if(aim.Item==null||!FigureWeapons.Capturing||aim.Frame!=Time.frameCount||aim.Figure!=equipped.Number||
-     !ReferenceEquals(aim.Pawn,equipped.Pawn)||!ReferenceEquals(aim.Item,aim.Pawn.equipment?.Primary)||
+     !InFigurePass(aim.Pawn)||equipped.Figure!=figurePass.Number||!ReferenceEquals(aim.Pawn,equipped.Pawn)||!ReferenceEquals(aim.Item,aim.Pawn.equipment?.Primary)||
      aim.Item.Spawned||!VisualScope(aim.Pawn)||__4!=0||__5!=null||
      (!ReferenceEquals(__0,MeshPool.plane10)&&!ReferenceEquals(__0,MeshPool.plane10Flip))||
      __2==null||!ReferenceEquals(__2,aim.Item.Graphic?.MatSingleFor(aim.Item)))return true;
@@ -129,24 +120,20 @@ public static partial class WeaponEquipment59 {
   var previousItem=nativeCaptureItem();
   var previousOwn=nativeCaptureOwn();
   nativeCaptureItem()=aim.Item;
-  try{captureNativeAim(__0,__1,__2,__3);recoveredAim=aim;recoveredAimMaterial=__2;}
+  try{captureNativeAim(__0,__1,__2,__3);equipped=equipped with {Recovered=aim,RecoveredMaterial=__2};}
   finally{nativeCaptureItem()=previousItem;nativeCaptureOwn()=previousOwn;}
   return false;
  }
 
- // Keep the actual main-hand centre from the immediately following figure
- // pass. This is in draw space, just like the host's final slab matrix.
- readonly record struct DrawnPalm(Pawn Pawn,int Frame,long Figure,Vector3 Centre);
- [ThreadStatic] static DrawnPalm drawnPalm;
- [ThreadStatic] static NativeAimCapture recoveredAim;
- [ThreadStatic] static Material recoveredAimMaterial;
+ // Keep the main-hand centre inside this native pawn draw, in the draw
+ // space of its final slab matrix.
  static MethodInfo nativeSlabDraw;
  static FieldInfo nativeCaughtWeapon;
  static Func<Material,Matrix4x4,bool> drawNativeSlab;
  static readonly Dictionary<SpriteKey,Vector2?> nativeGrips=new();
 
  internal static void ObserveDrawnRightHand(Pawn pawn,Vector3 centre){
-  drawnPalm=new(pawn,Time.frameCount,captureNumber+1,centre);
+  if(InFigurePass(pawn))figurePass.RightPalm=centre;
  }
 
  static void InstallNativeGripBridge(Harmony harmony,Type figures){
@@ -191,66 +178,102 @@ public static partial class WeaponEquipment59 {
   return nativeGrips[key]=authored is {} p?new Vector2(p.x/size.x,p.y/size.y):null;
  }
  static bool DrawSlabAtRecoveredGrip(Material material,Matrix4x4 matrix,Thing item){
-  var aim=recoveredAim;var palm=drawnPalm;
-  if(item!=null&&ReferenceEquals(item,aim.Item)&&ReferenceEquals(material,recoveredAimMaterial)&&
-     aim.Frame==Time.frameCount&&aim.Figure==equipped.Number&&palm.Frame==aim.Frame&&palm.Figure==aim.Figure&&
-     ReferenceEquals(palm.Pawn,aim.Pawn)&&ReferenceEquals(aim.Pawn,equipped.Pawn)&&
+  var aim=equipped.Recovered;
+  if(item!=null&&ReferenceEquals(item,aim.Item)&&ReferenceEquals(material,equipped.RecoveredMaterial)&&
+     aim.Frame==Time.frameCount&&aim.Figure==equipped.Number&&equipped.Figure==figurePass.Number&&InFigurePass(aim.Pawn)&&
+     figurePass.RightPalm is {} palm&&ReferenceEquals(aim.Pawn,equipped.Pawn)&&
      (aim.Pawn.Drafted||aim.Pawn.stances?.curStance is Stance_Busy)&&
      aim.Pawn.GetPosture()==PawnPosture.Standing&&aim.Pawn.carryTracker?.CarriedThing==null&&
      NativeGrip(item,material) is {} grip){
-   var delta=palm.Centre-matrix.MultiplyPoint3x4(new Vector3(grip.x,grip.y,0));
+   var delta=palm-matrix.MultiplyPoint3x4(new Vector3(grip.x,grip.y,0));
    matrix.m03+=delta.x;matrix.m13+=delta.y;matrix.m23+=delta.z;
   }
   return drawNativeSlab(material,matrix);
  }
 
  static void EquippedEnter(Pawn __0,bool __9,out EquippedCapture __state){
-  __state=equipped;equipped=new EquippedCapture(__0,__9,++captureNumber,default);
+  __state=equipped;equipped=new EquippedCapture(__0,__9,++captureNumber,default,figurePass.Number);
  }
  static void EquippedExit(EquippedCapture __state){equipped=__state;}
  static State EquippedState(Pawn pawn){
-  if(!modernEquipped||equipped.Measure||!ReferenceEquals(equipped.Pawn,pawn)||pawn==null||!VisualScope(pawn)||!states.TryGetValue(pawn,out var s)
-     ||s.TakeoverFrame!=Time.frameCount||s.Item!=pawn.equipment?.Primary||equippedFailures.Contains(s.Asset))return null;
+  if(!modernEquipped||equipped.Measure||!ReferenceEquals(equipped.Pawn,pawn)||equipped.Figure!=figurePass.Number||pawn==null||!VisualScope(pawn)
+     ||FigureOwner(pawn) is not {} s||equippedFailures.Contains(s.Asset))return null;
   return s;
  }
- static IEnumerable<CodeInstruction> ObserveSurfaceSubmission(IEnumerable<CodeInstruction> instructions){
-  foreach(var instruction in instructions){
-   yield return instruction;
-   if(instruction.Calls(sceneDraw))
-    yield return new CodeInstruction(OpCodes.Call,AccessTools.DeclaredMethod(typeof(WeaponEquipment59),nameof(NoteSurfaceSubmission)));
+ static bool InstallSurfaceWitness(Harmony harmony,out MethodInfo submitOwn,out MethodInfo sceneDraw){
+  submitOwn=sceneDraw=null;
+   var models=typeof(Api).Assembly.GetType("IsoRim.DynamicModels",true);
+   var glow=typeof(Api).Assembly.GetType("IsoRim.IsoGlow",true);
+   submitOwn=AccessTools.DeclaredMethod(models,"SubmitOwn",new[]{typeof(Mesh),typeof(Material),typeof(Matrix4x4),
+    typeof(MaterialPropertyBlock),typeof(FigureMeshFlags),typeof(int),typeof(float)});
+   var drawLit=AccessTools.DeclaredMethod(glow,"DrawLit",new[]{typeof(Mesh),typeof(Matrix4x4),typeof(Material),
+    typeof(int),typeof(MaterialPropertyBlock),typeof(int),typeof(bool)});
+   sceneDraw=drawLit;
+   if(submitOwn?.ReturnType!=typeof(void)||drawLit?.ReturnType!=typeof(void)||
+      PatchProcessor.GetOriginalInstructions(submitOwn).Count(i=>i.Calls(drawLit))!=1)return false;
+  harmony.Patch(submitOwn,prefix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(EnterSurface)){priority=Priority.First},
+   finalizer:new HarmonyMethod(typeof(WeaponEquipment59),nameof(LeaveSurface)));
+  harmony.Patch(sceneDraw,postfix:new HarmonyMethod(typeof(WeaponEquipment59),nameof(RecordSceneSurface)));
+  surfaceWitnessReady=true;return true;
+ }
+ static void RemoveSurfaceWitness(Harmony harmony,MethodInfo submitOwn,MethodInfo sceneDraw){
+  surfaceWitnessReady=false;
+  if(submitOwn!=null)harmony.Unpatch(submitOwn,HarmonyPatchType.All,EquippedOwner);
+  if(sceneDraw!=null)harmony.Unpatch(sceneDraw,HarmonyPatchType.All,EquippedOwner);
+ }
+ static void InstallLegacySurfaceWitness(){
+  var harmony=new Harmony(EquippedOwner);
+  MethodInfo submitOwn=null,sceneDraw=null;
+  try{InstallSurfaceWitness(harmony,out submitOwn,out sceneDraw);}
+  catch(Exception e){
+   RemoveSurfaceWitness(harmony,submitOwn,sceneDraw);
+   Log.Warning("[WeaponEquipment59] Cannot verify authored equipment submissions: "+e.GetBaseException().Message);
   }
  }
- static void NoteSurfaceSubmission(){if(waitingForSurface)acceptedSurface=true;}
+ struct SurfaceRequest {
+  internal Mesh Mesh;
+  internal Material Material;
+  internal int Slot,Depth;
+  internal bool Matched,Accepted;
+ }
+ [ThreadStatic] static SurfaceRequest requestedSurface;
+ static void EnterSurface(Mesh __0,Material __1,FigureMeshFlags __4,int __5,out bool __state){
+  __state=requestedSurface.Mesh is not null;
+  if(!__state)return;
+  if(++requestedSurface.Depth==1)requestedSurface.Matched=ReferenceEquals(requestedSurface.Mesh,__0)&&
+   ReferenceEquals(requestedSurface.Material,__1)&&requestedSurface.Slot==__5&&(__4&FigureMeshFlags.LightPass)==FigureMeshFlags.LightPass;
+ }
+ static void LeaveSurface(ref bool __state){
+  // Harmony retains this call's state local if it repeats the finalizers.
+  if(!__state)return;
+  __state=false;
+  requestedSurface.Depth--;
+ }
+ static void RecordSceneSurface(Mesh __0,Material __2,bool __runOriginal){
+  if(__runOriginal&&requestedSurface.Depth==1&&requestedSurface.Matched&&
+     ReferenceEquals(requestedSurface.Mesh,__0)&&ReferenceEquals(requestedSurface.Material,__2))requestedSurface.Accepted=true;
+ }
  static bool SubmitEquippedSurface(Mesh mesh,Material material,Matrix4x4 matrix,MaterialPropertyBlock block,int slot){
-  bool previousWaiting=waitingForSurface,previousAccepted=acceptedSurface;
-  waitingForSurface=true;
-  acceptedSurface=false;
+  if(!surfaceWitnessReady)return false;
+  var previous=requestedSurface;
+  requestedSurface=new SurfaceRequest{Mesh=mesh,Material=material,Slot=slot};
   try{
    Api.SubmitFigureMesh(mesh,material,matrix,block,FigureMeshFlags.LightPass,slot);
-   return acceptedSurface;
-  }finally{
-   waitingForSurface=previousWaiting;
-   acceptedSurface=previousAccepted;
-  }
+   return requestedSurface.Accepted;
+  }finally{requestedSurface=previous;}
  }
  static EquipmentSubmissionReceipt EquippedSubmit(Pawn pawn,State s){
   int frame=Time.frameCount;
   long scene=equipped.Number;
   if(equipped.Receipt.Matches(s.Item,frame,scene))return equipped.Receipt;
+  if(!ReloadCurrent(pawn,s))return default;
   foreach(var pair in s.Asset.Parts){
    if(s.Asset.Sprite==null&&s.Pose.Parts[pair.Key].Visible&&!GroundPartReady(pair.Value)){equippedFailures.Add(s.Asset);AssetCompatibility.Note("weapon draw",s.Asset.Data.defName+"/mesh",null);return default;}
   }
-  try{
-   var parts=Draw(pawn,s,requireWitness:true);
-   s.DrawFrame=frame;
-   var receipt=new EquipmentSubmissionReceipt(s.Item,frame,scene,parts);
-   equipped=equipped with {Receipt=receipt};
-   return receipt;
-  }catch(Exception e){
-   equippedFailures.Add(s.Asset);
-   AssetCompatibility.Fault("weapon draw",s.Asset.Data.defName,e);
-   return default;
-  }
+  var parts=SubmitFigureParts(pawn,s);
+  var receipt=new EquipmentSubmissionReceipt(s.Item,frame,scene,parts);
+  equipped=equipped with {Receipt=receipt};
+  return receipt;
  }
  static bool EquippedAim(Thing __0){
   var pawn=equipped.Pawn;
@@ -269,7 +292,7 @@ public static partial class WeaponEquipment59 {
 }
 
 [Flags]
-internal enum EquipmentVisualPart { None=0, Main=1, Sheath=2 }
+internal enum EquipmentVisualPart { None=0, Main=1, Sheath=2, Carried=4 }
 
 internal readonly record struct EquipmentSubmissionReceipt(object Item,int Frame,long Scene,EquipmentVisualPart Parts){
  internal bool Matches(object item,int frame,long scene)=>
