@@ -20,7 +20,7 @@ foreach(float saved in new[]{.07f,MathF.BitIncrement(.1f)}){
     var legacy=new BookHost(saved,.05f);
     for(int i=0;i<6;i++)legacy.Step(1);
     for(int i=0;i<6;i++)legacy.Step(-1);
-    Check($"opposite multi-click travel restores exact saved bits for {saved:R}",
+    Check(FormattableString.Invariant($"opposite multi-click travel restores exact saved bits for {saved:R}"),
           BitConverter.SingleToInt32Bits(legacy.draft.Get(legacy.Row.Id))==BitConverter.SingleToInt32Bits(saved)&&legacy.draft.Pending==0);
 }
 var boundary=new BookHost(.98f,.05f);

@@ -1,3 +1,49 @@
+# IX runtime repair, round 10
+
+Both candidates start at the updated public UAT, on branch `fix/runtime-architecture-regressions-r10`. Ratkin starts at `5126839fd92cb984569fc9a7d41723572f21e9ce`. Its companion [Stereoisomer 4f2bcca](https://github.com/antibiotics505/Stereoisomer/commit/4f2bcca9a9f2993eb7e8cab5639ac12ccb754150) starts at `00096011a00ba23bb57d876812c9c96cce39c1aa`. The R9 pair remains available on the original candidate branch for historical controls. One new author-side UI cause is awaiting independent review and Windows acceptance. The other three keys continue earlier causes.
+
+| Cause | Ratkin port or new fix | Raw UAT / final candidate minus that fix / individual fix / final candidate |
+| --- | --- | --- |
+| RK-SETTINGS-POSTER-RELEASE | `83e9c129be77c92974342169ddf072cd037061eb` | 5/9 · 5/9 · 9/9 · 9/9. The source window used a stale close-button press after deactivation/reactivation with no intervening GUI event. The valid focused drag out and back still closes. These four runs use managed activation messages. A separate real-HWND A/B is available on Windows. |
+| RK-CARE-PATIENT-BED-POSE | `41e89c1adcc8a9ae4b51e563975dcb7a33dbe6d3` | 18/30 · 18/30 · 30/30 · 30/30. The exact UAT failures include nested success overwriting the outer bed and a skipped provider. The isolated withdrawal instead fails at missing/invalidated body publication during teardown and load. The runner verifies both *different* sets of names. Per-pass publication requires a recorded body and completed body takeover. |
+| RK-SETTINGS-INPUT-BACKPRESSURE-RELEASE | `46def674a8ca16b2a6d345ca065cc4cae78441c2` | 5/9 · 5/9 · 9/9 · 9/9. The guest owned both presses. A full outgoing channel lost keyUp and mouseUp. Owned releases keep order in the same writer when space returns. |
+| RK-SETTINGS-NUMERIC-STEP-ROUNDTRIP | `53d643b9d940523b30dd9c685cc28a595b130bbf` | 11/14 · 11/14 · 14/14 · 14/14. On the native settings-book route, apply 10%, click + to 15%, then −. The UAT displays 10% but keeps Apply enabled and calls the row writer and save again. The draft now retains intermediate button steps at double precision and compares at the public float storage precision. Opposite steps restore the original float; direct one-ULP edits, valid changes, limits and off-grid saved values still work. |
+
+### Independent reproduction
+
+Use full clones named `Ratkin` and `Stereoisomer`, checked out at the R10 candidates. From their parent directory run:
+
+```powershell
+py -3 Ratkin/Tests/run_ix10.py Stereoisomer Ratkin
+py -3 Ratkin/Tests/run_ix10.py Stereoisomer Ratkin --desktop --case RK-SETTINGS-POSTER-RELEASE
+```
+
+The first command checks a fixed list of named failures and exit codes on the two real UATs, an isolated source-only withdrawal from the candidate, the individual Ratkin fix and the selected candidate. Two further UAT/candidate comparisons exercise the ordinary caregiver-first sequence and the OS pipe. The desktop command also switches two real windows on the same interactive Windows thread while the poster owns the button. It drives the selected production Draw and window-close decision on both versions. No GUI call or mouse-up is dispatched between deactivation and reactivation. Expected raw desktop result is 1/3 → 3/3. Linux built both desktop variants; HWND activation and RimWorld Alt-Tab still require Windows.
+
+* **Real pipe.** The production WriteInput loop sees an outstanding OS write while ordinary drag events fill the channel. The peer has actually received ready, keyDown and mouseDown. It pauses reads, resumes after the physical releases and reads up to a subsequent keyDown marker. UAT loses both releases, 2/5. R10 receives one keyUp followed by one mouseUp before the marker, 5/5. The Linux run uses an OS anonymous pipe. On Windows the same fixture uses an asynchronous named pipe. Chromium remains a game acceptance boundary.
+* **Caregiver first.** No injected exception: move the patient to the new bed, then draw the caregiver before the patient. UAT 8/16, R10 16/16. In fixture world coordinates the tending right hand's x changes from 0.0600 to the native target-bed control 0.2520. The feeding left hand changes from −0.2846 to 0.1570. The separate 30 checks cover interruptions before recording and after recording but before native takeover, plus nested calls, teardown and loading.
+* **Historical coverage.** With pinned Harmony 2.4.3 net9.0/0Harmony.dll in HARMONY_DLL, run `py -3 Ratkin/Tests/run_ix10_port.py Stereoisomer Ratkin`. The port's eight historical groups cover 714 candidate checks (148, 33, 61, 97, 188, 59, 74, 54). The other 132 historical checks target independent apparel, shared mount or emote paths. Run those against the original R9 pair. The new UAT V1 manifest and implementation retain the UAT blobs; shared motion remains independent of Ratkin.
+
+### Port boundaries
+
+Ratkin `716af0a3173d48311ce2b5bec3b8c7d1e4caa2ba` carries the in-scope R1–R8 delta, followed by the separate R9 changes. All six files changed in the new Ratkin UAT and all four changed in the new Stereoisomer UAT are byte-identical to their respective UAT in R10. The two paths with overlapping prior development were CartonCompatibility59.cs (old garment layer handling) and EquipmentMountClearance59.cs (old same-area sibling placements versus UAT's fitted-outfit clearance). The UAT versions and their dependent outfit/mount planner are retained. Label work housed inside the emote compositor stays with its topic. The independent reviewer can still reproduce earlier receipts from the original candidate.
+
+### Windows game acceptance
+
+Build Stereoisomer, then Ratkin against that build, in the existing RimWorld 1.7 configuration. Compare the UAT pair with the R10 pair using the same save, game version and load order. Record loaded DLL hashes, world tick, render frame and observed callback order.
+
+1. Press the close mark on the real opening poster. Alt-Tab away, release elsewhere and return. Drag from the background to the mark and release. Also try holding across both switches and releasing over the mark, before and after the first live frame. All should leave the window open. A fresh complete click and an uninterrupted focused drag out and back should close. Record whether the input host actually dispatched MouseUp. A missing native listener plus a complete loss/return between GUI calls leaves an isolated release indistinguishable.
+2. Move a patient between beds or slots, freeze the world and draw the caregiver first. Capture both submitted hands for feeding and tending before and after the patient's next successful body takeover. Repeat on first draw after load. If exercising provider interruption, separately label an injected interruption before RememberBodyFrame and one immediately before the hair-colour read after recording; naturally skipped providers are a separate run.
+3. At a fixed viewport, confirm a browser-owned key and mouse press. Temporarily pause only the renderer input reader and drag until the pipe backs up. Release key then button and resume the reader. Capture the actual guest events through the next ordinary keydown. Repeat while resizing to distinguish an outside release from a click at the old hit.
+4. Use the optional-web-assets-absent native settings dialog. Apply 10%, click + then −. Expect 15% then 10%, the pending badge cleared, Apply disabled and no extra settings write. A real change still enables Apply. [Numeric control replay](IX10NumberStep/README.md)
+
+### Open diagnostics, outside the fixed count
+
+* **Waylith.** Adjacent frames of an ordinary melee swing reuse the mesh and heat block. The explicit copy consumer exits 0; the deliberately reference-retaining consumer exits 1. Neither public package implements the external renderer's consumption step. In the installed pair trace frame N's actual vertex/material copy or read relative to frame N+1's rewrite. [Windows capture procedure](IX4EquipmentRoot/WindowsFrameBoundary.md)
+* **Later Harmony finalizer.** Pinned Harmony replays normal and exceptional call ordering, including a deliberately installed later throw. The supplied sources provide no natural installed-mod instance of that throw.
+* **Long-save body motion.** `RK-MOTION-ABSOLUTE-TICK-PRECISION`: with the same 0.04 position delta and world advancing one tick, the body signal is −0.018935129 at 120→121 and 0 at 16,777,216→16,777,217. The latter two ticks have the same single-precision absolute time. The preceding tick pair and the legitimate paused hold serve as controls. UAT and R10 still reproduce; changing time representation across consumers is deferred. Run `py -3 Ratkin/Tests/MotionClock/uat_control.py --revision 5126839fd92cb984569fc9a7d41723572f21e9ce --long-save` and `dotnet run --project Ratkin/Tests/MotionClock -- --long-save`. Expected diagnostic exit is 1 on both. An eligible standing pawn in a real long-running save is the Windows observation boundary.
+* **Paused 3D view switch.** A managed host kept world tick 601 fixed and called the component update 245 times in 2D. On returning to 3D a prior two-layer flash and two-layer trail had expired. The installed game's paused component-update schedule and the visible effect still need a capture. The established retirement of stale meshes remains in place.
+
 # IX author replay, round 9
 
 Both public candidates use `fix/runtime-architecture-regressions`. Incoming Ratkin was `3b88522cfec467ae0985d8f7a3290f14d1a3fc1f`. The companion for each row is [Stereoisomer at a8b9f35](https://github.com/antibiotics505/Stereoisomer/commit/a8b9f35f90e7c936c079893556ec5feecaaa5f1d). The first two rows extend seventh-round keys. The third is an author-side candidate at a different failure boundary. Independent deduplication and Windows game acceptance are pending.
