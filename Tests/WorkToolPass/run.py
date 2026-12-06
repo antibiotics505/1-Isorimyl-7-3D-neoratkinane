@@ -64,4 +64,4 @@ with tempfile.TemporaryDirectory(prefix="ratkin-work-tool-pass-") as temp:
     for filename in ("Host.cs","Program.cs"):
         shutil.copyfile(here/filename,out/filename)
     shutil.copyfile(here.parent/"DailyHands/test.csproj",out/"Test.csproj")
-    sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",temp]).returncode)
+    sys.exit(subprocess.run([os.environ.get("DOTNET","dotnet"),"run","--project",temp,"--",*sys.argv[2:]]).returncode)

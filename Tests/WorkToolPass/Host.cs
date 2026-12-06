@@ -40,6 +40,9 @@ static partial class WorkToolHands {
         float yaw=0;
         Observe(pawn,default,ref yaw,out _,out _,out _,out _);
     }
+    public static int StrokeStart(Pawn pawn)=>grips.GetOrCreateValue(pawn).Start;
+    public static void MarkShaftFitted(Pawn pawn,HandPlacement.Result fit)=>grips.GetOrCreateValue(pawn).Fit=fit;
+    public static HandPlacement.Result CurrentFit(Pawn pawn)=>grips.GetOrCreateValue(pawn).Fit;
     public static void Finish(Pawn pawn,Model model)=>NativeTool(model,default,0,default,default,"Wood",pawn);
 }
 class Pawn {

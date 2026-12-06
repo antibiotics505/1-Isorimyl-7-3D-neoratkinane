@@ -206,8 +206,13 @@ static class WorkToolHands {
    return working;
   }
   int tick=Find.TickManager.TicksGame;
-  if(grip.Driver!=driver||grip.Target!=target){
-   grip.Driver=driver;grip.Target=target;grip.Action=action;grip.Source=tool;grip.Tool=handle(tool);grip.Fit=null;grip.Extension=0;grip.SurfaceSampled=false;grip.BarkAim=false;grip.ActualBarkGap=float.NaN;grip.Start=tick;
+  bool newWork=grip.Driver!=driver||grip.Target!=target;
+  if(newWork||!ReferenceEquals(grip.Source,tool)){
+   grip.Source=tool;grip.Tool=handle(tool);grip.Fit=null;grip.Extension=0;
+   grip.SurfaceSampled=false;grip.BarkAim=false;grip.ActualBarkGap=float.NaN;
+  }
+  if(newWork){
+   grip.Driver=driver;grip.Target=target;grip.Action=action;grip.Start=tick;
    var towards=target.DrawPos-(action==Action.Chop?pawn.Position.ToVector3Shifted():pawn.DrawPos);towards.y=0;
    float inset=Math.Clamp(towards.magnitude-(action==Action.Mine?.82f:.67f),0,.42f);
    grip.StepGoal=(Quaternion.AngleAxis(yaw,Vector3.up)*Vector3.forward)*inset;grip.LastStepTick=tick;
