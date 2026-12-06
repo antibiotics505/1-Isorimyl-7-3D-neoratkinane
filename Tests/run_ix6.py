@@ -17,6 +17,9 @@ SCOPE_FIX = "5f540fd7980e555242097bb657de73db4f469d4a"
 PART_FIX = "41f014b28ec62b4269fa03a961643bdaca84e9c9"
 POSE_FIX = "071981588ab9f015dc44071964804890feb5a126"
 EVENT_FIX = "3267defa7344c1b8ab1bceaa7263d23cceb845f5"
+MILESTONE = "269550076974a8e065cdf6ea63192879da278306"
+FX_HISTORY_FIX = "2427caecbb5d3d37b9e1e9f18da7f336ac6db4c6"
+FX_MESH_FIX = "241d8ffab583e74831bf3d3d6da82fcc0cfe2446"
 CASES = {
     "RK-CARRY-CANCELLED-PICKUP-REACH": Case("IX5CarryGeometry", "96298ed024155557495713cbcc453d6101f07bac", 13, {
         source+" "+outcome for source in ("job replaced", "target despawned") for outcome in (
@@ -90,6 +93,14 @@ CASES = {
         "temporary nested item preserves next outer recoil",
         "temporary nested hand placement preserves outer release easing",
     }, extra_control=EVENT_FIX),
+    "RK-COMBAT-EFFECT-NESTED-HISTORY": Case("IX4EquipmentRoot", FX_HISTORY_FIX, 23, {
+        state+" "+outcome for state in ("another item","not held") for outcome in (
+            "resumed outer still displays its flash", "resumed outer still displays its swept ribbon",
+            "existing sweep is visible while fading")
+    }, args=("--fx-history",), extra_control=MILESTONE),
+    "RK-COMBAT-RIBBON-QUEUED-MESH": Case("IX4EquipmentRoot", FX_MESH_FIX, 16, {
+        route+" queued mesh preserves positions UV and per-vertex colours" for route in ("nested","second top-level")
+    }, args=("--fx-mesh",), extra_control=FX_HISTORY_FIX),
 }
 
 
