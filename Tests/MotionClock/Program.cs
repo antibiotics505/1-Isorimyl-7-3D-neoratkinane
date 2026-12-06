@@ -2,6 +2,9 @@ using RatkinFacePlaybackTest;
 using UnityEngine;
 using Verse;
 
+if (args.Contains("--long-save"))
+    return LongSaveClock.Compare();
+
 int failures = 0;
 void Check(string name, bool passes) {
     Console.WriteLine($"{(passes ? "PASS" : "FAIL")} {name}");

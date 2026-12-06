@@ -1,4 +1,5 @@
 """Run the candidate's clock assertions against the exact public UAT methods (expected exit 1)."""
+import argparse
 import os
 from pathlib import Path
 import subprocess
@@ -9,9 +10,14 @@ ROOT = PROJECT.parent.parent
 UAT = "28897972895844a982899e5947fd648567548b44"
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--revision", default=UAT, help="public UAT revision with the original inline clock")
+parser.add_argument("--long-save", action="store_true", help="run the late-tick diagnostic")
+args = parser.parse_args()
+
 def source(name):
     return subprocess.check_output(
-        ["git", "show", f"{UAT}:Source/{name}"], cwd=ROOT, text=True
+        ["git", "show", f"{args.revision}:Source/{name}"], cwd=ROOT, text=True
     )
 
 
@@ -35,5 +41,6 @@ with tempfile.TemporaryDirectory() as temp:
     result = subprocess.run([
         os.environ.get("DOTNET", "dotnet"), "run", "--project", str(PROJECT),
         f"-p:SourceRoot={root}", "--artifacts-path", str(root / "artifacts"),
+        *(["--", "--long-save"] if args.long_save else []),
     ])
     raise SystemExit(result.returncode)
