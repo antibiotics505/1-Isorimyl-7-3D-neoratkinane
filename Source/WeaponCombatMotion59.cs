@@ -19,16 +19,7 @@ public static partial class WeaponEquipment59 {
   public int HandFrame = -1;
  }
  static readonly ConditionalWeakTable<Pawn, CombatMotion> combatMotions = new();
- static int combatClockTick = -1; static float combatClock;
- // Native pause removes the render fraction from BodyPartMotion.Clock. Preserve
- // that fraction within the same real tick; an actual tick rewind still resets.
- static float CombatClock {
-  get {
-   int tick=Find.TickManager.TicksGame; float value=BodyPartMotion.Clock;
-   combatClock=tick==combatClockTick?Mathf.Max(combatClock,value):value;
-   combatClockTick=tick; return combatClock;
-  }
- }
+ static float CombatClock=>BodyPartMotion.Clock;
  // Shared resolution keeps authored/external-model priority and the existing
  // Ratkin body eligibility. Reuse the current sprite cache, not a second analyser.
  static Asset CombatAsset(Pawn pawn,Thing item) {
