@@ -245,14 +245,14 @@ static class BedRest {
   int period=1480+(int)((id>>11)%740),duration=78+(int)((id>>7)%38);
   int age=Math.Max(0,tick-s.Started),initial=380+(int)((id>>16)%360);
   float first=(id&1)==0?1:-1,angle=39+(id%10);
-  if(!sleeping){
+  if(!sleeping||age<initial){
    // A conscious patient may settle one shoulder occasionally. An unconscious
    // patient stays still. Wake-up blends out the previous sleeping position.
    float t=(age%period)/(float)period;
-   float adjust=p.Downed?0:Mathf.SmoothStep(0,1,Mathf.InverseLerp(.51f,.56f,t))*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.67f,.74f,t)));
-   s.Roll=Mathf.MoveTowards(s.Roll,first*7*adjust,delta*.75f);s.HeadLead=Mathf.MoveTowards(s.HeadLead,-s.Roll*.16f,delta*.38f);
+   float adjust=sleeping||p.Downed?0:Mathf.SmoothStep(0,1,Mathf.InverseLerp(.51f,.56f,t))*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.67f,.74f,t)));
+   s.Roll=Mathf.MoveTowards(s.Roll,first*7*adjust,delta*.75f);
+   s.HeadLead=Mathf.MoveTowards(s.HeadLead,sleeping?0:-s.Roll*.16f,delta*.38f);
   }
-  else if(age<initial)s.Roll=0;
   else{
    int t=age-initial,segment=t/period;
    float from=Angle(segment%4),to=Angle((segment+1)%4);

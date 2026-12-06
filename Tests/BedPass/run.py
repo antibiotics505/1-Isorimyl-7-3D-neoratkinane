@@ -15,7 +15,8 @@ def part(source, start, stop):
     p = source.index(start)
     return source[p:source.index(stop, p)]
 
-engine = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
+sleep = "--sleep" in sys.argv[2:]
+engine = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 and not sleep else None
 provider = here.parent / "IX5BedProvider"
 members = [
     part(bed, " sealed class Rest", " // Keep the native"),
@@ -56,7 +57,7 @@ with tempfile.TemporaryDirectory() as directory:
         shutil.copyfile(provider / "Program.cs", tmp / "Program.cs")
         (tmp / "Config.cs").write_text("global using System.Reflection;\n")
     else:
-        shutil.copyfile(here / "Program.cs", tmp / "Program.cs")
+        shutil.copyfile(here / ("SleepProgram.cs" if sleep else "Program.cs"), tmp / "Program.cs")
     shutil.copyfile(here.parent / "DailyHands/test.csproj", tmp / "Test.csproj")
     command = [os.environ.get("DOTNET", "dotnet"), "run", "--project", tmp, "-p:NuGetAudit=false"]
     if engine:
