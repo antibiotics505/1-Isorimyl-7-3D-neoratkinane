@@ -82,13 +82,19 @@ with TemporaryDirectory() as folder:
         }""" + fallback + """
         }
         """ + dispatch + "return false;}")
+    if len(sys.argv)>2 and sys.argv[2]=="opening":
+        methods[-1] = draw
+        methods.extend(method(session, signature) for signature in
+                       ("internal void ClaimOpening(", "void StartPreparedSettings(", "void SendOpeningProgress("))
+        shutil.copyfile(src/"V107StartupGate.cs",target/"V107StartupGate.cs")
+        shutil.copyfile(here/"OpeningHost.cs",target/"OpeningHost.cs")
     source = "using System.Diagnostics;\nusing SettingsPresentation;\nusing UnityEngine;\nusing Verse;\nnamespace RatkinSettingsEntryProof;\n"
     source += method(opening, "internal readonly record struct V107OpeningViewport") + "\n"
     source += "partial class DevelopmentHtmlSession " + interfaces + "{\n" + "\n".join(methods) + "\n}"
     (target / "Viewport.cs").write_text(source, encoding="utf-8")
     for name in ("SettingsEntryRoute.cs","HtmlFramePresenter.cs","PixelMount.cs","LatestHtmlFrameQueue.cs","ExactFrameBufferPool.cs"):
         shutil.copyfile(src/name,target/name)
-    program = {"texture": "TextureProgram.cs", "input": "InputProgram.cs"}[sys.argv[2]] if len(sys.argv)>2 else "Program.cs"
+    program = {"texture": "TextureProgram.cs", "input": "InputProgram.cs", "opening": "OpeningProgram.cs"}[sys.argv[2]] if len(sys.argv)>2 else "Program.cs"
     shutil.copyfile(here/program,target/"Program.cs")
     for name in ("Host.cs","test.csproj"):
         shutil.copyfile(here/name,target/name)

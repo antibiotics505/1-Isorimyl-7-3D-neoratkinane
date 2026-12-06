@@ -7,6 +7,7 @@ namespace UnityEngine {
         public static Vector2 operator -(Vector2 a,Vector2 b)=>new(a.x-b.x,a.y-b.y);
     }
     public record struct Rect(float x,float y,float width,float height){
+        public float xMin=>x;public float xMax=>x+width;public float yMin=>y;public float yMax=>y+height;
         public Vector2 position=>new(x,y);
         public bool Contains(Vector2 p)=>p.x>=x&&p.y>=y&&p.x<x+width&&p.y<y+height;
     }
@@ -125,8 +126,8 @@ namespace RatkinSettingsEntryProof {
         Rect paintedRect;Vector2 lastPointer;
         public readonly List<EventType> Routed=new();
         public int NativePhotoUpdates,DirectoryPaints;
-        class Photo { public int Hides;public void Hide()=>Hides++; }
-        readonly Photo nativePhoto=new();
+        internal class Photo { public void Update(object aperture,int revision,int width,int height){} public int Hides;public void Hide()=>Hides++; }
+        Photo nativePhoto=new();
         public int HiddenPhotos=>nativePhoto.Hides;
         int hostW,hostH,observedW,observedH,nextRevision;
         float hostScale,observedScale,measureChangedAt;
@@ -156,7 +157,7 @@ namespace RatkinSettingsEntryProof {
         SurfaceEpoch displayEpoch,receiveEpoch;
         readonly HtmlFramePresenter presenter=new();
         bool pixelProofActive,hasPaintedRect;
-        object startupCover;double[] qaUploadMs;string frameTraceRoot,lastFault;
+        Func<Rect,int,bool> startupCover;double[] qaUploadMs;string frameTraceRoot,lastFault;
         byte[] openingSource,openingMask;
         long drawnTextureSequence;int nextDirectoryFrame;
         Action<Rect,byte[],int,int,int> stageProof;

@@ -512,7 +512,8 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 }
                 if(openingActivated&&!openingProgressClosed){
                     var receipt=Volatile.Read(ref openingCommit);
-                    if(fresh&&receipt!=null&&receipt.Sequence==seq)openingGate.Record(openRequest,receipt.Flags);
+                    // An upload can wait across repaints for an exact pixel mount.
+                    if(receipt!=null&&receipt.Sequence==drawnTextureSequence)openingGate.Record(openRequest,receipt.Flags);
                     if(openingGate.Outcome==V107StartupOutcome.Loading&&openingGate.Completed>=3&&
                        (nativePhoto==null||Stopwatch.GetElapsedTime(openingActivatedAt).TotalSeconds>=9))
                         openingGate.Record(openRequest,V107StartupSignal.PreviewUnavailable);
