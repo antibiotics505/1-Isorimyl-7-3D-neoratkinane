@@ -71,6 +71,7 @@ struct Matrix4x4 {
     public static Matrix4x4 TRS(Vector3 v,Quaternion q,Vector3 s)=>throw new NotSupportedException();
     public static Matrix4x4 Translate(Vector3 v)=>new(){offset=v};
     Vector3 offset;
+    public Vector3 GetColumn(int axis)=>axis switch {0=>Vector3.right,1=>Vector3.up,2=>Vector3.forward,3=>offset,_=>throw new ArgumentOutOfRangeException(nameof(axis))};
     public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>new(){offset=a.offset+b.offset};
     public Matrix4x4 inverse=>default;
     public Vector3 MultiplyPoint3x4(Vector3 v)=>v+offset; public Vector3 MultiplyVector(Vector3 v)=>v;

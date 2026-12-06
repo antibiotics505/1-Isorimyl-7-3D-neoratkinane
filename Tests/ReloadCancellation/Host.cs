@@ -7,6 +7,7 @@ static class FigureWeapons { public static bool Capturing=true; }
 
 static partial class WeaponEquipment59 {
     internal partial class State {
+        public Matrix4x4 Body;
         public int TakeoverFrame=-1, DrawFrame=-1, NativeSuppressions;
         public int ClaimFrame=-1;public Thing LeftOwner,RightOwner;
     }

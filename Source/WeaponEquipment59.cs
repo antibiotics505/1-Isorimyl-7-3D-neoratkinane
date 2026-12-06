@@ -201,7 +201,15 @@ public static partial class WeaponEquipment59 {
   var reloadInput=tracksReload?ObserveReload(p,item):default;
   bool reloadFigureVisible=FrameAllowsReload(f);
   if(s.Frame==Time.frameCount&&s.Item==item&&s.Asset==asset&&
-     (!tracksReload||s.ObservedReload.SamePose(reloadInput)&&s.ReloadFigureVisible==reloadFigureVisible))return s;
+     (!tracksReload||s.ObservedReload.SamePose(reloadInput)&&s.ReloadFigureVisible==reloadFigureVisible)){
+   // A local pose follows its current figure. A world-directed aim was solved
+   // in the sampled basis and may only move with it until the next solve.
+   if(!s.Pose.Aiming||s.Body.GetColumn(0).Equals(body.GetColumn(0))&&
+      s.Body.GetColumn(1).Equals(body.GetColumn(1))&&s.Body.GetColumn(2).Equals(body.GetColumn(2))){
+    s.Body=body;
+   }
+   return s;
+  }
   s.ObservedReload=reloadInput;s.ReloadFigureVisible=reloadFigureVisible;
   if(s.Item!=item||s.Asset!=asset){
    s.Item=item;s.Asset=asset;s.Pose=new WeaponPose59();s.Visual=new StanceVisual();

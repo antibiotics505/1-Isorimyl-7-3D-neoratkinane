@@ -70,6 +70,7 @@ static partial class WeaponEquipment59 {
     internal class MotionData { public string reloadPart = "fixture"; }
     internal class WeaponPart { public bool Visible; public ReloadAttachment.Matrix4x4 BodyLocal; }
     internal class WeaponPose {
+        public bool Aiming;
         public WeaponReloadFrame59 Reload; public bool Held;
         public float ReloadProgress,LeftGripBlend,LeftGripWeight,RightGripWeight;
         public Thing CarriedItem;
