@@ -122,7 +122,128 @@ static partial class EmoteComposite {
         return TryDrawNativeChat(episode)&&Graphics.Draws==previous+1;
     }
 
-    public static int Main(){
+    static Rect[] Nameplates(params (Pawn Pawn,Rect Bounds)[] visible){
+        var result=new List<Rect>();
+        BeginPawnLabels(out var previous);
+        try{
+            foreach(var (pawn,at) in visible){
+                EnterIsoNameplate(out var wasIso);
+                try{
+                    var rect=at;
+                    ShiftIsoNameplate(pawn,ref rect);
+                    RecordPawnLabel(pawn,rect,1,true);
+                    result.Add(rect);
+                }finally{LeaveIsoNameplate(wasIso);}
+            }
+        }finally{EndPawnLabels(previous);}
+        return result.ToArray();
+    }
+
+    static Rect Speech(Bubble bubble,Rect bounds,bool drawn=true){
+        ShiftExternalBubble(bubble,ref bounds);
+        RecordExternalBubble(bubble,drawn);
+        return bounds;
+    }
+
+    static int RepeatNameplates(){
+        var sameMap=new Map();
+        Configure(sameMap,false,true);
+        var first=new Pawn(1,sameMap);var second=new Pawn(2,sameMap);
+        Check("single nameplate uses its nominal row on the first repaint",Nameplates((first,nominal))[0]==nominal);
+        Check("stationary pawn does not avoid its own previous repaint",Nameplates((first,nominal))[0]==nominal);
+        Time.frameCount+=3;
+        // Fresh actors have no easing history. They deliberately share the same screen rectangle.
+        first=new Pawn(3,sameMap);second=new Pawn(4,sameMap);
+        var pair=Nameplates((first,nominal),(second,nominal));
+        Check("two present neighbors occupy separate visible rows",pair[0]==nominal&&pair[1].yMax<=pair[0].yMin-2);
+        var repeat=Nameplates((first,nominal),(second,nominal));
+        Check("second repaint preserves both legitimate neighboring rows",repeat.SequenceEqual(pair));
+        Time.frameCount+=3;
+        var survivor=new Pawn(5,sameMap);var newcomer=new Pawn(6,sameMap);
+        var distant=new Rect(300,180,60,14);
+        Nameplates((first,nominal),(survivor,distant));
+        var destination=Nameplates((survivor,distant),(newcomer,nominal));
+        Check("departed pawn releases its row to a new arrival in the same frame",destination[1]==nominal);
+        Check("complete repaint records only visible pawn IDs",currentPawnLabels.Select(x=>x.Pawn).SequenceEqual(new[]{5,6}));
+        Time.frameCount+=3;
+        first=new Pawn(7,sameMap);
+        Nameplates((first,nominal));
+        Nameplates((first,distant));
+        var speakerless=new Bubble(null);
+        var atOld=nominal;
+        ShiftExternalBubble(speakerless,ref atOld);
+        Check("ordinary speech at the old location regains the unoccupied row",atOld==nominal);
+        var atNew=distant;
+        ShiftExternalBubble(new Bubble(null),ref atNew);
+        Check("ordinary speech at the new location avoids the actual nameplate",atNew.y!=distant.y);
+        Check("late camera move updates the recorded bounds for that pawn",
+            currentPawnLabels.Count==1&&currentPawnLabels[0].Bounds==IsoNameplateInk(distant));
+        Time.frameCount++;
+        Nameplates((first,distant));
+        Check("next frame history contains the last complete repaint",
+            lastPawnLabels.Count==1&&lastPawnLabels[0].Bounds==IsoNameplateInk(distant));
+        Nameplates();
+        Check("empty repaint clears the visible set without erasing previous-frame history",
+            currentPawnLabels.Count==0&&lastPawnLabels.Count==1&&lastPawnLabels[0].Bounds==IsoNameplateInk(distant));
+        Time.frameCount+=3;
+        Nameplates();
+        Check("a gap in GUI collection still expires motion history",lastPawnLabels.Count==0&&currentPawnLabels.Count==0);
+
+        Configure(sameMap,true,true);
+        var bubble=new Bubble(null);
+        Nameplates();
+        Check("an unopposed drawn bubble keeps its original row",Speech(bubble,nominal)==nominal);
+        Nameplates();
+        Check("a second full repaint cannot make a bubble avoid itself",Speech(bubble,nominal)==nominal);
+        Time.frameCount+=3;
+        var left=new Bubble(null);var right=new Bubble(null);
+        Nameplates();
+        var leftRow=Speech(left,nominal);
+        var rightRow=Speech(right,nominal);
+        Check("two drawn bubbles avoid each other in one repaint",leftRow==nominal&&rightRow.yMax<leftRow.yMin);
+        Nameplates();
+        Check("the same two bubbles retain their distinct rows on repaint",
+            Speech(left,nominal)==leftRow&&Speech(right,nominal)==rightRow);
+        Nameplates();
+        Speech(left,nominal,false);
+        var replacement=new Bubble(null);
+        Check("failed bubble draw leaves the row free for a peer",Speech(replacement,nominal)==nominal);
+        var expected=new[]{GenUI.ExpandedBy(nominal,2)};
+        Check("only successful current-pass bubbles become obstacles",
+            externalBubbleRects.SequenceEqual(expected)&&pawnLabels.SequenceEqual(expected));
+        Nameplates();
+        Speech(right,distant);
+        RecordExternalBubble(left,true);
+        Check("a postfix without a fresh layout cannot resurrect a previous bubble",
+            externalBubbleRects.SequenceEqual(new[]{GenUI.ExpandedBy(distant,2)})&&pawnLabels.SequenceEqual(externalBubbleRects));
+        bool native=NativeChatAfterCapture(first);
+        Check("native chat takes the last complete external-bubble footprint from the previous frame",
+            native&&worldChatLabels.SequenceEqual(new[]{GenUI.ExpandedBy(distant,2)}));
+
+        Time.frameCount+=3;
+        var easingActor=new Pawn(8,sameMap);var neighbor=new Pawn(9,sameMap);
+        var previousY=Nameplates((neighbor,nominal),(easingActor,nominal))[1].y;
+        Time.frameCount++;
+        var nextY=Nameplates((easingActor,nominal))[0].y;
+        Check("vacated neighboring row eases once when the render frame advances",nextY==previousY+1.5f);
+        var repeatedY=Nameplates((easingActor,nominal))[0].y;
+        Check("extra repaints cannot advance the nameplate easing clock",repeatedY==nextY);
+
+        Time.frameCount+=3;
+        left=new Bubble(null);right=new Bubble(null);
+        Nameplates();
+        Speech(left,nominal);previousY=Speech(right,nominal).y;
+        Time.frameCount++;
+        Nameplates();
+        nextY=Speech(right,nominal).y;
+        Check("vacated neighboring bubble eases toward its original row",nextY==previousY+1.5f);
+        Nameplates();
+        Check("extra repaints cannot advance the bubble easing clock",Speech(right,nominal).y==nextY);
+        return failed==0?0:1;
+    }
+
+    public static int Main(string[] args){
+        if(args.Contains("--repaint"))return RepeatNameplates();
         foreach(bool emotes in new[]{false,true}){
             string mode=emotes?"paired":"external only";
             var a=new Map();var b=new Map();

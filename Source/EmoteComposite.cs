@@ -47,14 +47,14 @@ internal static class EmoteComposite
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object,ExternalBubblePlacement> externalPlacements=new();
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Pawn,OverlayRow> crowdRows=new();
     static FieldInfo externalBubbleEnabled, externalBubblePawn;
-    static int externalDrawFrame=-1;
+    static int externalDrawFrame=-1, labelPass;
 
-    sealed class OverlayRow { internal float Shift; internal int Frame=-100; }
+    sealed class OverlayRow { internal float Shift, PreviousShift; internal int Frame=-100; }
     sealed class ExternalBubblePlacement
     {
         internal readonly OverlayRow Row=new();
         internal Rect DrawBounds;
-        internal int Frame=-100;
+        internal int Pass=-1;
     }
     static readonly HashSet<CarryNameplateAnchor> shiftedLabels=new();
     const int LoadClip=4, JoyClip=0, BlushClip=2, RemovalClip=ReactionTable.InnerRemoval;
@@ -148,7 +148,6 @@ internal static class EmoteComposite
         if(Event.current?.type!=EventType.Repaint||pawnLabelFrame!=frame||pawnLabelMap!=Find.CurrentMap||!ExternalBubbleLayout)return;
         var speaker=externalBubblePawn?.GetValue(bubble) as Pawn;
         if(speaker!=null&&speaker.MapHeld!=pawnLabelMap)return;
-        if(externalDrawFrame!=frame){externalDrawFrame=frame;externalBubbleRects.Clear();}
         var state=externalPlacements.GetValue(bubble,static _=>new ExternalBubblePlacement());
         float ceiling=float.PositiveInfinity;
         if(speaker!=null){
@@ -161,22 +160,30 @@ internal static class EmoteComposite
         }
         rect.y+=PlaceOverlayRow(rect,state.Row,currentPawnLabels,externalBubbleRects,ceiling);
         state.DrawBounds=rect;
-        state.Frame=frame;
+        state.Pass=labelPass;
     }
 
     static void RecordExternalBubble(object __instance,bool __result)
     {
-        if(__result&&Event.current?.type==EventType.Repaint&&externalDrawFrame==Time.frameCount&&
-           pawnLabelMap==Find.CurrentMap&&externalPlacements.TryGetValue(__instance,out var state)&&state.Frame==Time.frameCount)
-            externalBubbleRects.Add(GenUI.ExpandedBy(state.DrawBounds,2f));
+        if(Event.current?.type!=EventType.Repaint||pawnLabelFrame!=Time.frameCount||pawnLabelMap!=Find.CurrentMap||
+           !externalPlacements.TryGetValue(__instance,out var state)||state.Pass!=labelPass)return;
+        state.Pass=-1;
+        if(!__result)return;
+        var bounds=GenUI.ExpandedBy(state.DrawBounds,2f);
+        externalBubbleRects.Add(bounds);
+        pawnLabels.Add(bounds);
+        externalDrawFrame=Time.frameCount;
     }
 
     static float PlaceOverlayRow(Rect rect,OverlayRow state,IReadOnlyList<(int Pawn,Rect Bounds)> names,IReadOnlyList<Rect> text,float ceiling=float.PositiveInfinity)
     {
         const float gap=2f, ease=1.5f;
         int frame=Time.frameCount;
-        float previous=frame-state.Frame<=1?state.Shift:0f;
-        float preferred=Mathf.Min(ceiling,rect.y+Mathf.MoveTowards(previous,0f,ease));
+        if(state.Frame!=frame){
+            state.PreviousShift=frame-state.Frame==1?state.Shift:0f;
+            state.Frame=frame;
+        }
+        float preferred=Mathf.Min(ceiling,rect.y+Mathf.MoveTowards(state.PreviousShift,0f,ease));
         float above=preferred,below=preferred;
         int nameCount=names.Count,total=nameCount+(text?.Count??0);
         for(int i=0;i<total;){
@@ -191,7 +198,6 @@ internal static class EmoteComposite
         if(above>=0f&&(below>ceiling||below+rect.height>viewHeight||preferred-above<=below-preferred))preferred=above;
         else if(below+rect.height<=viewHeight)preferred=below;
         state.Shift=preferred-rect.y;
-        state.Frame=frame;
         return state.Shift;
     }
     static bool Layer(MapDrawLayer layer) => layer is SectionLayer_Terrain || layer.GetType().Name is "SectionLayer_IsoRimWalls" or "SectionLayer_IsoRimRoofs";
@@ -371,15 +377,15 @@ internal static class EmoteComposite
         bool needsLabels=Track&&count!=0;
         if(!needsLabels&&shiftedLabels.Count==0&&!external)return;
         if(labelSnapshotFrame!=frame){
-            if(frame-labelSnapshotFrame>1){
-                lastPawnLabels.Clear();
-                currentPawnLabels.Clear();
-            }
             (lastPawnLabels,currentPawnLabels)=(currentPawnLabels,lastPawnLabels);
-            currentPawnLabels.Clear();
+            if(frame-labelSnapshotFrame>1)lastPawnLabels.Clear();
             labelSnapshotFrame=frame;
         }
+        labelPass++;
+        currentPawnLabels.Clear();
         pawnLabels.Clear();
+        externalBubbleRects.Clear();
+        externalDrawFrame=-1;
         pawnLabelFrame=frame;
         if(PlaybackMod.Preferences.ReplaceNativeEmotes && Find.Camera is {} labelCamera){
             pawnLabelProjection=labelCamera.projectionMatrix*labelCamera.worldToCameraMatrix;
@@ -854,8 +860,6 @@ internal static class EmoteComposite
         if(count==0 || overflow || Time.frameCount-geometryReady>1)return;
         if(camera==null)return;
         bool update=guiFrame!=Time.frameCount;guiFrame=Time.frameCount;
-        if(update&&pawnLabelFrame==Time.frameCount&&externalDrawFrame==Time.frameCount)
-            pawnLabels.AddRange(externalBubbleRects);
         EmoteBudget.Refresh();var src=Find.Camera;
         if(src==null)return;
         var inputs=new CompositeInputs(src,src.projectionMatrix,src.worldToCameraMatrix,src.pixelRect,
