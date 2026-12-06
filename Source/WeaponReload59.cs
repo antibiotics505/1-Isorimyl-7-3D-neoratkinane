@@ -73,10 +73,9 @@ public static class WeaponReloadAnimations59 {
 
 // Optional binding to the actual carried ammo; native jobs own all transfers.
 public static partial class WeaponEquipment59 {
- static bool ReloadPhase(FigureFrame figure,Thing item,Asset asset,out WeaponReloadFrame59 frame,out float progress,out Thing ammo){
-  var pawn=figure.Pawn;frame=WeaponReloadAnimations59.Read(pawn,item);frame=SpriteReload(figure,item,asset,frame);progress=-1;ammo=null;
-  if(asset.Motion?.Data.reloadPart==null||!frame.State.UseWeaponVisuals||figure.Lying||figure.Carried||figure.Dead
-   ||!figure.BodyShown||pawn.jobs?.curDriver?.asleep==true||pawn.CurJob?.def.neverShowWeapon==true)return false;
+ static bool ReloadPhase(FigureFrame figure,Thing item,Asset asset,out WeaponReloadFrame59 frame,out float progress,out Thing ammo,WeaponReloadFrame59? authority=null){
+  var pawn=figure.Pawn;frame=authority??WeaponReloadAnimations59.Read(pawn,item);frame=SpriteReload(figure,item,asset,frame);progress=-1;ammo=null;
+  if(asset.Motion?.Data.reloadPart==null||!frame.State.UseWeaponVisuals||!FrameAllowsReload(figure)||!PawnAllowsReload(pawn))return false;
   if(pawn.carryTracker?.CarriedThing is {} carried&&frame.State.Ammo!=carried)return false;
   if(frame.State.Phase==WeaponReloadPhase59.Active){
    progress=frame.State.Progress;
@@ -84,12 +83,27 @@ public static partial class WeaponEquipment59 {
   }
   return frame.State.Phase is WeaponReloadPhase59.Started or WeaponReloadPhase59.Active;
  }
- static bool OwnsCarried(State s,Pawn pawn)=>s?.Frame==Time.frameCount&&s.Item==pawn.equipment?.Primary
+ // Reload providers can withdraw authority while both the simulation tick and render frame stand still.
+ internal readonly record struct ReloadInput(WeaponReloadFrame59 Authority,Thing Carried,bool Available){
+  // Geometry is sampled once per render frame. A later continuous progress value
+  // does not withdraw the already resolved grips or the attachment they support.
+  internal bool SameAuthority(ReloadInput sample)=>Available==sample.Available&&ReferenceEquals(Carried,sample.Carried)&&
+   Authority.Owner==sample.Authority.Owner&&Authority.State.Phase==sample.Authority.State.Phase&&
+   Authority.State.UseWeaponVisuals==sample.Authority.State.UseWeaponVisuals&&ReferenceEquals(Authority.State.Ammo,sample.Authority.State.Ammo);
+  internal bool SamePose(ReloadInput sample)=>SameAuthority(sample)&&Authority.State.Stage==sample.Authority.State.Stage;
+ }
+ static bool FrameAllowsReload(FigureFrame figure)=>figure.BodyShown&&!figure.Lying&&!figure.Carried&&!figure.Dead;
+ static bool PawnAllowsReload(Pawn pawn)=>pawn.jobs?.curDriver?.asleep!=true&&pawn.CurJob?.def.neverShowWeapon!=true;
+ static ReloadInput ObserveReload(Pawn pawn,Thing item)=>new(WeaponReloadAnimations59.Read(pawn,item),
+  pawn.carryTracker?.CarriedThing,PawnAllowsReload(pawn));
+ static bool ReloadCurrent(Pawn pawn,State s)=>s.Asset?.Motion?.Data.reloadPart==null||s.ObservedReload.SameAuthority(ObserveReload(pawn,s.Item));
+
+ static bool OwnsCarried(State s,Pawn pawn,bool sampled=false)=>s?.Frame==Time.frameCount&&s.Item==pawn.equipment?.Primary
   &&s.Pose.ReloadProgress>=0&&s.Pose.CarriedItem!=null&&s.Pose.CarriedItem==pawn.carryTracker?.CarriedThing
-  &&s.Pose.CarriedPart!=null&&s.Pose.Parts[s.Pose.CarriedPart].Visible;
+  &&s.Pose.CarriedPart!=null&&s.Pose.Parts[s.Pose.CarriedPart].Visible&&(sampled||ReloadCurrent(pawn,s));
  internal static bool OwnsCarried(FigureFrame figure,Matrix4x4 body)=>
   !figure.Lying&&!figure.Carried&&!figure.Dead&&figure.BodyShown&&figure.Pawn.jobs?.curDriver?.asleep!=true
-  &&OwnsCarried(Pose(figure,body),figure.Pawn);
+  &&OwnsCarried(Pose(figure,body),figure.Pawn,sampled:true);
  static void InitReloadVisual(Harmony harmony){
   WeaponReloadAnimations59.Init(harmony);InitLooseAmmo();
   harmony.Patch(AccessTools.Method(typeof(Carried),nameof(Carried.Draw)),

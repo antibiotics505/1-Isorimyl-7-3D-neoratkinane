@@ -28,7 +28,7 @@ partial class Pawn : Thing {
     public Building CurrentBed() => null; public PawnPosture GetPosture() => default;
 }
 enum PawnPosture { Standing }
-class FigureFrame {
+partial class FigureFrame {
     public Pawn Pawn; public bool BodyShown=true,Crawling; public bool Dead, Carried, Lying, Seated; public float Yaw, Size=1;
     public void AttachToBody(ModelHandle m, Matrix4x4 x, Color c, string material) => throw new NotSupportedException();
 }

@@ -35,6 +35,7 @@ static class SkillDefOf { public static object Cooking = new(); }
 static class Log { public static void Message(string value) {} }
 static class ProductionOnly { public static bool Inactive => false; }
 static class AssetCompatibility {
+    public static void Note(string category,string name,string value) => throw new InvalidOperationException(name);
     public static void Fault(string category,string name,Exception error) => throw error;
 }
 static class WorkToolHands {
@@ -64,21 +65,23 @@ static partial class ReloadAttachment {
     }
 }
 static partial class WeaponEquipment59 {
-    internal class Asset { public AuthoredMotion Motion = new(); }
+    internal partial class Asset { public AuthoredMotion Motion = new(); }
     internal class AuthoredMotion { public MotionData Data = new(); }
     internal class MotionData { public string reloadPart = "fixture"; }
     internal class WeaponPart { public bool Visible; public ReloadAttachment.Matrix4x4 BodyLocal; }
     internal class WeaponPose {
-        public float ReloadProgress,LeftGripBlend;
+        public WeaponReloadFrame59 Reload; public bool Held;
+        public float ReloadProgress,LeftGripBlend,LeftGripWeight,RightGripWeight;
         public Thing CarriedItem;
         public string CarriedPart,LeftGrip,RightGrip,LeftGripBlendTarget;
         public ReloadAttachment.Matrix4x4 RootBodyLocal;
         public Dictionary<string,WeaponPart> Parts = new() { ["round"]=new(), ["carrier"]=new(), ["body"]=new() };
     }
-    internal class State { public int Frame; public Thing Item; public WeaponPose Pose = new(); }
+    internal partial class State { public int Frame=-1; public Thing Item; public Asset Asset; public WeaponPose Pose = new(); }
     public static bool ShowPart = true;
     public static void ObserveDrawnRightHand(Pawn pawn,Vector3 position) {}
     static WeaponReloadFrame59 SpriteReload(FigureFrame f,Thing item,Asset asset,WeaponReloadFrame59 native) => native;
+#if !RELOAD_CANCELLATION
     static State Pose(FigureFrame f,Matrix4x4 body) {
         var weapon = f.Pawn.equipment.Primary;
         var state = new State { Frame=Time.frameCount, Item=weapon };
@@ -89,4 +92,5 @@ static partial class WeaponEquipment59 {
         ReloadAttachment.Bind(state.Pose);
         return state;
     }
+#endif
 }

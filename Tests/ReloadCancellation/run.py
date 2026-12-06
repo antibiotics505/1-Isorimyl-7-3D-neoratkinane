@@ -1,0 +1,60 @@
+"""Exercise cached pose sampling and deferred submit against the requested source tree."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+
+here = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(here.parent / "ReloadHandoff"))
+from run import between, prepare
+
+repo = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else here.parent.parent
+src = repo / "Source"
+pose = (src / "WeaponEquipment59.cs").read_text()
+mount = (src / "WeaponEquippedHost59.cs").read_text()
+reload = (src / "WeaponReload59.cs").read_text()
+prefix = between(pose, " static State Pose(", "  if(s.Item!=item||s.Asset!=asset)")
+read_phase = between(pose, "  bool reloading=ReloadPhase(", "  bool held=")
+legacy = between(pose, " static bool NativePrefix(", " static void ConfigurePartDrawing(")
+modern = between(mount, " static EquipmentSubmissionReceipt EquippedSubmit(", " static bool EquippedAim(")
+popup = between(pose, " internal static bool TryReadPopupWeapon(", " public static object Snapshot(")
+receipts = mount[mount.index("[Flags]\ninternal enum EquipmentVisualPart"):]
+# CarriedPrefix first evaluates the bound load. Distinct host loose paths follow
+# after our fallback witness; geometry and native submission remain host doubles.
+carried = between(reload, " static bool CarriedPrefix(", "  var item=carrier.carryTracker")
+weights = between(pose, " internal static (float Left,float Right) GripWeights(", " internal static EquipmentGrips Merge(")
+generated = f"""using System.Runtime.CompilerServices;
+using static Fixture.ReloadTypes;
+namespace Fixture;
+{receipts}
+static partial class WeaponEquipment59 {{
+{weights}
+{prefix}
+    s.Asset=asset;s.Item=item;s.Frame=Time.frameCount;Builds++;
+{read_phase}
+    s.Pose.ReloadProgress=reloadProgress;
+    s.Pose.CarriedItem=reloadAmmo;s.Pose.CarriedPart=null;s.Pose.Reload=reloadFrame;
+    s.Pose.Parts["body"].Visible=ShowPart;
+    ReloadAttachment.Bind(s.Pose);
+    return s;
+ }}
+{legacy}
+{modern}
+{popup}
+{carried}
+    return true;
+ }}
+}}
+"""
+
+with tempfile.TemporaryDirectory() as tmp:
+    out = Path(tmp)
+    prepare(repo, out)
+    (out / "Cancellation.production.cs").write_text(generated)
+    for name in ("Host.cs", "Program.cs"):
+        (out / name).write_bytes((here / name).read_bytes())
+    command = [os.environ.get("DOTNET", "dotnet"), "run", "--project", tmp,
+               "-p:NuGetAudit=false", "-p:DefineConstants=RELOAD_HANDOFF%3BRELOAD_CANCELLATION"]
+    sys.exit(subprocess.run(command).returncode)

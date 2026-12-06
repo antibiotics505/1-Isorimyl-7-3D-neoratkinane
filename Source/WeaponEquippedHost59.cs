@@ -237,6 +237,7 @@ public static partial class WeaponEquipment59 {
   int frame=Time.frameCount;
   long scene=equipped.Number;
   if(equipped.Receipt.Matches(s.Item,frame,scene))return equipped.Receipt;
+  if(!ReloadCurrent(pawn,s))return default;
   foreach(var pair in s.Asset.Parts){
    if(s.Asset.Sprite==null&&s.Pose.Parts[pair.Key].Visible&&!GroundPartReady(pair.Value)){equippedFailures.Add(s.Asset);AssetCompatibility.Note("weapon draw",s.Asset.Data.defName+"/mesh",null);return default;}
   }

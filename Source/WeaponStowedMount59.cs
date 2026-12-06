@@ -19,7 +19,7 @@ public static partial class WeaponEquipment59 {
    return slotId!=null;
   }
   if(!states.TryGetValue(pawn,out var s)||
-   s.Frame!=Time.frameCount||!ReferenceEquals(s.Item,item))return false;
+   s.Frame!=Time.frameCount||!ReferenceEquals(s.Item,item)||!ReloadCurrent(pawn,s))return false;
   slotId=s.Pose.ResolvedStowedMountSlot;
   return slotId!=null;
  }

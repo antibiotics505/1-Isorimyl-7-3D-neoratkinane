@@ -79,6 +79,7 @@ public static partial class WeaponEquipment59 {
  }
  sealed class State {
   public Thing Item;public Asset Asset;public WeaponPose59 Pose;public Matrix4x4 Body;
+  public ReloadInput ObservedReload;public bool ReloadFigureVisible;
   public bool FromInventoryMount,UsesResolvedMount;public int InventoryDrawFrame=-1;
   public int Frame=-1,TakeoverFrame=-1,DrawFrame=-1,ClaimFrame=-1;public Thing LeftOwner,RightOwner;
   public int PartDraws,SurfaceDraws,NativeSuppressions;public StanceVisual Visual=new();public SpriteMount SpriteMount;public RearMountFit RearFit;
@@ -196,7 +197,12 @@ public static partial class WeaponEquipment59 {
 
   var asset=ForWeapon(p,item);if(asset==null)return null;
   var s=states.GetValue(p,static _=>new State());
-  if(s.Frame==Time.frameCount&&s.Item==item)return s;
+  bool tracksReload=asset.Motion?.Data.reloadPart!=null;
+  var reloadInput=tracksReload?ObserveReload(p,item):default;
+  bool reloadFigureVisible=FrameAllowsReload(f);
+  if(s.Frame==Time.frameCount&&s.Item==item&&s.Asset==asset&&
+     (!tracksReload||s.ObservedReload.SamePose(reloadInput)&&s.ReloadFigureVisible==reloadFigureVisible))return s;
+  s.ObservedReload=reloadInput;s.ReloadFigureVisible=reloadFigureVisible;
   if(s.Item!=item||s.Asset!=asset){
    s.Item=item;s.Asset=asset;s.Pose=new WeaponPose59();s.Visual=new StanceVisual();
    s.FromInventoryMount=SeenOnInventoryMount(p,item,asset);
@@ -213,7 +219,7 @@ public static partial class WeaponEquipment59 {
   var aimTarget=stance?.focusTarg??LocalTargetInfo.Invalid;int abilityShotTick=-1;
   var activeVerb=asset.Motion==null?stance?.verb:ResolveWeaponVerb(p,item,asset,stance,out aimTarget,out abilityShotTick);
   bool aiming=available&&stance!=null&&!stance.neverAimWeapon&&aimTarget.IsValid&&(asset.Motion==null||activeVerb!=null);
-  bool reloading=ReloadPhase(f,item,asset,out var reloadFrame,out float reloadProgress,out var reloadAmmo);
+  bool reloading=ReloadPhase(f,item,asset,out var reloadFrame,out float reloadProgress,out var reloadAmmo,tracksReload?reloadInput.Authority:null);
   bool held=SharedInventoryMount.ShouldHold(p,available,reloading,aiming);
   bool sheathed=available&&!held&&!RestUtility.InBed(p)&&p.GetPosture()==PawnPosture.Standing;
   bool shown=f.BodyShown&&!f.Carried&&!f.Dead;
@@ -298,7 +304,7 @@ public static partial class WeaponEquipment59 {
   return new EquipmentGrips(s.Item,left,Grip(s,s.Pose.RightGrip,radius));
  }
  internal static (float Left,float Right) GripWeights(Pawn pawn){
-  if(!states.TryGetValue(pawn,out var s)||s.Item==null||s.ClaimFrame!=Time.frameCount)return (1f,1f);
+  if(!states.TryGetValue(pawn,out var s)||s.Item==null||s.ClaimFrame!=Time.frameCount||!ReloadCurrent(pawn,s))return (1f,1f);
   return (s.LeftOwner==s.Item?s.Pose.LeftGripWeight:1f,s.RightOwner==s.Item?s.Pose.RightGripWeight:1f);
  }
  internal static EquipmentGrips Merge(FigureFrame f,EquipmentGrips apparel,EquipmentGrips weapon){
@@ -314,7 +320,7 @@ public static partial class WeaponEquipment59 {
   // This is a prefix of SYS's bool prefix, not a prefix of the game's original.
   // Returning false below must leave SYS's upstream suppression result false too.
   if(!FigureWeapons.Capturing||!VisualScope(pawn)||!states.TryGetValue(pawn,out var s)
-     ||s.TakeoverFrame!=Time.frameCount||s.Item!=pawn.equipment?.Primary)return true;
+     ||s.TakeoverFrame!=Time.frameCount||s.Item!=pawn.equipment?.Primary||!ReloadCurrent(pawn,s))return true;
   if(s.DrawFrame!=Time.frameCount){Draw(pawn,s);s.DrawFrame=Time.frameCount;}
   if(s.Asset.Sprite?.Failed==true)return true;
   if(pawn.apparel!=null)foreach(var apparel in pawn.apparel.WornApparel)apparel.DrawWornExtras();
@@ -365,12 +371,12 @@ public static partial class WeaponEquipment59 {
  }
  public static bool TrySocketDrawingWorld(Pawn pawn,Thing item,string id,out Vector3 point,out Vector3 axis){
   point=axis=default;
-  if(!VisualScope(pawn)||item!=pawn.equipment?.Primary||!states.TryGetValue(pawn,out var s)||s.Frame!=Time.frameCount||s.Item!=item||!s.Asset.Sockets.TryGetValue(id,out var socket)||!s.Pose.Parts[socket.Part].Visible)return false;
+  if(!VisualScope(pawn)||item!=pawn.equipment?.Primary||!states.TryGetValue(pawn,out var s)||s.Frame!=Time.frameCount||s.Item!=item||!ReloadCurrent(pawn,s)||!s.Asset.Sockets.TryGetValue(id,out var socket)||!s.Pose.Parts[socket.Part].Visible)return false;
   var m=s.Body*s.Pose.Parts[socket.Part].BodyLocal;point=m.MultiplyPoint3x4(socket.Point);axis=m.MultiplyVector(socket.Axis).normalized;return true;
  }
  public static bool TryReviewDrawingBounds(Pawn pawn,out Vector3[] points){
   points=Array.Empty<Vector3>();
-  if(!VisualScope(pawn)||!states.TryGetValue(pawn,out var s)||Time.frameCount-s.Frame>1||s.Item!=pawn.equipment?.Primary)return false;
+  if(!VisualScope(pawn)||!states.TryGetValue(pawn,out var s)||Time.frameCount-s.Frame>1||s.Item!=pawn.equipment?.Primary||!ReloadCurrent(pawn,s))return false;
   var corners=new List<Vector3>();
   foreach(var part in s.Asset.Parts){
    var pose=s.Pose.Parts[part.Key];if(!pose.Visible)continue;
@@ -382,13 +388,13 @@ public static partial class WeaponEquipment59 {
  internal static bool TryReadPopupWeapon(Pawn pawn,out bool held,out bool reloading) {
   held=false;reloading=false;
   if(!states.TryGetValue(pawn,out var state) || state.Item!=pawn.equipment?.Primary ||
-     state.Asset==null || state.Pose==null || Time.frameCount-state.Frame is <0 or >1)return false;
+     state.Asset==null || state.Pose==null || Time.frameCount-state.Frame is <0 or >1 || !ReloadCurrent(pawn,state))return false;
   held=state.Pose.Held;reloading=state.Pose.ReloadProgress>=0;
   return true;
  }
  public static object Snapshot(Pawn pawn){
   if(!states.TryGetValue(pawn,out var s)||s.Asset==null||s.Pose==null)return new{active=false};
-  bool active=VisualScope(pawn)&&s.Frame==Time.frameCount&&s.Item==pawn.equipment?.Primary;
+  bool active=VisualScope(pawn)&&s.Frame==Time.frameCount&&s.Item==pawn.equipment?.Primary&&ReloadCurrent(pawn,s);
   bool claims=active&&s.ClaimFrame==Time.frameCount&&(pawn.carryTracker?.CarriedThing==null||OwnsCarried(s,pawn))&&pawn.jobs?.curDriver?.asleep!=true;
   return new{active,reloadOwner=s.Pose?.Reload.Owner,reloadPhase=s.Pose?.Reload.State.Phase.ToString(),reloadStage=s.Pose?.Reload.State.Stage,reloadAllowsFallback=s.Pose?.Reload.AllowsFallback,reloadProgress=s.Pose?.ReloadProgress,carriedItem=s.Pose?.CarriedItem?.thingIDNumber,carriedPart=s.Pose?.CarriedPart,frame=s.Frame,frameAge=Time.frameCount-s.Frame,drawFrame=s.DrawFrame,claimFrame=s.ClaimFrame,item=s.Item?.thingIDNumber,held=s.Pose?.Held,aiming=s.Pose?.Aiming,stance=s.Pose?.State.ToString(),attackTick=s.Pose?.AttackTick,attackAge=s.Pose?.AttackAgeTicks,attackProgress=s.Pose?.AttackProgress,drawProgress=s.Pose?.DrawProgress,takenOver=s.TakeoverFrame==Time.frameCount,
    lastLeftOwner=s.LeftOwner?.thingIDNumber,lastRightOwner=s.RightOwner?.thingIDNumber,
