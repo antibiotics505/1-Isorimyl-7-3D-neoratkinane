@@ -283,6 +283,7 @@ static class DailyHands {
  internal static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,Act a,bool busy,ref Vector3 left,ref Vector3 right){
   var p=f.Pawn;int tick=Find.TickManager.TicksGame;
   states.TryGetValue(p,out var s);
+  bool hadHold=s?.HoldFrame>=0;
   if(s!=null){
    s.HoldFrame=-1;
    if(!ReferenceEquals(s.Held,p.carryTracker?.CarriedThing)){s.Held=null;s.MeasuredPassenger=false;}
@@ -301,7 +302,11 @@ static class DailyHands {
     DrawStool(origin,f.Yaw,width,s.PlatformHeight);
    }
   }
-  if(a==Act.None&&(s==null||s.Weight==0))return false;
+  if(a==Act.None&&hadHold&&Find.TickManager.Paused)s.Weight=0;
+  if(a==Act.None&&(s==null||s.Weight==0)){
+   if(s!=null)s.Kind=Act.None;
+   return false;
+  }
   s??=states.GetOrCreateValue(p);
   var d=p.jobs?.curDriver;
   if(a!=Act.None&&(a!=s.Kind||d!=s.Driver||s.Toil!=d?.CurToilIndex)){
@@ -313,6 +318,7 @@ static class DailyHands {
   s.Kind=a;
   float time=BodyPartMotion.Clock,dt=float.IsFinite(s.Time)?Math.Clamp(time-s.Time,0,12):0;s.Time=time;
   s.Weight=Mathf.MoveTowards(s.Weight,a==Act.None?0:1,dt/(a==Act.None?17f:11f));
+  var physical=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*body;
   if(a!=Act.None){
    int age=tick-s.Start,style=s.Style;
    float h=fit.BodySize.y,w=fit.BodySize.x,r=fit.Radius,z=fit.WorkFront;
@@ -321,7 +327,6 @@ static class DailyHands {
    // the hand doing the work and the stroke shape, never the random state per frame.
    float phase=Mathf.Repeat(age/(style==2?77f:65f),1);
    float press=Beat(phase,.14f,.48f,.64f,.88f),draw=Mathf.Sin(phase*Mathf.PI*2),reach=0;
-   var physical=Matrix4x4.Scale(new Vector3(1,Api.HeightSquash,1))*body;
    var lead=new Vector3(side*hand,h*.69f,z+r*.35f);
    var support=new Vector3(-side*hand,h*.64f,z+r*.20f);
    var job=p.CurJob;
@@ -580,15 +585,26 @@ static class DailyHands {
    if(p.carryTracker?.CarriedThing is {} item&&a is Act.Eat or Act.Feed or Act.Offer or Act.Read or Act.Build or Act.Tend or Act.Dose){
     s.Held=item;
     s.MealScale=physical.MultiplyVector(Vector3.right).magnitude*(hand*2+r*1.65f);
-    s.Hold=physical.MultiplyPoint3x4(a==Act.Read?(lead+support)*.5f+Vector3.up*r*.5f:support+Vector3.up*r*.80f);s.HoldFrame=Time.frameCount;
+    s.HoldFrame=Time.frameCount;
    }
    s.Left=side>0?support:lead;s.Right=side>0?lead:support;
   }
-  if(s.Weight<=0)return false;
-  if(s.Weight>=1){left=s.Left;right=s.Right;}
-  else if(HandPoses.LastPose==0&&!fit.PreferFolded){
-   left=HandMotion.TransitionFromSide(left,s.Left,s.Weight,fit.TransitFront,fit.TransitLeftX);right=HandMotion.TransitionFromSide(right,s.Right,s.Weight,fit.TransitFront,fit.TransitRightX);
-  }else{left=HandMotion.Transition(left,s.Left,s.Weight,fit.WorkFront);right=HandMotion.Transition(right,s.Right,s.Weight,fit.WorkFront);}
+  bool holding=s.HoldFrame==Time.frameCount;
+  bool supportingLoad=holding&&a is (Act.Rescue or Act.Lift);
+  if(s.Weight<=0&&!holding)return false;
+  // A passenger or lifted load is already placed against its two support points.
+  if(supportingLoad||s.Weight>=1){left=s.Left;right=s.Right;}
+  else if(s.Weight>0){
+   if(HandPoses.LastPose==0&&!fit.PreferFolded){
+    left=HandMotion.TransitionFromSide(left,s.Left,s.Weight,fit.TransitFront,fit.TransitLeftX);right=HandMotion.TransitionFromSide(right,s.Right,s.Weight,fit.TransitFront,fit.TransitRightX);
+   }else{left=HandMotion.Transition(left,s.Left,s.Weight,fit.WorkFront);right=HandMotion.Transition(right,s.Right,s.Weight,fit.WorkFront);}
+  }
+  if(holding&&!supportingLoad){
+   // The prop follows the submitted hand pose throughout the normal reach.
+   var support=s.Style==1?right:left;
+   var anchor=a==Act.Read?(left+right)*.5f+Vector3.up*fit.Radius*.5f:support+Vector3.up*fit.Radius*.80f;
+   s.Hold=physical.MultiplyPoint3x4(anchor);
+  }
   return true;
  }
  static float Beat(float t,float start,float contact,float hold,float end)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(start,contact,t))*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(hold,end,t)));

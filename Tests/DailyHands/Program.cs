@@ -35,4 +35,54 @@ Check("second draw without an action withdraws old hold",!Anchor());
 Sample(DailyHands.Act.Read);
 Time.frameCount++;
 Check("past-frame hold is ineligible",!Anchor());
+bool Near(Vector3 a,Vector3 b)=>(a-b).magnitude<1e-5f;
+void Fresh() {
+    p=new Pawn{Spawned=true,thingIDNumber=3};
+    frame=new FigureFrame{Pawn=p};
+    Find.TickManager.Paused=false;
+    BodyPartMotion.Clock=Find.TickManager.TicksGame=800;
+    Time.frameCount=60;
+}
+void Next(int ticks) {
+    Time.frameCount++;
+    Find.TickManager.TicksGame+=ticks;
+    BodyPartMotion.Clock=Find.TickManager.TicksGame;
+}
+foreach(var act in new[]{DailyHands.Act.Read,DailyHands.Act.Offer}) {
+    Fresh();
+    p.carryTracker.CarriedThing=new Thing();
+    bool FollowsHands() {
+        bool middle=act==DailyHands.Act.Read;
+        bool leadIsLeft=DailyHands.StyleFor(p,act)==1;
+        var grip=middle?(left+right)*.5f:leadIsLeft?right:left;
+        return Anchor()&&Near(hold,grip+Vector3.up*(fit.Radius*(middle?.5f:.8f)));
+    }
+    bool owns=Sample(act);
+    Check($"{act} first draw publishes the actual hands",owns&&FollowsHands()&&Near(left,leftStart)&&Near(right,rightStart));
+    Next(5);
+    Sample(act);
+    Check($"{act} anchor follows a partially blended pose",FollowsHands());
+    var halfway=left;
+    Next(7);
+    Sample(act);
+    Check($"{act} motion reaches its final contact",FollowsHands()&&!Near(halfway,left));
+    p.carryTracker.CarriedThing=null;
+    Find.TickManager.Paused=true;
+    Check($"{act} paused cancellation releases the pose",!Sample(DailyHands.Act.None)&&Near(left,leftStart)&&Near(right,rightStart)&&!Anchor());
+}
+Fresh();
+var passenger=new Pawn();
+p.carryTracker.CarriedThing=passenger;
+bool rescued=Sample(DailyHands.Act.Rescue);
+Check("committed passenger has both support hands on the first draw",rescued&&Anchor()&&Near(hold,(left+right)*.5f+Vector3.up*(fit.Radius*.8f)));
+Fresh();
+p.carryTracker.CarriedThing=new Thing();
+Sample(DailyHands.Act.Offer);
+Next(12);
+Sample(DailyHands.Act.Offer);
+p.carryTracker.CarriedThing=null;
+Next(1);
+Check("running release retains the ordinary return gesture",Sample(DailyHands.Act.None)&&!Anchor()&&!Near(left,leftStart));
+Fresh();
+Check("uncommitted gesture starts from the previous hand pose",!Sample(DailyHands.Act.Pray)&&Near(left,leftStart));
 return failures==0?0:1;
