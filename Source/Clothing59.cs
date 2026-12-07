@@ -1028,16 +1028,22 @@ static partial class Clothing59 {
   }
   return opaqueRigidSlots!=0?part:null;
  }
+ // These callers already checked scope and apparel. Use the same outfit for
+ // the native-card decision and its 3D data within this call.
+ static Outfit GetForFigure(Pawn p){
+  var outfit=Get(p);
+  return UnityData.IsInMainThread&&outfit.Native!=null?null:outfit;
+ }
  internal static GarmentEnvelope59[] FigureEnvelopes(Pawn p)=>
-  !Scoped(p)||p.apparel==null||Fallback(p)?Array.Empty<GarmentEnvelope59>():Get(p).Envelopes;
+  Scoped(p)&&p.apparel!=null&&GetForFigure(p) is {} outfit?outfit.Envelopes:Array.Empty<GarmentEnvelope59>();
  public static GarmentEnvelope59[] TailEnvelopes(Pawn p)=>FigureEnvelopes(p);
  public static HandPlacement.Result HandPlacementFor(Pawn p)=>Enabled&&p.apparel!=null?Get(p).Hands:null;
  public static bool PreviousBakeReady(Pawn p){var o=Get(p);return o.Items.Length>0&&o.Items.All(i=>i.Asset.BeforeSurfaces.ContainsKey(o.Shape));}
  // A shared, precomputed wearing proxy. No skin deformation or ray casting is
  // performed per frame; removing the garment immediately returns the original.
  public static Part BodyFor(Pawn pawn,Part original){
-  if(!Scoped(pawn)||pawn.apparel==null||!original.mesh.name.StartsWith("Body53_")||Fallback(pawn))return original;
-  var body=ResolvedBody(Get(pawn),original,out var assetFile);
+  if(!Scoped(pawn)||pawn.apparel==null||!original.mesh.name.StartsWith("Body53_")||GetForFigure(pawn) is not {} outfit)return original;
+  var body=ResolvedBody(outfit,original,out var assetFile);
   if(assetFile!=null&&body.module==null){
    body.module=original.module;
    NeckPose53.RegisterClothing(body,assetFile);

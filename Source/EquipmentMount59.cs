@@ -36,7 +36,7 @@ static partial class Clothing59 {
  internal readonly record struct WornMount(Apparel Item,Matrix4x4 Rest,Vector3[] Points);
 
  internal static WornMount[] StowedApparel(Pawn pawn)=>
-  Scoped(pawn)&&pawn.apparel!=null&&!Fallback(pawn)?Get(pawn).StowedMounts:Array.Empty<WornMount>();
+  Scoped(pawn)&&pawn.apparel!=null&&GetForFigure(pawn) is {} outfit?outfit.StowedMounts:Array.Empty<WornMount>();
 
  sealed class EquipmentMount {
   public sealed class GripData {
@@ -153,8 +153,7 @@ static partial class Clothing59 {
  }
  internal static EquipmentGrips ResolveEquipmentHands(FigureFrame frame,Matrix4x4 body){
   EquipmentGrips apparel=default;
-  if(Scoped(frame.Pawn)&&frame.Pawn.apparel!=null&&!Fallback(frame.Pawn)){
-   var outfit=Get(frame.Pawn);
+  if(Scoped(frame.Pawn)&&frame.Pawn.apparel!=null&&GetForFigure(frame.Pawn) is {} outfit){
    if(outfit.Hands!=null)foreach(var item in outfit.MountedItems){
     if(!item.Asset.Mount.Pose(frame,item,body,out var pose,out bool held,out var authored)||!held||
        (!authored.Left.HasValue&&!authored.Right.HasValue))continue;
