@@ -61,7 +61,7 @@ static class TailRuntime {
  internal static void UseGame(Game game){
   inGame.TryGetTarget(out var previous);
   if(ReferenceEquals(previous,game))return;
-  foreach(var instance in instances.Values)UnityEngine.Object.Destroy(instance.Mesh);
+  foreach(var instance in instances.Values)DestroyMesh(instance.Mesh);
   instances.Clear();
   expired.Clear();
   LastDraw.Clear();
@@ -70,8 +70,13 @@ static class TailRuntime {
   inGame.SetTarget(game);
  }
 
+ static void DestroyMesh(Mesh mesh){
+  ElasticMotion52.ForgetMesh(mesh);
+  UnityEngine.Object.Destroy(mesh);
+ }
+
  static void Release(int id){
-  UnityEngine.Object.Destroy(instances[id].Mesh);
+  DestroyMesh(instances[id].Mesh);
   instances.Remove(id);
   LastDraw.Remove(id);
   ClearanceEvidence.Remove(id);
