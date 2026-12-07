@@ -4,6 +4,7 @@ namespace RatkinFacePlaybackTest;
 
 // Retained stage22 cue timing, evaluated independently for each pawn.
 static class FaceEffects47 {
+ const float DrawCutoff=.025f;
  #pragma warning disable CS0649
  sealed class Row {public string name,style,state,file;public float[] origin;}
  #pragma warning restore CS0649
@@ -16,6 +17,7 @@ static class FaceEffects47 {
  public sealed class State {
   public readonly Cue tears=new(),sweat=new();public readonly MaterialPropertyBlock tearBlock=new(),trailBlock=new(),sweatBlock=new();
   public readonly float[] size=new float[5],travel=new float[5];public float tearsAlpha,sweatAlpha;
+  internal bool Visible=>tearsAlpha>DrawCutoff || sweatAlpha>DrawCutoff;
  }
  static readonly Dictionary<(string,string,string),Entry> entries=new();
  public static int Draws;public static long UpdateBytes;public static readonly HashSet<int> DrawnPawns=new();
@@ -44,15 +46,17 @@ static class FaceEffects47 {
   long allocation=GC.GetAllocatedBytesForCurrentThread();var s=f.effects;float t=f.source.tick;
   s.tears.Request(f.source.channels[6].shape=="tear",t);s.sweat.Request(f.mouthShape=="puzzle",t);
   s.tearsAlpha=s.tears.started?s.tears.Release(t,20):0;s.sweatAlpha=s.sweat.started?s.sweat.Release(t,18)*.85f:0;
+  if(!s.Visible)return;
   Drop(s,s.sweat,0,t,0,108,48,1,s.sweatAlpha/.85f);Drop(s,s.sweat,1,t,7,108,48,.68f,s.sweatAlpha/.85f);Drop(s,s.sweat,2,t,28,108,48,.82f,s.sweatAlpha/.85f);
   Drop(s,s.tears,3,t,21,94,65,1,s.tearsAlpha);Drop(s,s.tears,4,t,38,94,65,1,s.tearsAlpha);
   s.tearBlock.SetFloat("_Opacity",s.tearsAlpha);s.trailBlock.SetFloat("_Opacity",s.tearsAlpha*.75f);s.sweatBlock.SetFloat("_Opacity",s.sweatAlpha);
   UpdateBytes+=GC.GetAllocatedBytesForCurrentThread()-allocation;
  }
  public static void Draw(Part original,FaceLive47.State f,Matrix4x4 head,Material[] mats){
+  var s=f.effects;if(!s.Visible)return;
   string name=original.mesh.name;bool dynamic=name.StartsWith("FX_Sweat",StringComparison.Ordinal)||name.StartsWith("FX_TearBead",StringComparison.Ordinal);
   if(!entries.TryGetValue((name,dynamic?"Base":f.lidStyle,dynamic?"normal":f.lidShape),out var e))return;
-  var s=f.effects;float alpha=e.sweat?s.sweatAlpha:s.tearsAlpha;if(alpha<=.025f)return;
+  float alpha=e.sweat?s.sweatAlpha:s.tearsAlpha;if(alpha<=DrawCutoff)return;
   var matrix=head;
   if(dynamic){
    float size=s.size[e.group],travel=s.travel[e.group];if(size<.002f)return;
