@@ -145,6 +145,12 @@ static partial class Clothing59 {
         return result;
     }
 
+    static FitRow StartingRow(string shape,int index,string style,ThingDef definition){
+        var asset=ForShape(assets[style],shape);
+        var source=asset.Fits.GetValueOrDefault(shape);
+        return new(index,style,asset,null,source,FittingLayer(asset,definition,source));
+    }
+
     sealed class FitSelection {
         public readonly FitRow[] Rows,Ordered;
         public readonly Part Body;
@@ -184,11 +190,7 @@ static partial class Clothing59 {
         public FitSelection(string shape,string[] styles,ThingDef[] original,bool[] replaced,Part baseBody,bool useWornBodies,bool bindFinal=false){
             Body=baseBody;
             Rows=new FitRow[styles.Length];
-            for(int i=0;i<Rows.Length;i++){
-                var asset=ForShape(assets[styles[i]],shape);
-                var source=asset.Fits.GetValueOrDefault(shape);
-                Rows[i]=new(i,styles[i],asset,null,source,FittingLayer(asset,original[i],source));
-            }
+            for(int i=0;i<Rows.Length;i++)Rows[i]=StartingRow(shape,i,styles[i],original[i]);
             string InitialSort(FitRow row)=>(row.Part??row.Asset.BaseModel??row.SolverSource(shape)) is {} source?
                 ClothingFitCache59.Fingerprint(source):"";
             Ordered=bindFinal?Rows:Rows.OrderBy(row=>row.Layer).ThenBy(InitialSort,StringComparer.Ordinal).ToArray();

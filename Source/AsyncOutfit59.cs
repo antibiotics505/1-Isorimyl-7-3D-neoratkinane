@@ -407,17 +407,19 @@ static partial class Clothing59 {
         Interlocked.Increment(ref ProvisionalBuilds);
     }
 
-    static void BindCompletedOutfit(Pawn p,Outfit state,FitSelection selection,List<Apparel> worn,CompletedOutfit completed,string shape,string routeOverride=null){
+    static void BindCompletedOutfit(Pawn p,Outfit state,List<Apparel> worn,CompletedOutfit completed,string shape,string routeOverride=null,FitSelection selection=null){
         var items=new Item[completed.Rows.Length];
         state.WearingBodyAsset=completed.WearingBodyAsset;
         for(int i=0;i<completed.Rows.Length;i++){
             var r=completed.Rows[i];
-            var asset=selection.Rows[i].Asset;
+            var def=worn[i].def;
+            // A resident hit needs the active asset and layer. Its fitted parts are already in r.
+            var row=selection?.Rows[i]??StartingRow(shape,i,def.defName,def);
             items[i]=new Item{
                 Apparel=worn[i],
-                Definition=worn[i].def,
-                Asset=asset,
-                FitLayer=selection.Rows[i].Layer,
+                Definition=def,
+                Asset=row.Asset,
+                FitLayer=row.Layer,
                 Variant=r.Variant,
                 FitBasisId=r.FitBasisId,
                 AutoFitSource=r.AutoFitSource,
@@ -925,7 +927,7 @@ static partial class Clothing59 {
                 Interlocked.Increment(ref StaleCommitsRejected);
                 continue;
             }
-            BindCompletedOutfit(pawn,state,job.Selection,currentVisible,completed,job.Shape);
+            BindCompletedOutfit(pawn,state,currentVisible,completed,job.Shape,selection:job.Selection);
             state.LastBuildFrame=Time.frameCount;
             Interlocked.Increment(ref AsyncCommitsAccepted);
         }
@@ -948,9 +950,7 @@ static partial class Clothing59 {
         if(state.ProvisionalKey==null)return;
         // 1. Always bind a now-ready resident outfit immediately (never delayed by prior offscreen/transient deferral).
         if(TryGetCompletedOutfit(state.ProvisionalKey,state.Shown.Count,out var ready)){
-            var sel=new FitSelection(state.Shape,state.Shown.Select(a=>a.def.defName).ToArray(),
-                state.Shown.Select(a=>a.def).ToArray(),null,state.BaseBody,state.Box==null);
-            BindCompletedOutfit(p,state,sel,state.Shown,ready,state.Shape);
+            BindCompletedOutfit(p,state,state.Shown,ready,state.Shape);
             state.LastBuildFrame=Time.frameCount;
             Interlocked.Increment(ref AsyncCommitsAccepted);
             return;

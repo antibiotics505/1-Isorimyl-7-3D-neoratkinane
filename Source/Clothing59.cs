@@ -511,11 +511,10 @@ static partial class Clothing59 {
        if(p!=null)preparedKeysByPawn[p]=(finalKey,cachedCompleted.Generation);
        yield break;
       }
-      var sel=new FitSelection(shape,styles,definitions,replaced,baseBody,state.Box==null);
       bool wasPrepared=p!=null&&preparedKeysByPawn.TryGetValue(p,out var prep)&&prep.Key==finalKey&&prep.Generation==cachedCompleted.Generation;
       if(wasPrepared)preparedKeysByPawn.Remove(p);
       Interlocked.Increment(ref SharedOutfitHits);
-      BindCompletedOutfit(p,state,sel,worn,cachedCompleted,shape,wasPrepared?"wear-ready":"resident");
+      BindCompletedOutfit(p,state,worn,cachedCompleted,shape,wasPrepared?"wear-ready":"resident");
       yield break;
      }
      var fastSel=new FitSelection(shape,styles,definitions,replaced,baseBody,state.Box==null);
