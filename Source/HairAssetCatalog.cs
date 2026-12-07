@@ -182,8 +182,18 @@ static class HairAssetCatalog {
   var materials=LoadMaterials(e);var drawMesh=HeadwearRuntime59.Hair(pawn,e.loaded);RatkinEmotes.IncludeHead(drawMesh,matrix);var c=pawn.story.HairColor;hair.SetVector("_HairTone",new Vector4(c.r,c.g,c.b,1));
   var pose=animate?HairMotionRuntime.Fit(pawn,drawMesh,motion,HeadwearRuntime59.HairPinHeight(pawn),hairToBody,Clothing59.FigureEnvelopes(pawn)):default;
   pose.Bind(hair);pose.Bind(hairOutline);pose.Bind(clothOutline);pose.Bind(trimMotion);
-  if(showOutline){ElasticMotion52.Draw(drawMesh,matrix,outline,0,null,0,hairOutline);ElasticMotion52.Draw(drawMesh,matrix,outline,0,null,1,clothOutline);DrawCalls+=2;}
-  ElasticMotion52.Draw(drawMesh,matrix,HeadwearRuntime59.HairContactMaterial(pawn,materials[0]),0,null,0,hair);ElasticMotion52.Draw(drawMesh,matrix,materials[1],0,null,1,trimMotion);DrawCalls+=2;
+  int Submit(int slot,Material material,MaterialPropertyBlock properties){
+   // Fitting may leave either catalog slot empty. Preserve the normal submission
+   // route for other layouts and check the current mesh directly before each draw.
+   if(drawMesh!=null&&drawMesh.subMeshCount==2&&drawMesh.GetIndexCount(slot)==0)return 0;
+   ElasticMotion52.Draw(drawMesh,matrix,material,0,null,slot,properties);return 1;
+  }
+  if(showOutline){
+   int outlined=Submit(0,outline,hairOutline)+Submit(1,outline,clothOutline);
+   DrawCalls+=outlined;
+  }
+  int surfaces=Submit(0,HeadwearRuntime59.HairContactMaterial(pawn,materials[0]),hair)+Submit(1,materials[1],trimMotion);
+  DrawCalls+=surfaces;
   default(HairMotionRuntime.Pose).Bind(hairOutline);
   DrawnHairByPawn[pawn.thingIDNumber]=def;return true;
  }
