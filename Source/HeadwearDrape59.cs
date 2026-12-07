@@ -6,23 +6,70 @@ namespace RatkinFacePlaybackTest;
 // a neighboring hair clump. Coordinates are runtime head-local coordinates.
 sealed class HeadwearDepth59 {
  const int N=64;readonly Vector3[] points;readonly int[] triangles;
- readonly List<int>[] bins=new List<int>[N*N];readonly Vector2 low,span;
+ readonly ArraySegment<int>[][] bins=new ArraySegment<int>[N][];
+ readonly Vector2 low,span;
  public HeadwearDepth59(Vector3[] positions,int[] indices){
   points=positions;triangles=indices;
   low=new(positions.Min(p=>p.X)-.001f,positions.Min(p=>p.Y)-.001f);
   span=new(positions.Max(p=>p.X)-low.X+.001f,positions.Max(p=>p.Y)-low.Y+.001f);
+  if(indices.Length==0)return;
+  var bounds=new (byte X0,byte X1,byte Y0,byte Y1)[indices.Length/3];
+  var counts=new int[N][];
   for(int i=0;i<indices.Length;i+=3){
    var a=positions[indices[i]];var b=positions[indices[i+1]];var c=positions[indices[i+2]];
    int x0=Cell(Math.Min(a.X,Math.Min(b.X,c.X)),0),x1=Cell(Math.Max(a.X,Math.Max(b.X,c.X)),0);
    int y0=Cell(Math.Min(a.Y,Math.Min(b.Y,c.Y)),1),y1=Cell(Math.Max(a.Y,Math.Max(b.Y,c.Y)),1);
-   for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++)(bins[y*N+x]??=new()).Add(i);
+   bounds[i/3]=((byte)x0,(byte)x1,(byte)y0,(byte)y1);
+   for(int y=y0;y<=y1;y++){
+    var row=counts[y]??=new int[N+1];
+    row[x0]++;row[x1+1]--;
+   }
   }
+  for(int y=0;y<N;y++)
+   if(counts[y]!=null)bins[y]=AllocateRow(counts[y]);
+
+  // Fill from the back of each segment to preserve the triangle order.
+  for(int i=bounds.Length-1;i>=0;i--){
+   var r=bounds[i];
+   for(int y=r.Y0;y<=r.Y1;y++)for(int x=r.X0;x<=r.X1;x++){
+    var cell=bins[y][x];
+    cell.Array[cell.Offset+--counts[y][x]]=i*3;
+   }
+  }
+ }
+ // Row entries start as signed interval endpoints. Their running total is the exact
+ // number of candidates for each cell. Neighbouring cells share the same backing array.
+ static ArraySegment<int>[] AllocateRow(int[] counts){
+  var cells=new ArraySegment<int>[N];
+  int count=0;
+  for(int x=0;x<N;x++){
+   count+=counts[x];
+   counts[x]=count;
+  }
+  for(int first=0;first<N;){
+   // Even when a row has more than one array's worth of entries, a single cell
+   // has at most one entry per triangle and always fits.
+   int end=first,length=0;
+   while(end<N&&counts[end]<=Array.MaxLength-length){
+    length+=counts[end];
+    end++;
+   }
+   var entries=new int[length];
+   int offset=0;
+   for(int x=first;x<end;x++){
+    cells[x]=new ArraySegment<int>(entries,offset,counts[x]);
+    offset+=counts[x];
+   }
+   first=end;
+  }
+  return cells;
  }
  int Cell(float value,int axis)=>Math.Clamp((int)((value-low[axis])/span[axis]*N),0,N-1);
  public bool Depth(Vector3 p,out float back,out float front){
   back=float.PositiveInfinity;front=float.NegativeInfinity;
   if(p.X<low.X||p.X>low.X+span.X||p.Y<low.Y||p.Y>low.Y+span.Y)return false;
-  var list=bins[Cell(p.Y,1)*N+Cell(p.X,0)];if(list==null)return false;
+  var row=bins[Cell(p.Y,1)];if(row==null)return false;
+  var list=row[Cell(p.X,0)].AsSpan();
   foreach(int i in list){
    var a=points[triangles[i]];var b=points[triangles[i+1]];var c=points[triangles[i+2]];
    float determinant=(b.X-a.X)*(c.Y-a.Y)-(b.Y-a.Y)*(c.X-a.X);if(Math.Abs(determinant)<1e-12f)continue;
