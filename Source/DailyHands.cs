@@ -546,8 +546,9 @@ static class DailyHands {
     var toward=at-origin;toward.y=0;
     float breadth=Mathf.Clamp(Mathf.Sqrt(subject.BodySize)*.27f,.12f,.5f);
     at-=toward.normalized*Math.Min(toward.magnitude,breadth);
-    at.y+=subject.CurrentBed() is { } bed?Forms.HeightOf(bed)+.09f:subject.GetPosture()!=PawnPosture.Standing?.13f:breadth*(a==Act.Milk?.9f:1.6f);
-    if(subject.CurrentBed()!=null&&PlaybackMod.TryGetBodyFrame(subject,out var patientBody)){
+    var bed=RestUtility.CurrentBed(subject,out var slot);
+    at.y+=bed!=null?Forms.HeightOf(bed)+.09f:subject.GetPosture()!=PawnPosture.Standing?.13f:breadth*(a==Act.Milk?.9f:1.6f);
+    if(bed!=null&&BedRest.TryGetPatientBody(subject,bed,slot,out var patientBody)){
      var face=(ChildBody57.IsChild(subject)?ChildBody57.Head:Matrix4x4.identity).MultiplyPoint3x4(Mouth);
      var contact=patientBody.MultiplyPoint3x4(a==Act.Feed?face:new Vector3(0,fit.BodySize.y*.73f,.08f));
      contact.y*=Api.HeightSquash;at=contact;
