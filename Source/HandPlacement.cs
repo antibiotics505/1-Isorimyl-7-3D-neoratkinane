@@ -83,7 +83,7 @@ static class HandPlacement {
   // This is outfit-build work, not a mesh change or a draw-time collision query.
   void RefineSide(Vector3 a,Vector3 b,Vector3 c,Vector3 low,Vector3 high,int depth){
    var restLow=low-Vector3.Scale(new Vector3(0,.055f,.035f),axis);var restHigh=high+new Vector3(0,0,.003f*axis.z);
-   float l=Outside(left,restLow,restHigh,true,-1,clearance),r=Outside(right,restLow,restHigh,true,1,clearance);
+   SideLimits(left,restLow,restHigh,clearance,out var l,out var r);
    if(l<=-left.x&&r<=right.x)return;
    var size=high-low;
    if(depth>=8||Math.Max(size.x,Math.Max(size.y,size.z))<=.004f*scale){left.x=Math.Min(left.x,-l);right.x=Math.Max(right.x,r);return;}
@@ -108,8 +108,8 @@ static class HandPlacement {
     // all-depth maximum belongs only to a transition around the torso.
     RefineSide(a,b,c,low,high,0);
     var sideLow=low-new Vector3(0,.095f*axis.y,Math.Max(.090f*axis.z,left.z-motionLeft.z+.035f*axis.z));var sideHigh=high+Vector3.Scale(new Vector3(0,.012f,.090f),axis);
-    motionLeft.x=Math.Min(motionLeft.x,-Outside(motionLeft,sideLow,sideHigh,true,-1,clearance));
-    motionRight.x=Math.Max(motionRight.x,Outside(motionRight,sideLow,sideHigh,true,1,clearance));
+    SideLimits(motionLeft,sideLow,sideHigh,clearance,out var l,out var r);
+    motionLeft.x=Math.Min(motionLeft.x,-l);motionRight.x=Math.Max(motionRight.x,r);
     // Idle front poses need their own small sweep; running must not force
     // a resting sphere out to the most distant point of a high gait stroke.
     var sweptLow=low-Vector3.Scale(new Vector3(.018f,.035f,0),axis);var sweptHigh=high+Vector3.Scale(new Vector3(.018f,.035f,0),axis);
@@ -148,10 +148,21 @@ static class HandPlacement {
  // Using the whole perpendicular disk (including top/bottom) avoids the old
  // single-height envelope mistake. Folded poses protect the forward half-ball;
  // the user explicitly allows its rear half to enter clothing.
- static float Outside(Vector3 p,Vector3 low,Vector3 high,bool sideways,int sign,float r,float frontOffset=-1){
+ // The two side centres have equal height and depth. Only x is solved independently.
+ static void SideLimits(Vector3 p,Vector3 low,Vector3 high,float r,out float left,out float right){
+  float d2=PerpendicularSquared(p,low,high,true);
+  if(d2>=r*r){left=right=0;return;}
+  float extent=MathF.Sqrt(r*r-d2);
+  left=-low.x+extent;right=high.x+extent;
+ }
+ static float PerpendicularSquared(Vector3 p,Vector3 low,Vector3 high,bool sideways){
   float dy=Math.Max(low.y-p.y,Math.Max(0,p.y-high.y));
   float q=sideways?p.z:p.x,lo=sideways?low.z:low.x,hi=sideways?high.z:high.x;
-  float dq=Math.Max(lo-q,Math.Max(0,q-hi)),d2=dy*dy+dq*dq;
+  float dq=Math.Max(lo-q,Math.Max(0,q-hi));
+  return dy*dy+dq*dq;
+ }
+ static float Outside(Vector3 p,Vector3 low,Vector3 high,bool sideways,int sign,float r,float frontOffset=-1){
+  float d2=PerpendicularSquared(p,low,high,sideways);
   if(d2>=r*r)return 0;
   float along=sideways?(sign>0?high.x:-low.x):high.z;
   return along+(frontOffset>=0?frontOffset:MathF.Sqrt(r*r-d2));
