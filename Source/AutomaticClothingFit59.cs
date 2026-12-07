@@ -122,7 +122,7 @@ static partial class AutomaticClothingFit59 {
  public static Profile Constraints(string def)=>profiles[def];
  public static Part UnwornSource(string def,string shape)=>sources.GetValueOrDefault((def,shape));
  public static GarmentEnvelope59 Envelope(Part part){
-  if(!envelopes.TryGetValue(part,out var e)){e=new GarmentEnvelope59(part,fitSurface:true);envelopes.Add(part,e);}return e;
+  lock(envelopes){if(!envelopes.TryGetValue(part,out var e)){e=new GarmentEnvelope59(part,fitSurface:true);envelopes.Add(part,e);}return e;}
  }
  public static Result Fit(string def,string shape,Part body,IReadOnlyList<Part> lower,Part sourceOverride=null,bool? coveredTailRootOverride=null,ClothingCache.OutfitKey outfit=default,string selectedVariant=null,Action changed=null,Func<ClothingCache.FitReceipt> receipt=null){
   var source=sourceOverride??sources[(def,shape)];var p=profiles[def];
@@ -136,35 +136,35 @@ static partial class AutomaticClothingFit59 {
   var key=ClothingFitCache59.Key(def,shape,profileKeys[(def,shape)],source,body,lower,covered);
   var sheetReceipt=p.mode=="drape"?receipt?.Invoke():null;
   if(p.mode=="drape")key=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("rc9-native-sheet/fixed-1/"+key+"/"+sheetReceipt?.Slot.Id+"/"+sheetReceipt?.Signature)));
-  if(cache.TryGetValue(key,out var old)){Hits++;return old;}
+  lock(cache){if(cache.TryGetValue(key,out var old)){Hits++;if(Verse.UnityData.IsInMainThread){old.Part?.EnsureMesh();old.Downed?.EnsureMesh();}return old;}}
   long start=Stopwatch.GetTimestamp(),allocation=GC.GetAllocatedBytesForCurrentThread();
   if(p.mode=="panels"){
    var ids=labels[(def,shape)];var rigid=RigidClothingFit59.Fit(source,ids,body,lower,p.panels,p.joint);
-   var r=new Result{Pass=rigid.pass,Reason=rigid.reason,SourceSize=source.mesh.bounds.size,Poses=rigid.poses,MaxStretch=1,CacheKey=key};
+   var r=new Result{Pass=rigid.pass,Reason=rigid.reason,SourceSize=source.CachedBounds.size,Poses=rigid.poses,MaxStretch=1,CacheKey=key};
    for(int i=0;i<source.basis.Length;i++){float distance=(rigid.positions[i]-source.basis[i]).magnitude;r.MaxMove=Math.Max(r.MaxMove,distance);if(distance>.000001f)r.Changed++;}
    if(r.MaxMove>p.maxMove){r.Pass=false;r.Reason="rigid movement budget exceeded";}
    if(r.Pass){
-    r.Part=new Part(source,rigid.positions,rigid.normals,"Clothing59_Cached_"+key);r.Envelope=new GarmentEnvelope59(r.Part,rearRootBarrier:true);r.FittedSize=r.Part.mesh.bounds.size;
+    r.Part=Part.CreateResult(source,rigid.positions,rigid.normals,"Clothing59_Cached_"+key);r.Envelope=new GarmentEnvelope59(r.Part,rearRootBarrier:true);r.FittedSize=r.Part.CachedBounds.size;
     if(downed.TryGetValue((def,shape),out var pose)){
      var points=(Vector3[])rigid.positions.Clone();var downNormals=(Vector3[])rigid.normals.Clone();
      for(int i=0;i<ids.Length;i++)if(p.downedLabels.Contains(ids[i])){points[i]=pose.basis[i];downNormals[i]=pose.normals[i];}
-     r.Downed=new Part(r.Part,points,downNormals,r.Part.mesh.name+"_Downed");
+     r.Downed=Part.CreateResult(r.Part,points,downNormals,r.Part.Name+"_Downed");
     }
    }else Failures++;
    r.Milliseconds=(Stopwatch.GetTimestamp()-start)*1000.0/Stopwatch.Frequency;r.Allocated=GC.GetAllocatedBytesForCurrentThread()-allocation;
-   Builds++;Milliseconds+=r.Milliseconds;Allocated+=r.Allocated;cache.Add(key,r);return r;
+   Builds++;Milliseconds+=r.Milliseconds;Allocated+=r.Allocated;lock(cache)cache[key]=r;return r;
   }
   long sheetEpoch=-1;
   if(p.mode=="drape"){
    try{sheetEpoch=ClothingFitCache59.Store.Epoch;}catch(Exception e) when(e is IOException or UnauthorizedAccessException or FormatException){}
    if(sheetEpoch>=0){
     var saved=ClothingFitCache59.ReadSheet(key,source,covered,sheetEpoch,sheetReceipt?.Slot);
-    if(saved!=null){cache.Add(key,saved);return saved;}
+    if(saved!=null){lock(cache)cache[key]=saved;return saved;}
    }
   }
   var supports=new List<GarmentEnvelope59>{Envelope(body)};supports.AddRange(lower.Select(Envelope));
   var self=Envelope(source);var basis=source.basis;
-  var triangles=Enumerable.Range(0,source.mesh.subMeshCount).SelectMany(source.mesh.GetIndices).ToArray();
+  var triangles=source.ReadNativeIndices().SelectMany(x=>x).ToArray();
   float SupportRadius(Vector3 q){
    float radius=0;foreach(var e in supports)radius=Math.Max(radius,e.Radius(q));
    return radius;
@@ -172,13 +172,13 @@ static partial class AutomaticClothingFit59 {
   var (positions,normals,pass,reason,maxMove,maxStretch,changedCount)=SharedFigureRuntime.Contracts.ApparelContactV1.FitSoft(basis,source.normals,triangles,
    self.SurfaceRadius,self.Radius,SupportRadius,p.fixedAbove,p.clearance,p.transportRadius,p.maxMove,p.maxStretch);
   var result=new Result{Pass=pass,Reason=reason,MaxMove=maxMove,MaxStretch=maxStretch,Changed=changedCount,
-   SourceSize=source.mesh.bounds.size,CacheKey=key};
+   SourceSize=source.CachedBounds.size,CacheKey=key};
   if(result.Pass){
-   result.Part=new Part(source,positions,normals,"Clothing59_Cached_"+key);
-   result.Envelope=new GarmentEnvelope59(result.Part,coveredTailRootOverride??p.coveredTailRoot);result.FittedSize=result.Part.mesh.bounds.size;
+   result.Part=Part.CreateResult(source,positions,normals,"Clothing59_Cached_"+key);
+   result.Envelope=new GarmentEnvelope59(result.Part,coveredTailRootOverride??p.coveredTailRoot);result.FittedSize=result.Part.CachedBounds.size;
   }else Failures++;
   result.Milliseconds=(Stopwatch.GetTimestamp()-start)*1000.0/Stopwatch.Frequency;result.Allocated=GC.GetAllocatedBytesForCurrentThread()-allocation;
-  Builds++;Milliseconds+=result.Milliseconds;Allocated+=result.Allocated;cache.Add(key,result);
+  Builds++;Milliseconds+=result.Milliseconds;Allocated+=result.Allocated;lock(cache)cache[key]=result;
   if(sheetEpoch>=0)ClothingFitCache59.WriteSheet(result,source,sheetEpoch,sheetReceipt);
   return result;
  }

@@ -30,7 +30,7 @@ static class FinalShellHair59 {
  internal static bool TrySource(Mesh mesh,out Hair data)=>hairs.TryGetValue(mesh,out data);
  internal static string Address(string shell,ulong slots,string head,Hair hair,Matrix4x4 binding,Matrix4x4 placement){
   using var stream=new MemoryStream();using var w=new BinaryWriter(stream);
-  w.Write("Ratkin shell hair/1");w.Write(typeof(FinalShellHair59).Module.ModuleVersionId.ToByteArray());w.Write(typeof(Mesh).Module.ModuleVersionId.ToByteArray());
+  w.Write("Ratkin shell hair/1");w.Write(CacheCompatibility59.ShellHairVersion);w.Write(CacheCompatibility59.SharedSolverVersion);
   w.Write(shell);w.Write(slots);w.Write(head);w.Write(hair.Digest);
   foreach(var m in new[]{binding,placement})for(int r=0;r<4;r++)for(int c=0;c<4;c++)w.Write(m[r,c]);
   w.Flush();return Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0,(int)stream.Length)));

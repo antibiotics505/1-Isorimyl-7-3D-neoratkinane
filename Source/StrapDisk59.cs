@@ -47,10 +47,7 @@ static partial class CapeCollarCoverage59 {
    return holder.Publish(false,SurfaceDigest(inner.Basis,null,inner.Triangles,null,null));
   int[] native=null;int[][] ranges=null;
   if(GarmentTopology59.TryGetGeometry(part,out var known))native=known.Triangles;
-  else {
-   ranges=new int[part.mesh.subMeshCount][];
-   for(int i=0;i<ranges.Length;i++)ranges[i]=part.mesh.GetIndices(i);
-  }
+  else ranges=part.ReadNativeIndices();
   return holder.Publish(isOuter,SurfaceDigest(part.basis,isOuter?part.normals:null,native,ranges,isOuter?part.Topology:null));
  }
  internal sealed class CapturedStrap {
@@ -87,15 +84,16 @@ static partial class CapeCollarCoverage59 {
   FieldLength(hash,bytes.Length);hash.AppendData(bytes);
  }
  // Advance when welding, Recess.Touch, SolveStrapPositions or MovedNormals changes.
- static readonly byte[] strapRevision=Encoding.UTF8.GetBytes("ratkin/strap-over-single-support/1\n"+
-  ClothingFitCache59.SolverRevision+"\n"+typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId);
+ static byte[] StrapRevisionBytes()=>Encoding.UTF8.GetBytes("ratkin/strap-over-single-support/1\n"+
+  ClothingFitCache59.SolverRevision+"\n"+CacheCompatibility59.StrapContactVersion+"\n"+
+  CacheCompatibility59.SharedSolverVersion);
  internal static string StrapDiskKey(StrapInput input)=>
   StrapDiskKey(input.Outer.Digest.Value,input.Inner.Digest.Value,input.Bounds,input.Flexible);
  internal static string OwnerStrapKey(Part outer,Part inner,bool[] flexible)=>
-  StrapDiskKey(OwnerSurfaceDigest(outer,true),OwnerSurfaceDigest(inner,false),outer.mesh.bounds,flexible);
+  StrapDiskKey(OwnerSurfaceDigest(outer,true),OwnerSurfaceDigest(inner,false),outer.CachedBounds,flexible);
  static string StrapDiskKey(byte[] outer,byte[] inner,Bounds actualBounds,bool[] flexible){
   using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-  Field(hash,strapRevision);
+  Field(hash,StrapRevisionBytes());
   Field(hash,outer);
   Field(hash,inner);
   Span<byte> bounds=stackalloc byte[8];

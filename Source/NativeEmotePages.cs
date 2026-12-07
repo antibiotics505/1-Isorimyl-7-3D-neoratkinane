@@ -41,14 +41,27 @@ internal static class NativeEmotePages
         }
     }
 
+    readonly record struct PendingKey(int Row, int Page);
+    sealed class PendingLoad(int generation, Task<(EmoteFramePack Pack, byte[][] Bytes)> task)
+    {
+        internal readonly int Generation = generation;
+        internal readonly Task<(EmoteFramePack Pack, byte[][] Bytes)> Task = task;
+    }
+
     static Buffers buffers = new();
     static readonly List<Entry> cache=new(12);
     static readonly Dictionary<int,EmoteFramePack> packs=new();
     static readonly HashSet<int> unavailable=new();
+    static readonly Dictionary<PendingKey,PendingLoad> pendingReads=new();
+    static readonly Dictionary<int,(int Generation,byte[][] Bytes)> readyStartup=new();
     // Workers only read our own file and reconstruct bytes. Unity/GPU work stays on the render thread.
     static readonly TaskScheduler workers = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default,2).ConcurrentScheduler;
     static long clock;
     static int outstanding;
+    static int generation;
+    static int uploadFrame=-1, uploadsThisFrame;
+    const int MaxAsyncUploadsPerFrame=1;
+    internal static long SyncReads, AsyncMissFallbacks, AsyncReadyUploads, UploadBudgetDeferrals;
     static string directory;
     internal static bool Enabled { get; private set; }
 
@@ -64,8 +77,11 @@ internal static class NativeEmotePages
 
     internal static void Clear()
     {
+        generation++;
         foreach(var e in cache) Object.Destroy(e.Texture);
-        cache.Clear(); packs.Clear(); unavailable.Clear(); buffers=new Buffers();
+        cache.Clear(); packs.Clear(); unavailable.Clear(); pendingReads.Clear(); readyStartup.Clear();
+        uploadFrame=-1; uploadsThisFrame=0;
+        buffers=new Buffers();
     }
 
     internal static bool Trim(int capacity)
@@ -90,7 +106,28 @@ internal static class NativeEmotePages
         }
     }
 
-    internal static bool TryGet(int row, int phase, int capacity, out Texture2D texture, out Vector4 tile, bool readyOnly=false)
+    static bool HasAsyncUploadBudget()
+    {
+        int frame=Time.frameCount;
+        if(uploadFrame!=frame){uploadFrame=frame;uploadsThisFrame=0;}
+        return uploadsThisFrame<MaxAsyncUploadsPerFrame;
+    }
+
+    static void MarkAsyncUploadUsed()
+    {
+        int frame=Time.frameCount;
+        if(uploadFrame!=frame){uploadFrame=frame;uploadsThisFrame=0;}
+        uploadsThisFrame++;
+    }
+
+    static void RethrowIfFaulted(Task task)
+    {
+        if(!task.IsFaulted)return;
+        var inner=task.Exception?.GetBaseException();
+        if(inner!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
+    }
+
+    internal static bool TryGet(int row, int phase, int capacity, out Texture2D texture, out Vector4 tile, bool readyOnly=false, bool allowAsyncFallback=false)
     {
         texture=null;tile=default;
         if(!Enabled || unavailable.Contains(row))return false;
@@ -98,8 +135,43 @@ internal static class NativeEmotePages
         try{
             if(!packs.TryGetValue(row,out var pack)){
                 if(readyOnly)return false;
-                pack=new EmoteFramePack(Path.Combine(directory,$"{row:D2}.rhd"),row,ReactionTable.Ends[row].Length);
-                packs.Add(row,pack);
+                if(allowAsyncFallback){
+                    var coldKey=new PendingKey(row,int.MinValue);
+                    if(pendingReads.TryGetValue(coldKey,out var cold) && cold.Generation==generation){
+                        if(!cold.Task.IsCompleted){AsyncMissFallbacks++;return false;}
+                        pendingReads.Remove(coldKey);
+                        RethrowIfFaulted(cold.Task);
+                        var loaded=cold.Task.Result;
+                        pack=loaded.Pack;
+                        packs[row]=pack;
+                        if(loaded.Bytes!=null){
+                            if(phase==0)readyStartup[row]=(generation,loaded.Bytes);
+                            else buffers.Return(loaded.Bytes,startup:true);
+                        }
+                    }else{
+                        if(Volatile.Read(ref outstanding)<Math.Max(2,capacity)){
+                            int gen=generation;
+                            string packPath=Path.Combine(directory,$"{row:D2}.rhd");
+                            int played=ReactionTable.Ends[row].Length;
+                            var pool=buffers;
+                            Interlocked.Increment(ref outstanding);
+                            var task=Task.Factory.StartNew(()=>{
+                                try{
+                                    var opened=new EmoteFramePack(packPath,row,played);
+                                    var startupBytes=pool.Read(opened,-1);
+                                    return (opened,startupBytes);
+                                }finally{Interlocked.Decrement(ref outstanding);}
+                            },CancellationToken.None,TaskCreationOptions.DenyChildAttach,workers);
+                            task.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                            pendingReads[coldKey]=new PendingLoad(gen,task);
+                        }
+                        AsyncMissFallbacks++;
+                        return false;
+                    }
+                }else{
+                    pack=new EmoteFramePack(Path.Combine(directory,$"{row:D2}.rhd"),row,ReactionTable.Ends[row].Length);
+                    packs.Add(row,pack);
+                }
             }
             int frame=pack.First+phase,page=frame/4;
             Entry found=null;
@@ -118,36 +190,115 @@ internal static class NativeEmotePages
                 foreach(var e in cache){
                     if(e.Row==row && e.Next==page && e.Ahead!=null){ahead=e.Ahead;break;}
                 }
-                if((readyOnly && ahead?.IsCompletedSuccessfully!=true)||!Trim(capacity-1))return false;
-                if(ahead!=null){
-                    foreach(var e in cache)if(ReferenceEquals(e.Ahead,ahead)){e.Ahead=null;break;}
+                if(readyOnly){
+                    if(ahead?.IsCompletedSuccessfully!=true || !Trim(capacity-1))return false;
+                }else if(allowAsyncFallback){
+                    var pool=buffers;
+                    byte[][] readyBytes=null;
+                    bool fromAhead=false, fromPending=false, fromStartup=false;
+                    var pendingKey=new PendingKey(row,page);
+                    if(page==-1 && readyStartup.TryGetValue(row,out var st) && st.Generation==generation){
+                        readyBytes=st.Bytes;
+                        fromStartup=true;
+                    }else{
+                        if(page!=-1 && readyStartup.Remove(row,out var staleStartup) && staleStartup.Generation==generation)
+                            pool.Return(staleStartup.Bytes,startup:true);
+                        if(ahead!=null){
+                        if(!ahead.IsCompleted){AsyncMissFallbacks++;return false;}
+                        if(ahead.IsFaulted){
+                            foreach(var e in cache)if(ReferenceEquals(e.Ahead,ahead)){e.Ahead=null;break;}
+                            RethrowIfFaulted(ahead);
+                        }
+                        readyBytes=ahead.Result;
+                        fromAhead=true;
+                    }else if(pendingReads.TryGetValue(pendingKey,out var pending) && pending.Generation==generation){
+                        if(!pending.Task.IsCompleted){AsyncMissFallbacks++;return false;}
+                        if(pending.Task.IsFaulted){
+                            pendingReads.Remove(pendingKey);
+                            RethrowIfFaulted(pending.Task);
+                        }
+                        readyBytes=pending.Task.Result.Bytes;
+                        fromPending=true;
+                    }else{
+                        if(Volatile.Read(ref outstanding)<Math.Max(2,capacity)){
+                            int gen=generation;
+                            var capturedPack=pack;
+                            int capturedPage=page;
+                            Interlocked.Increment(ref outstanding);
+                            var task=Task.Factory.StartNew(()=>{
+                                try{return (capturedPack,pool.Read(capturedPack,capturedPage));}
+                                finally{Interlocked.Decrement(ref outstanding);}
+                            },CancellationToken.None,TaskCreationOptions.DenyChildAttach,workers);
+                            task.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                            pendingReads[pendingKey]=new PendingLoad(gen,task);
+                        }
+                        AsyncMissFallbacks++;
+                        return false;
+                    }
+                    }
+                    if(!Trim(capacity-1))return false;
+                    if(!HasAsyncUploadBudget()){UploadBudgetDeferrals++;return false;}
+                    if(fromStartup)readyStartup.Remove(row);
+                    if(fromAhead){foreach(var e in cache)if(ReferenceEquals(e.Ahead,ahead)){e.Ahead=null;break;}}
+                    if(fromPending)pendingReads.Remove(pendingKey);
+                    MarkAsyncUploadUsed();
+                    AsyncReadyUploads++;
+                    var gpu=new Texture2D(2,2,TextureFormat.RGBA32,1,false,true);
+                    try{
+                        int size=page==-1 ? EmoteFramePack.Size/2 : EmoteFramePack.Size;
+                        BindPixels(gpu.CoreTexture,size,readyBytes);
+                        gpu.Apply(false,true);
+                        if(gpu.CoreTexture.CpuData?.HasData!=true)pool.Return(readyBytes,page==-1);
+                        gpu.filterMode=FilterMode.Trilinear;gpu.wrapMode=TextureWrapMode.Clamp;
+                    }catch{Object.Destroy(gpu);throw;}
+                    found=new Entry{Row=row,Page=page,Texture=gpu};
+                    cache.Add(found);
+                    int next=page==-1 ? pack.First/4 : page+1;
+                    if(next*4>=pack.First+ReactionTable.Ends[row].Length)next=pack.First/4;
+                    if(next!=page && Volatile.Read(ref outstanding)<capacity){
+                        found.Next=next;
+                        Interlocked.Increment(ref outstanding);
+                        found.Ahead=Task.Factory.StartNew(()=>{
+                            try{return pool.Read(pack,next);}
+                            finally{Interlocked.Decrement(ref outstanding);}
+                        },CancellationToken.None,TaskCreationOptions.DenyChildAttach,workers);
+                        found.Ahead.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                    }
+                }else{
+                    if(!Trim(capacity-1))return false;
                 }
-                var pool=buffers;
-                var bytes=ahead==null ? pool.Read(pack,page) : ahead.GetAwaiter().GetResult();
-                var gpu=new Texture2D(2,2,TextureFormat.RGBA32,1,false,true);
-                try{
-                    // Waylith's native byte arrays are in file row order (top to bottom).
-                    int size=page==-1 ? EmoteFramePack.Size/2 : EmoteFramePack.Size;
-                    BindPixels(gpu.CoreTexture,size,bytes);
-                    gpu.Apply(false,true);
-                    // Host copies each mip to its own Vulkan staging buffer during Apply, then drops CPU levels.
-                    // Fail closed on a host that retains a readable copy.
-                    if(gpu.CoreTexture.CpuData?.HasData!=true)pool.Return(bytes,page==-1);
-                    gpu.filterMode=FilterMode.Trilinear;gpu.wrapMode=TextureWrapMode.Clamp;
-                }catch{Object.Destroy(gpu);throw;}
-                found=new Entry{Row=row,Page=page,Texture=gpu};
-                cache.Add(found);
-                int next=page==-1 ? pack.First/4 : page+1;
-                if(next*4>=pack.First+ReactionTable.Ends[row].Length)next=pack.First/4;
-                if(next!=page && Volatile.Read(ref outstanding)<capacity){
-                    found.Next=next;
-                    Interlocked.Increment(ref outstanding);
-                    found.Ahead=Task.Factory.StartNew(()=>{
-                        try{return pool.Read(pack,next);}
-                        finally{Interlocked.Decrement(ref outstanding);}
-                    },CancellationToken.None,TaskCreationOptions.DenyChildAttach,workers);
-                    // Observe failure even when the ticket ends before the next page is requested.
-                    found.Ahead.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                if(found==null){
+                    if(ahead!=null){
+                        foreach(var e in cache)if(ReferenceEquals(e.Ahead,ahead)){e.Ahead=null;break;}
+                    }
+                    var pool=buffers;
+                    if(ahead==null)SyncReads++;
+                    var bytes=ahead==null ? pool.Read(pack,page) : ahead.GetAwaiter().GetResult();
+                    var gpu=new Texture2D(2,2,TextureFormat.RGBA32,1,false,true);
+                    try{
+                        // Waylith's native byte arrays are in file row order (top to bottom).
+                        int size=page==-1 ? EmoteFramePack.Size/2 : EmoteFramePack.Size;
+                        BindPixels(gpu.CoreTexture,size,bytes);
+                        gpu.Apply(false,true);
+                        // Host copies each mip to its own Vulkan staging buffer during Apply, then drops CPU levels.
+                        // Fail closed on a host that retains a readable copy.
+                        if(gpu.CoreTexture.CpuData?.HasData!=true)pool.Return(bytes,page==-1);
+                        gpu.filterMode=FilterMode.Trilinear;gpu.wrapMode=TextureWrapMode.Clamp;
+                    }catch{Object.Destroy(gpu);throw;}
+                    found=new Entry{Row=row,Page=page,Texture=gpu};
+                    cache.Add(found);
+                    int next=page==-1 ? pack.First/4 : page+1;
+                    if(next*4>=pack.First+ReactionTable.Ends[row].Length)next=pack.First/4;
+                    if(next!=page && Volatile.Read(ref outstanding)<capacity){
+                        found.Next=next;
+                        Interlocked.Increment(ref outstanding);
+                        found.Ahead=Task.Factory.StartNew(()=>{
+                            try{return pool.Read(pack,next);}
+                            finally{Interlocked.Decrement(ref outstanding);}
+                        },CancellationToken.None,TaskCreationOptions.DenyChildAttach,workers);
+                        // Observe failure even when the ticket ends before the next page is requested.
+                        found.Ahead.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                    }
                 }
             }
             found.Used=++clock;

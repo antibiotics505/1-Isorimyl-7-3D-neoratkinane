@@ -88,10 +88,33 @@ static partial class Clothing59 {
     emblemMaterial.SetVector("_UvST",new Vector4(0,0,1,1));emblemProperties=new MaterialPropertyBlock();
    }
   }
+  readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,Vector3[]> stowedVertexCache=new();
   internal string StowedSlotIdentity {get;}
   public Matrix4x4 StowedPose=>stowedPose;
-  public Vector3[] StowedVertices(Part part)=>part.Topology.Where((_,slot)=>ShowsSlot(false,slot))
-   .SelectMany(indices=>indices).Distinct().Select(index=>part.basis[index]).ToArray();
+  public Vector3[] StowedVertices(Part part)=>stowedVertexCache.GetValue(part,p=>{
+   var basis=p.basis;
+   var seen=new bool[basis.Length];
+   int count=0;
+   for(int slot=0;slot<p.Topology.Length;slot++){
+    if(!ShowsSlot(false,slot))continue;
+    var indices=p.Topology[slot];
+    for(int i=0;i<indices.Length;i++){
+     int idx=indices[i];
+     if((uint)idx<(uint)seen.Length&&!seen[idx]){seen[idx]=true;count++;}
+    }
+   }
+   var result=new Vector3[count];
+   int at=0;
+   for(int slot=0;slot<p.Topology.Length;slot++){
+    if(!ShowsSlot(false,slot))continue;
+    var indices=p.Topology[slot];
+    for(int i=0;i<indices.Length;i++){
+     int idx=indices[i];
+     if((uint)idx<(uint)seen.Length&&seen[idx]){seen[idx]=false;result[at++]=basis[idx];}
+    }
+   }
+   return result;
+  });
 
   public bool ShowsSlot(bool held,int sub){
    var slots=held?heldSlots:stowedSlots;

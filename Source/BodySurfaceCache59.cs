@@ -9,25 +9,26 @@ namespace RatkinFacePlaybackTest;
 static partial class CapeCollarCoverage59 {
  // The two addresses distinguish the two possible mesh derivations on the same input.
  // Both use the existing checked record of positions+normals; zero bytes mean the source itself.
- static readonly byte[] bodyRevision=Encoding.UTF8.GetBytes("ratkin/fit-body-surface/1\n"+
-    ClothingFitCache59.SolverRevision+"\n"+typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId+"\n"+
-    typeof(Vector3).Assembly.ManifestModule.ModuleVersionId);
+ static byte[] BodyRevisionBytes()=>Encoding.UTF8.GetBytes("ratkin/fit-body-surface/1\n"+
+    ClothingFitCache59.SolverRevision+"\n"+CacheCompatibility59.BodySurfaceVersion+"\n"+
+    CacheCompatibility59.SharedSolverVersion);
  internal readonly record struct BodyKeys(string Contact,string Lined);
  internal sealed record BodyRecordResult(bool Durable,bool DiskHit):IFitInstallData;
  internal sealed record BodyReadResult(BodyKeys Keys,long Generation,byte[] Bytes,bool Lined,
     bool Computed=false,Vector3[] Positions=null,Vector3[] Normals=null,bool NeedsSolve=false):IFitInstallData;
  internal static long BodyResidentInstalls,BodyDirectDiskInstalls,BodyWorkerInstalls,BodyWorkerEvaluations,BodyOwnerFallbacks;
+ static readonly object bodySurfaceSync=new();
 
  internal static bool BodySurfaceEligible(Part garment,Part skin,bool[] flexible)=>
-  skin!=null&&garment.mesh.bounds.Intersects(skin.mesh.bounds)&&
+  skin!=null&&garment.CachedBounds.Intersects(skin.CachedBounds)&&
   (flexible==null||flexible.Length==garment.Topology.Length);
  static string BodyMask(bool[] flexible)=>flexible==null?"cloth":string.Concat(flexible.Select(flag=>flag?'1':'0'));
- static BodyKeys BodyAddresses(Part garment,Part skin,bool[] flexible){
+ internal static BodyKeys BodyAddresses(Part garment,Part skin,bool[] flexible){
   using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-  Field(hash,bodyRevision);
+  Field(hash,BodyRevisionBytes());
   Field(hash,OwnerSurfaceDigest(garment,true));
   Field(hash,OwnerSurfaceDigest(skin,false));
-  var clothBounds=garment.mesh.bounds;var skinBounds=skin.mesh.bounds;
+  var clothBounds=garment.CachedBounds;var skinBounds=skin.CachedBounds;
   Span<Vector3> limits=stackalloc Vector3[]{clothBounds.min,clothBounds.max,skinBounds.min,skinBounds.max};
   Field(hash,MemoryMarshal.AsBytes(limits));
   hash.AppendData(flexible==null?new byte[]{0}:new byte[]{1});
@@ -41,8 +42,13 @@ static partial class CapeCollarCoverage59 {
  static bool InstalledBody(Part garment,Part skin,bool[] flexible,out Part placed){
   placed=garment;
   if(!BodySurfaceEligible(garment,skin,flexible))return true;
-  return bodySurfaceFits.TryGetValue(garment,out var skins)&&skins.TryGetValue(skin,out var fits)&&
-   fits.TryGetValue(BodyMask(flexible),out placed);
+  bool found;
+  lock(bodySurfaceSync){
+   found=bodySurfaceFits.TryGetValue(garment,out var skins)&&skins.TryGetValue(skin,out var fits)&&
+    fits.TryGetValue(BodyMask(flexible),out placed);
+  }
+  if(found&&placed!=null&&!placed.HasMesh&&Verse.UnityData.IsInMainThread)placed.EnsureMesh();
+  return found;
  }
  static Part InstallBodyBytes(Part garment,Part skin,bool[] flexible,byte[] packed,bool lined){
   if(packed.Length>0){
@@ -53,10 +59,12 @@ static partial class CapeCollarCoverage59 {
   return InstallBodyGeometry(garment,skin,flexible,null,null,false);
  }
  static Part InstallBodyGeometry(Part garment,Part skin,bool[] flexible,Vector3[] positions,Vector3[] normals,bool lined){
-  var result=positions==null?garment:new Part(garment,positions,normals,
-   garment.mesh.name+(lined?"_Contact_LiningInside":"_Contact"));
+  var result=positions==null?garment:Part.CreateResult(garment,positions,normals,
+   garment.Name+(lined?"_Contact_LiningInside":"_Contact"));
   if(lined&&positions!=null)MarkBodyLining(result);
-  bodySurfaceFits.GetOrCreateValue(garment).GetOrCreateValue(skin)[BodyMask(flexible)]=result;
+  lock(bodySurfaceSync){
+   bodySurfaceFits.GetOrCreateValue(garment).GetOrCreateValue(skin)[BodyMask(flexible)]=result;
+  }
   return result;
  }
  internal static bool TryReadyBodySurface(Part garment,Part skin,bool[] flexible,out Part placed)=>
@@ -76,6 +84,17 @@ static partial class CapeCollarCoverage59 {
   placed=InstallBodyBytes(garment,skin,flexible,bytes,lined);
   BodyResidentInstalls++;
   return true;
+ }
+ internal static Part ResolveBodyForWorker(Part garment,Part skin,bool[] flexible,CancellationToken token){
+  if(InstalledBody(garment,skin,flexible,out var existing))return existing;
+  token.ThrowIfCancellationRequested();
+  SolvePacer59.PaceWorker(token);
+  var store=ClothingFitCache59.Store;
+  long gen=store.ContactGeneration;
+  var work=CaptureBodyWork(garment,skin,flexible,null);
+  var outcome=ResolveBodyWork(work,store,gen,token);
+  token.ThrowIfCancellationRequested();
+  return PublishBodyWork(garment,skin,flexible,outcome);
  }
  internal static Part FitWornBodySurface(Part garment,Part skin,bool[] flexible,bool lastChance=true){
   if(TryReadyBodySurface(garment,skin,flexible,out var placed,out var keys))return placed;
@@ -127,6 +146,54 @@ static partial class CapeCollarCoverage59 {
    return placed;
   }
   return FitWornBodySurface(garment,skin,flexible,lastChance:false);
+ }
+ internal sealed record DetachedBodyWork(BodyKeys Keys,StrapInput Snapshot,int VertexCount,OutfitKey? HintOutfit);
+ internal sealed record DetachedBodyOutcome(Vector3[] Positions,Vector3[] Normals,bool Lined,bool DiskHit,bool Durable);
+ internal static bool TryInstalledBody(Part garment,Part skin,bool[] flexible,out Part placed)=>
+  InstalledBody(garment,skin,flexible,out placed);
+ internal static DetachedBodyWork CaptureBodyWork(Part garment,Part skin,bool[] flexible,OutfitKey? hintOutfit){
+  var keys=StrapDiskLayout?BodyAddresses(garment,skin,flexible):default;
+  var snapshot=CaptureStrapInput(garment,skin,flexible);
+  return new(keys,snapshot,garment.basis.Length,hintOutfit);
+ }
+ internal static DetachedBodyOutcome ResolveBodyWork(DetachedBodyWork work,FitStore store,long generation,CancellationToken token){
+  token.ThrowIfCancellationRequested();
+  long epoch=-1;
+  if(StrapDiskLayout&&work.Keys.Contact!=null){
+   byte[] bytes=store.ReadRuntimeContact(work.Keys.Contact,work.VertexCount,out long firstEpoch);
+   bool lined=bytes==null;
+   long lastEpoch=firstEpoch;
+   if(lined)bytes=store.ReadRuntimeContact(work.Keys.Lined,work.VertexCount,out lastEpoch);
+   token.ThrowIfCancellationRequested();
+   if(bytes!=null&&store.ContactGeneration==generation){
+    if(bytes.Length==0)return new(null,null,false,true,true);
+    var values=MemoryMarshal.Cast<byte,Vector3>(bytes.AsSpan());
+    return new(values[..work.VertexCount].ToArray(),values[work.VertexCount..].ToArray(),lined,true,true);
+   }
+   epoch=firstEpoch==lastEpoch?firstEpoch:-1;
+  }
+  var solved=SolveBodySurface(work.Snapshot,token);
+  token.ThrowIfCancellationRequested();
+  Interlocked.Increment(ref BodyWorkerEvaluations);
+  bool durable=false;
+  if(StrapDiskLayout&&work.Keys.Contact!=null&&epoch>=0&&store.ContactGeneration==generation){
+   string key=solved.Positions!=null&&solved.Lined?work.Keys.Lined:work.Keys.Contact;
+   byte[] packed=Array.Empty<byte>();
+   if(solved.Positions!=null){
+    packed=new byte[checked(work.VertexCount*24)];
+    var vectors=MemoryMarshal.Cast<byte,Vector3>(packed.AsSpan());
+    solved.Positions.AsSpan().CopyTo(vectors[..work.VertexCount]);
+    solved.Normals.AsSpan().CopyTo(vectors[work.VertexCount..]);
+   }
+   durable=store.WriteContact(key,epoch,work.VertexCount,packed,token);
+   if(durable&&work.HintOutfit is {} outfit)store.RememberContactHint(outfit,key,work.VertexCount,false,epoch,token);
+  }
+  return new(solved.Positions,solved.Normals,solved.Lined,false,durable);
+ }
+ internal static Part PublishBodyWork(Part garment,Part skin,bool[] flexible,DetachedBodyOutcome outcome){
+  if(InstalledBody(garment,skin,flexible,out var existing))return existing;
+  if(outcome.DiskHit)BodyWorkerInstalls++;
+  return InstallBodyGeometry(garment,skin,flexible,outcome.Positions,outcome.Normals,outcome.Lined);
  }
  // Called at the exact completed menu row. The closure contains immutable derived arrays
  // and scalar identities; no game object, native mesh, pawn, or live draw buffer.

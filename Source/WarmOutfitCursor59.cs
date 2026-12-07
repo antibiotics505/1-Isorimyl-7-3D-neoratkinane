@@ -22,7 +22,7 @@ internal sealed class WarmOutfitCursor {
     internal string Catalog {get;}
 
     public WarmOutfitCursor(IEnumerable<Garment> assets,Func<string,string,string,bool> compatible,
-        params Guid[] dependencies) {
+        params string[] compatibilityVersions) {
         groups=assets.GroupBy(item=>item.Shape,StringComparer.Ordinal).OrderBy(g=>g.Key,StringComparer.Ordinal)
             .Select(g=>{
                 var items=g.GroupBy(item=>item.Def,StringComparer.Ordinal)
@@ -36,7 +36,8 @@ internal sealed class WarmOutfitCursor {
         using var identity=new MemoryStream();
         using var writer=new BinaryWriter(identity,Encoding.UTF8,true);
         writer.Write("costly-layered-pair/1");
-        foreach(var dependency in dependencies)writer.Write(dependency.ToByteArray());
+        writer.Write(compatibilityVersions.Length);
+        foreach(var version in compatibilityVersions)writer.Write(version??"");
         foreach(var group in groups){
             writer.Write(group.Shape);writer.Write(group.Defs.Length);
             foreach(var item in group.Items){

@@ -319,10 +319,12 @@ internal static class ClothingWarmMenu59 {
             clearCancellation=null;
         }
         if(work==null||catalog?.Ready!=true) return;
+        SolvePacer59.ObserveFrame(Clothing59.HasBusyVisibleWork());
         AutomaticClothingFit59.PumpPanelInputs(AtMenu&&!warmActive&&!LongEventHandler.AnyEventNowOrWaiting);
         TickReceipts();
         if(warmActive && !AtMenu) EndMenuWork();
         work.Pump();
+        Clothing59.PumpAsyncOutfits();
         Clothing59.StrapPreparation.PumpFrame();
         if(!warmActive)return;
         if(!AtMenu){StopWarm("Ratkin3D_FitCacheCancelled".Translate());return;}
@@ -341,8 +343,7 @@ internal static class ClothingWarmMenu59 {
                 _=readBookmark.Exception;StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;
             }
             var read=readBookmark.Result;readBookmark=null;epoch=read.Epoch;
-            WarmOutfitCursor NewCursor()=>new(assets,Compatible,typeof(ClothingWarmMenu59).Module.ModuleVersionId,
-                typeof(ThingDef).Module.ModuleVersionId);
+            WarmOutfitCursor NewCursor()=>new(assets,Compatible,CacheCompatibility59.WarmCursorVersions);
             cursor=NewCursor();
             if(read.Cursor is {} mark && mark.Catalog==cursor.Catalog &&
                 cursor.Restore(mark.Position,changedProcess:mark.Process!=process)){

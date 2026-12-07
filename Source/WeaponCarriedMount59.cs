@@ -20,6 +20,20 @@ public static partial class WeaponEquipment59 {
   public readonly MaterialPropertyBlock Block=new(),Ink=new();
  }
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Pawn,CarriedCache> carriedMounts=new();
+ static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,Bounds[]> partMountBands=new();
+ sealed class PureWornMountCache {
+  public readonly Dictionary<string,Matrix4x4[]> ByKey=new(StringComparer.Ordinal);
+ }
+ static readonly System.Runtime.CompilerServices.ConditionalWeakTable<HandPlacement.Result,PureWornMountCache> pureWornCache=new();
+
+ internal static void WarmMountRuntime(){
+  // Touch static ctor and JIT hot mount placement routines at mod init rather than first wear frame.
+  var unit=new Bounds(Vector3.zero,Vector3.one);
+  var frame=new EquipmentMountBody59(unit,unit,Array.Empty<Bounds>());
+  EquipmentMountSlots59.TryResolve(EquipmentMountSlots59.BackSlot,frame,out _);
+  EquipmentMountSlots59.PlaceCompletedOutfit(frame,Array.Empty<EquipmentMountRequest59>(),Array.Empty<Bounds>(),null,Array.Empty<Bounds>());
+  MountBands(new[]{Vector3.zero,Vector3.up});
+ }
 
  internal static void RegisterSharedInventoryMount(ThingDef race)=>SharedInventoryMount.Register(race,DrawCarriedMounts);
 
@@ -48,28 +62,48 @@ public static partial class WeaponEquipment59 {
     previous.RegistryVersion==EquipmentMountSlots59.Version&&ReferenceEquals(worn,previous.Worn)&&
     (inventory==null?previous.Inventory.Length==0:inventory.SequenceEqual(previous.Inventory)))return previous;
   var contents=inventory?.ToArray()??Array.Empty<Thing>();
+  var primaryKey=primary==null?null:MountKey(primaryItem);
+  if(primaryKey==null&&contents.Length==0&&worn.Length==0){
+   return cache.Layout=new(null,null,body,outfit,EquipmentMountSlots59.Version,contents,
+    Array.Empty<CarriedMount>(),worn,new Dictionary<Apparel,Matrix4x4>(),null,null);
+  }
+  if(primaryKey==null&&contents.Length==0&&outfit!=null&&worn.Length>0){
+   var sig=BuildPureWornKey(body,EquipmentMountSlots59.Version,worn);
+   var shared=pureWornCache.GetOrCreateValue(outfit);
+   if(shared.ByKey.TryGetValue(sig,out var cachedMatrices)&&cachedMatrices.Length==worn.Length){
+    var fastLocal=new Dictionary<Apparel,Matrix4x4>(worn.Length);
+    for(int i=0;i<worn.Length;i++)fastLocal[worn[i].Item]=cachedMatrices[i];
+    return cache.Layout=new(null,null,body,outfit,EquipmentMountSlots59.Version,contents,
+     Array.Empty<CarriedMount>(),worn,fastLocal,null,null);
+   }
+  }
   var frame=new EquipmentMountBody59(HandPoses.BaseBody.mesh.bounds,body.mesh.bounds,WaistMovement(outfit));
   var nearby=new List<Bounds>();
-  if(outfit!=null)foreach(var part in outfit.Sources.Skip(1))
-   nearby.AddRange(MountBands(part.basis));
+  if(outfit!=null){
+   for(int s=1;s<outfit.Sources.Length;s++){
+    var srcPart=outfit.Sources[s];
+    if(srcPart!=null)nearby.AddRange(PartMountBands(srcPart));
+   }
+  }
   var requests=new List<EquipmentMountRequest59>();
   var localById=new Dictionary<string,CarriedMount>(StringComparer.Ordinal);
   var apparelById=new Dictionary<string,Apparel>(StringComparer.Ordinal);
   var wornLocal=new Dictionary<Apparel,Matrix4x4>();
-  foreach(var mount in worn){
+  for(int wIdx=0;wIdx<worn.Length;wIdx++){
+   var mount=worn[wIdx];
    var declared=mount.Item.def.GetModExtension<EquipmentMountSlotExtension59>()?.stowedMountSlot;
    var rest=new EquipmentMountAnchor59((Vector3)mount.Rest.GetColumn(3),mount.Rest.rotation);
    bool explicitSlot=EquipmentMountSlots59.TryResolve(declared,frame,out _);
    string slot=explicitSlot?declared:EquipmentMountSlots59.AutomaticLayoutSlot(rest.Position);
-   var id=MountKey(mount.Item);
+   var id=primaryKey==null&&contents.Length==0?("W"+wIdx.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)):MountKey(mount.Item);
    apparelById.Add(id,mount.Item);
-   requests.Add(new(id,slot,anchor=>MountBands(mount.Points.Select(MountTransform(anchor).MultiplyPoint3x4)),
+   var pts=mount.Points;
+   requests.Add(new(id,slot,anchor=>MountBandsTransformed(pts,MountTransform(anchor)),
     explicitSlot?null:rest));
   }
   string primarySlot=null;Matrix4x4? primaryLocal=null;
   // Reserve the closed anchor across both hands and storage animation. The
   // existing primary pose alone decides which parts actually draw each phase.
-  var primaryKey=primary==null?null:MountKey(primaryItem);
   if(primaryKey!=null)Add(primaryKey,primaryItem,primaryAsset,primary);
   foreach(var item in SharedInventoryMount.OrderedStored(pawn,contents)){
    if(ForWeapon(pawn,item) is not {} asset)continue;
@@ -91,6 +125,15 @@ public static partial class WeaponEquipment59 {
   if(primaryKey!=null&&localById.Remove(primaryKey,out var main)){
    primarySlot=main.Slot;
    if(main.Slot!=null||localById.Count!=0||wornLocal.Count!=0||primary.FromInventoryMount)primaryLocal=main.Local;
+  }
+  if(primaryKey==null&&contents.Length==0&&outfit!=null&&worn.Length>0){
+   var sig=BuildPureWornKey(body,EquipmentMountSlots59.Version,worn);
+   var shared=pureWornCache.GetOrCreateValue(outfit);
+   if(shared.ByKey.Count<32){
+    var matrices=new Matrix4x4[worn.Length];
+    for(int i=0;i<worn.Length;i++)matrices[i]=wornLocal.GetValueOrDefault(worn[i].Item,worn[i].Rest);
+    shared.ByKey[sig]=matrices;
+   }
   }
   return cache.Layout=new(primaryItem,primaryAsset,body,outfit,EquipmentMountSlots59.Version,contents,
    localById.Values.ToArray(),worn,wornLocal,primarySlot,primaryLocal);
@@ -174,25 +217,77 @@ public static partial class WeaponEquipment59 {
    }).ToArray();
  }
 
+ static string BuildPureWornKey(Part body,int version,Clothing59.WornMount[] worn){
+  var sb=new System.Text.StringBuilder(64);
+  sb.Append(body.mesh.name).Append('|').Append(version);
+  for(int i=0;i<worn.Length;i++){
+   sb.Append('|').Append(worn[i].Item.def.defName).Append(':').Append(worn[i].Points.Length);
+  }
+  return sb.ToString();
+ }
+ static Bounds[] PartMountBands(Part part)=>partMountBands.GetValue(part,static p=>MountBands(p.basis));
+
  // Height slices distinguish the narrow shaft of a weapon from a broad pack.
  // Bounds are rebuilt only on actual inventory, outfit or attachment changes.
  static Bounds[] MountBands(IEnumerable<Vector3> vertices){
   var points=vertices as Vector3[]??vertices.ToArray();
+  return MountBandsArray(points);
+ }
+ static Bounds[] MountBandsArray(Vector3[] points){
   if(points.Length==0)return Array.Empty<Bounds>();
   const int count=15;
-  float low=points.Min(v=>v.y),step=Mathf.Max(.0001f,(points.Max(v=>v.y)-low)/count);
-  var bands=new Bounds?[count];
-  foreach(var point in points){
-   int index=Mathf.Clamp(Mathf.FloorToInt((point.y-low)/step),0,count-1);
-   var band=bands[index]??new Bounds(point,Vector3.zero);
-   band.Encapsulate(point);
-   bands[index]=band;
+  float low=float.PositiveInfinity,high=float.NegativeInfinity;
+  for(int i=0;i<points.Length;i++){float py=points[i].y;if(py<low)low=py;if(py>high)high=py;}
+  float step=Mathf.Max(.0001f,(high-low)/count);
+  float invStep=1f/step;
+  Span<bool> has=stackalloc bool[count];
+  Span<Vector3> mins=stackalloc Vector3[count];
+  Span<Vector3> maxs=stackalloc Vector3[count];
+  for(int i=0;i<points.Length;i++){
+   var pt=points[i];
+   int index=Math.Clamp((int)MathF.Floor((pt.y-low)*invStep),0,count-1);
+   if(!has[index]){has[index]=true;mins[index]=pt;maxs[index]=pt;}
+   else{mins[index]=Vector3.Min(mins[index],pt);maxs[index]=Vector3.Max(maxs[index],pt);}
   }
-  return bands.Select((band,index)=>(band,index)).Where(row=>row.band.HasValue).Select(row=>{
-   var band=row.band.Value;
-   return new Bounds(new Vector3(band.center.x,low+(row.index+.5f)*step,band.center.z),
-    new Vector3(band.size.x,step,band.size.z));
-  }).ToArray();
+  int valid=0;for(int i=0;i<count;i++)if(has[i])valid++;
+  var result=new Bounds[valid];int at=0;
+  for(int i=0;i<count;i++){
+   if(!has[i])continue;
+   var mn=mins[i];var mx=maxs[i];
+   result[at++]=new Bounds(new Vector3((mn.x+mx.x)*.5f,low+(i+.5f)*step,(mn.z+mx.z)*.5f),
+    new Vector3(mx.x-mn.x,step,mx.z-mn.z));
+  }
+  return result;
+ }
+ static Bounds[] MountBandsTransformed(Vector3[] points,Matrix4x4 transform){
+  if(points.Length==0)return Array.Empty<Bounds>();
+  const int count=15;
+  float low=float.PositiveInfinity,high=float.NegativeInfinity;
+  for(int i=0;i<points.Length;i++){
+   var p=points[i];
+   float py=transform.m10*p.x+transform.m11*p.y+transform.m12*p.z+transform.m13;
+   if(py<low)low=py;if(py>high)high=py;
+  }
+  float step=Mathf.Max(.0001f,(high-low)/count);
+  float invStep=1f/step;
+  Span<bool> has=stackalloc bool[count];
+  Span<Vector3> mins=stackalloc Vector3[count];
+  Span<Vector3> maxs=stackalloc Vector3[count];
+  for(int i=0;i<points.Length;i++){
+   var pt=transform.MultiplyPoint3x4(points[i]);
+   int index=Math.Clamp((int)MathF.Floor((pt.y-low)*invStep),0,count-1);
+   if(!has[index]){has[index]=true;mins[index]=pt;maxs[index]=pt;}
+   else{mins[index]=Vector3.Min(mins[index],pt);maxs[index]=Vector3.Max(maxs[index],pt);}
+  }
+  int valid=0;for(int i=0;i<count;i++)if(has[i])valid++;
+  var result=new Bounds[valid];int at=0;
+  for(int i=0;i<count;i++){
+   if(!has[i])continue;
+   var mn=mins[i];var mx=maxs[i];
+   result[at++]=new Bounds(new Vector3((mn.x+mx.x)*.5f,low+(i+.5f)*step,(mn.z+mx.z)*.5f),
+    new Vector3(mx.x-mn.x,step,mx.z-mn.z));
+  }
+  return result;
  }
 
  public static object CarriedMountSnapshot(Pawn pawn){

@@ -25,7 +25,7 @@ static partial class Clothing59 {
     return i;
    }
    foreach(var edge in topology.Edges)roots[Root(edge.B)]=Root(edge.A);
-   var bodyBounds=body.mesh.bounds;
+   var bodyBounds=body.CachedBounds;
    // Leave the neckline clear of the seam between the body and head regions.
    float crownStart=bodyBounds.max.y+bodyBounds.size.y*.08f;
    var crownRoots=new HashSet<int>();
@@ -47,8 +47,8 @@ static partial class Clothing59 {
    if(torso.All(slot=>slot.Length==0)||crown.All(slot=>slot.Length==0))return new(null,null);
    var bodySection=source.SlicePose(source,torso,0);
    var crownSection=source.SlicePose(source,crown,0);
-   bodySection.mesh.name=source.mesh.name+"_BodyRegion";
-   crownSection.mesh.name=source.mesh.name+"_CrownRegion";
+   bodySection.Rename(source.Name+"_BodyRegion");
+   crownSection.Rename(source.Name+"_CrownRegion");
    if(FollowsBreast(source))breastParts.TryAdd(bodySection,breastMotionMarker);
    return new(bodySection,crownSection);
   });
@@ -64,7 +64,7 @@ static partial class Clothing59 {
    var supports=Enumerable.Range(0,items.Length).Where(i=>{
     var lower=items[i];
     return lower.Part?.anchor=="body"&&lower.Asset.Mount==null&&lower.FitLayer<crownLayer&&
-     !(lower.Apparel!=null&&outfit.Replacements.ContainsKey(lower.Apparel))&&crown.mesh.bounds.Intersects(lower.Part.mesh.bounds);
+     !(lower.Apparel!=null&&outfit.Replacements.ContainsKey(lower.Apparel))&&crown.CachedBounds.Intersects(lower.Part.CachedBounds);
    }).ToArray();
    if(supports.Length==0)continue;
    var cloth=item.SurfaceDefinitions?.Select(surface=>OpaqueCloth(surface.material)&&surface.opacity==1).ToArray();
@@ -93,7 +93,7 @@ static partial class Clothing59 {
   foreach(var cover in items){
    var crown=cover.CrownRegion;
    if(crown==null||ReferenceEquals(cover,below)||below.FitLayer>=CrownLayer(cover)||
-      (cover.Apparel!=null&&outfit.Replacements.ContainsKey(cover.Apparel))||!visible.mesh.bounds.Intersects(crown.mesh.bounds))continue;
+      (cover.Apparel!=null&&outfit.Replacements.ContainsKey(cover.Apparel))||!visible.CachedBounds.Intersects(crown.CachedBounds))continue;
    var opaque=cover.SurfaceDefinitions?.Select(surface=>surface.opacity==1&&
     (OpaqueCloth(surface.material)||surface.material=="metal")).ToArray();
    if(!(opaque?.Any(value=>value)??cover.Asset.YieldingCloth))continue;

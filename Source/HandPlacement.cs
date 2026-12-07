@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 namespace RatkinFacePlaybackTest;
 
@@ -10,13 +11,33 @@ static class HandPlacement {
   public Vector3 SleepLowLeft,SleepLowRight,SleepHighLeft,SleepHighRight;
   public float TransitFront,TransitLeftX,TransitRightX,WorkFront,Scale,Radius;public Vector3 BodySize,MotionScale;
  }
+ internal sealed record DetachedPart(Vector3[] Vertices,int[][] SubMeshIndices);
+ static readonly ConditionalWeakTable<Part,int[][]> cachedSubMeshIndices=new();
+ static readonly ConditionalWeakTable<Part,Dictionary<bool,Result>> baseBodyPlacements=new();
+ internal static int[][] ReadSubMeshIndices(Part part)=>part.ReadNativeIndices();
+ internal static DetachedPart CaptureDetached(Part part)=>new(part.basis,ReadSubMeshIndices(part));
+ internal static Result BaseBodyPlacement(Part body,Part baseBody,bool folded,float handRadius,Vector3 bodySize){
+  var byFolded=baseBodyPlacements.GetOrCreateValue(body);
+  if(byFolded.TryGetValue(folded,out var existing)&&existing.Radius==handRadius&&existing.BodySize==bodySize)return existing;
+  var built=Build(body,Array.Empty<Part>(),folded,handRadius,bodySize);
+  byFolded[folded]=built;
+  return built;
+ }
  public static int Builds,TriangleVisits;
  public static double BuildMilliseconds;
  const float Gap=.004f,ClothingOutline=.016f;
  public static Result Build(Part body,IReadOnlyList<Part> clothes,bool folded,float handRadius,Vector3 bodySize){
+  var detachedClothes=new DetachedPart[clothes.Count];
+  for(int i=0;i<clothes.Count;i++)detachedClothes[i]=CaptureDetached(clothes[i]);
+  var sources=new Part[clothes.Count+1];
+  sources[0]=body;
+  for(int i=0;i<clothes.Count;i++)sources[i+1]=clothes[i];
+  return BuildDetached(body.CachedBounds,HandPoses.BaseBody.CachedBounds.size,CaptureDetached(body),detachedClothes,folded,handRadius,bodySize,sources);
+ }
+ internal static Result BuildDetached(Bounds bounds,Vector3 baseSize,DetachedPart body,IReadOnlyList<DetachedPart> clothes,bool folded,float handRadius,Vector3 bodySize,Part[] sources=null){
   long start=Stopwatch.GetTimestamp(),bytes=GC.GetAllocatedBytesForCurrentThread();
   float scale=handRadius/HandPoses.CollisionRadius;
-  var bounds=body.mesh.bounds;var baseSize=HandPoses.BaseBody.mesh.bounds.size;var axis=new Vector3(scale,bodySize.y/baseSize.y,bodySize.z/baseSize.z);float h=bounds.size.y,y=bounds.min.y+h*.64f;
+  var axis=new Vector3(scale,bodySize.y/baseSize.y,bodySize.z/baseSize.z);float h=bounds.size.y,y=bounds.min.y+h*.64f;
   // Rest just forward of the flank so both spheres read against the skirt in front view.
   var left=new Vector3(0,y,.75f*bodySize.z);var right=left;
   var frontLeft=new Vector3(-.038f*scale,y-.010f*scale,0);var frontRight=new Vector3(.038f*scale,y-.027f*scale,.030f*scale);
@@ -45,13 +66,14 @@ static class HandPlacement {
   var runLeft=narrowLeft;var runRight=narrowRight;
   float transit=0,transitLeft=0,transitRight=0,workFront=0;
   int visited=0;
-  Visit(body);foreach(var part in clothes)Visit(part);
+  Visit(body);for(int c=0;c<clothes.Count;c++)Visit(clothes[c]);
   // Preserve the intentional hand-to-hand overlap and depth ordering.
   float front=Math.Max(frontLeft.z,frontRight.z-.030f*scale);frontLeft.z=front;frontRight.z=front+.030f*scale;
-  double ms=(Stopwatch.GetTimestamp()-start)*1000.0/Stopwatch.Frequency;Builds++;TriangleVisits+=visited;BuildMilliseconds+=ms;
+  double ms=(Stopwatch.GetTimestamp()-start)*1000.0/Stopwatch.Frequency;
+  lock(typeof(HandPlacement)){Builds++;TriangleVisits+=visited;BuildMilliseconds+=ms;}
   float motionFront=Math.Max(motionFoldLeft.z,motionFoldRight.z);
   motionFoldLeft.z=motionFront;motionFoldRight.z=motionFront+.030f*scale;
-  return new(left,right,frontLeft,frontRight,folded,visited,ms,GC.GetAllocatedBytesForCurrentThread()-bytes,new[]{body}.Concat(clothes).ToArray()){
+  return new(left,right,frontLeft,frontRight,folded,visited,ms,GC.GetAllocatedBytesForCurrentThread()-bytes,sources){
    SleepLowLeft=sleepLowLeft,SleepLowRight=sleepLowRight,SleepHighLeft=sleepHighLeft,SleepHighRight=sleepHighRight,
    Scale=scale,Radius=handRadius,BodySize=bodySize,MotionScale=axis,WorkFront=workFront,TransitLeftX=transitLeft,TransitRightX=transitRight,RunLeft=runLeft,RunRight=runRight,MotionLeft=motionLeft,MotionRight=motionRight,MotionFoldedLeft=motionFoldLeft,MotionFoldedRight=motionFoldRight,
    RaisedLeft=raisedLeft,RaisedRight=raisedRight,NarrowLeft=narrowLeft,NarrowRight=narrowRight,CrawlLeft=crawlLeft,CrawlRight=crawlRight,TransitFront=Math.Max(transit,Math.Max(crawlLeft.z,crawlRight.z))};
@@ -69,11 +91,13 @@ static class HandPlacement {
    Sub(a,ab,ca);Sub(ab,b,bc);Sub(ca,bc,c);Sub(ab,bc,ca);
    void Sub(Vector3 x,Vector3 y,Vector3 z)=>RefineSide(x,y,z,Vector3.Min(x,Vector3.Min(y,z)),Vector3.Max(x,Vector3.Max(y,z)),depth+1);
   }
-  void Visit(Part part){
-   var vertices=part.basis;
-   for(int sub=0;sub<part.mesh.subMeshCount;sub++){
-   var triangles=part.mesh.GetIndices(sub);
+  void Visit(DetachedPart part){
+   var vertices=part.Vertices;
+   var subs=part.SubMeshIndices;
+   for(int sub=0;sub<subs.Length;sub++){
+   var triangles=subs[sub];
    for(int i=0;i<triangles.Length;i+=3){
+    if((i&3071)==0)SolvePacer59.PaceWorker();
     var a=vertices[triangles[i]];var b=vertices[triangles[i+1]];var c=vertices[triangles[i+2]];
     var low=Vector3.Min(a,Vector3.Min(b,c));var high=Vector3.Max(a,Vector3.Max(b,c));visited++;
     if(high.y>=bounds.min.y+h*.35f-clearance&&low.y<=bounds.min.y+h*.95f+clearance)workFront=Math.Max(workFront,high.z+clearance);

@@ -68,18 +68,19 @@ static partial class Clothing59 {
      n.Source=Array.FindIndex(sources,source=>source!=null&&ReferenceEquals(source.materialIds,part.materialIds)&&
       ReferenceEquals(source.module,part.module)&&source.anchor==part.anchor);
      if(n.Source<0){valid=false;return id;}
-     n.Derived=true;n.Name=part.mesh.name;
-     n.Basis=part.basis;n.Normals=part.normals;n.Uv=part.mesh.uv;n.Detail=part.mesh.uv2;
+     n.Derived=true;n.Name=part.Name??part.mesh.name;
+     n.Basis=part.basis;n.Normals=part.normals;n.Uv=part.CachedUv??part.mesh.uv;n.Detail=part.CachedDetailUv??part.mesh.uv2;
      n.Topology=part.Topology;
      if(n.Normals.Length!=n.Basis.Length||n.Uv.Length!=n.Basis.Length||n.Detail.Length!=n.Basis.Length||
-        n.Topology.Length!=part.mesh.subMeshCount||n.Topology.Length!=part.materialIds.Length){valid=false;return id;}
+        n.Topology.Length!=part.materialIds.Length){valid=false;return id;}
+     var cachedNative=part.ReadNativeIndices();
      var native=new int[n.Topology.Length][];
      for(int i=0;i<native.Length;i++){
-      var indices=part.mesh.GetIndices(i);
+      var indices=cachedNative[i];
       if(!indices.AsSpan().SequenceEqual(n.Topology[i]))native[i]=indices;
      }
      n.Native=native.Any(t=>t!=null)?native:null;
-     var bounds=part.mesh.bounds;n.BoundMin=bounds.min;n.BoundMax=bounds.max;
+     var bounds=part.CachedBounds;n.BoundMin=bounds.min;n.BoundMax=bounds.max;
     }
     if(downedParts.TryGetValue(part,out var pose))n.Down=Index(pose);
     return id;
@@ -155,7 +156,11 @@ static partial class Clothing59 {
       if(!n.Derived){parts[index++]=source;continue;}
       if(allocated)break;
       var fitted=parts[index]=new Part(source,n.Basis,n.Normals,n.Name,n.Uv,n.Detail,n.Topology);
-      if(n.Native!=null)for(int slot=0;slot<n.Native.Length;slot++)if(n.Native[slot]!=null)fitted.mesh.SetTriangles(n.Native[slot],slot,false);
+      if(n.Native!=null){
+       var nativeCopy=(int[][])n.Topology.Clone();
+       for(int slot=0;slot<n.Native.Length;slot++)if(n.Native[slot]!=null){fitted.mesh.SetTriangles(n.Native[slot],slot,false);nativeCopy[slot]=n.Native[slot];}
+       fitted.CachedNativeIndices=nativeCopy;
+      }
       var bounds=fitted.mesh.bounds;
       if(!FinalFitWire.Same(bounds.min,n.BoundMin)||!FinalFitWire.Same(bounds.max,n.BoundMax)){
        Failed=true;Dispose();return false;

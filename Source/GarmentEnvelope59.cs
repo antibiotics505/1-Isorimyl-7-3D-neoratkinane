@@ -4,53 +4,93 @@ namespace RatkinFacePlaybackTest;
 // Build once per immutable garment fit. Runtime queries are four table reads,
 // independent of garment triangle count. Multiple worn pieces use the union.
 sealed partial class GarmentEnvelope59 {
- const int H=64,A=64;readonly float[] radius;readonly float[] innerRadius,surfaceRadius;readonly float low,high,step;
+ const int H=64,A=64;
+ static readonly Vector2[] AngleDirs=BuildAngleDirs();
+ static Vector2[] BuildAngleDirs(){
+  var dirs=new Vector2[A];
+  for(int a=0;a<A;a++){float angle=2*MathF.PI*a/A;dirs[a]=new Vector2(MathF.Sin(angle),MathF.Cos(angle));}
+  return dirs;
+ }
+ readonly float[] radius;readonly float[] innerRadius,surfaceRadius;readonly float low,high,step;
  readonly bool inferTailCover;
  public readonly float UnderHemExit;public readonly bool RearRootBarrier;
  public static int Builds;public static double BuildMilliseconds;
- public GarmentEnvelope59(Part part,bool coveredTailRoot=false,bool rearRootBarrier=false,bool fitSurface=false):this(part.basis,part.Topology.SelectMany(t=>t).ToArray(),coveredTailRoot,rearRootBarrier,fitSurface,default) {}
+ public GarmentEnvelope59(Part part,bool coveredTailRoot=false,bool rearRootBarrier=false,bool fitSurface=false):this(part.basis,FlattenTopology(part.Topology),coveredTailRoot,rearRootBarrier,fitSurface,default) {}
  internal GarmentEnvelope59(Vector3[] v,int[] tri,bool coveredTailRoot,bool rearRootBarrier,bool fitSurface,CancellationToken cancel)
   :this(v,tri,coveredTailRoot,rearRootBarrier,fitSurface,cancel,null){}
+ internal static int[] FlattenTopology(int[][] topology){
+  int total=0;for(int i=0;i<topology.Length;i++)total+=topology[i].Length;
+  var flat=new int[total];int offset=0;
+  for(int i=0;i<topology.Length;i++){topology[i].CopyTo(flat,offset);offset+=topology[i].Length;}
+  return flat;
+ }
+ internal static GarmentEnvelope59 BuildDetached(Vector3[] v,int[][] topology,bool? coveredTailRoot,bool rearRootBarrier,bool[] opaqueSlots,CancellationToken cancel){
+  var flat=FlattenTopology(topology);
+  if(coveredTailRoot.HasValue||rearRootBarrier||
+     opaqueSlots!=null&&(opaqueSlots.Length!=topology.Length||!opaqueSlots.Any(opaque=>opaque)))
+   return new GarmentEnvelope59(v,flat,coveredTailRoot??false,rearRootBarrier,false,cancel,null);
+  bool[] solidFaces=null;
+  if(opaqueSlots!=null&&!opaqueSlots.All(opaque=>opaque)){
+   solidFaces=new bool[flat.Length/3];int face=0;
+   for(int s=0;s<topology.Length;s++){
+    bool opaque=opaqueSlots[s];int count=topology[s].Length/3;
+    for(int k=0;k<count;k++)solidFaces[face++]=opaque;
+   }
+  }
+  return new GarmentEnvelope59(v,flat,null,false,false,cancel,solidFaces);
+ }
 
  // An omitted declaration can use the actual opaque cloth to decide whether
  // the tail root is covered. Explicit covers and legacy barriers keep their
  // existing behavior.
- internal static GarmentEnvelope59 FromClothing(Part part,bool? coveredTailRoot,bool rearRootBarrier,bool[] opaqueSlots){
-  if(coveredTailRoot.HasValue||rearRootBarrier||
-     opaqueSlots!=null&&(opaqueSlots.Length!=part.Topology.Length||!opaqueSlots.Any(opaque=>opaque)))
-   return new GarmentEnvelope59(part,coveredTailRoot??false,rearRootBarrier);
-  bool[] solidFaces=null;
-  if(opaqueSlots!=null&&!opaqueSlots.All(opaque=>opaque))
-   solidFaces=part.Topology.SelectMany((slot,i)=>Enumerable.Repeat(opaqueSlots[i],slot.Length/3)).ToArray();
-  return new GarmentEnvelope59(part.basis,part.Topology.SelectMany(slot=>slot).ToArray(),null,false,false,default,solidFaces);
- }
+ internal static GarmentEnvelope59 FromClothing(Part part,bool? coveredTailRoot,bool rearRootBarrier,bool[] opaqueSlots)=>
+  BuildDetached(part.basis,part.Topology,coveredTailRoot,rearRootBarrier,opaqueSlots,default);
 
  GarmentEnvelope59(Vector3[] v,int[] tri,bool? coveredTailRoot,bool rearRootBarrier,bool fitSurface,CancellationToken cancel,bool[] solidFaces){
   radius=new float[H*A];
   long start=System.Diagnostics.Stopwatch.GetTimestamp();
-  low=v.Min(p=>p.y);high=v.Max(p=>p.y);step=(high-low)/(H-1);
+  float lo=float.PositiveInfinity,hi=float.NegativeInfinity;
+  for(int i=0;i<v.Length;i++){float py=v[i].y;if(py<lo)lo=py;if(py>hi)hi=py;}
+  low=lo;high=hi;step=(high-low)/(H-1);
   RearRootBarrier=rearRootBarrier;
   inferTailCover=!coveredTailRoot.HasValue;
   bool traceRoot=coveredTailRoot!=false;
   UnderHemExit=traceRoot?low-.018f:float.NaN;
   innerRadius=traceRoot?new float[H*A]:null;
   Span<Vector2> cut=stackalloc Vector2[3];
-  for(int h=0;h<H;h++){
-   cancel.ThrowIfCancellationRequested();
-   float y=low+h*step; // Actual triangle-plane intersections, not a guessed dress cone.
+  if(step>0){
+   float invStep=1f/step;
+   var dirs=AngleDirs;
    for(int i=0;i<tri.Length;i+=3){
-    int count=0;for(int j=0;j<3;j++){
-     var p=v[tri[i+j]];var q=v[tri[i+(j+1)%3]];
-     if((p.y<=y&&q.y>y)||(q.y<=y&&p.y>y)){float t=(y-p.y)/(q.y-p.y);cut[count++]=new Vector2(p.x+(q.x-p.x)*t,p.z+(q.z-p.z)*t);}
-    }
-    if(count!=2)continue;
+    if((i&1023)==0){cancel.ThrowIfCancellationRequested();SolvePacer59.PaceWorker(cancel);}
+    var p0=v[tri[i]];var p1=v[tri[i+1]];var p2=v[tri[i+2]];
+    float minY=p0.y,maxY=p0.y;
+    if(p1.y<minY)minY=p1.y;if(p1.y>maxY)maxY=p1.y;
+    if(p2.y<minY)minY=p2.y;if(p2.y>maxY)maxY=p2.y;
+    if(minY==maxY)continue;
+    int hStart=Math.Max(0,(int)MathF.Ceiling((minY-low)*invStep)-1);
+    int hEnd=Math.Min(H-1,(int)MathF.Floor((maxY-low)*invStep)+1);
     bool recordInner=traceRoot&&(solidFaces==null||solidFaces[i/3]);
-    var s=cut[1]-cut[0];
-    for(int a=0;a<A;a++){
-     float angle=2*MathF.PI*a/A;var d=new Vector2(MathF.Sin(angle),MathF.Cos(angle));float cross=d.x*s.y-d.y*s.x;
-     if(Math.Abs(cross)<1e-8f)continue;
-     float r=(cut[0].x*s.y-cut[0].y*s.x)/cross,t=(cut[0].x*d.y-cut[0].y*d.x)/cross;
-     if(r>0&&t>=0&&t<=1){int index=h*A+a;radius[index]=Math.Max(radius[index],r);if(recordInner&&(innerRadius[index]==0||r<innerRadius[index]))innerRadius[index]=r;}
+    for(int h=hStart;h<=hEnd;h++){
+     float y=low+h*step; // Actual triangle-plane intersections, not a guessed dress cone.
+     int count=0;
+     if((p0.y<=y&&p1.y>y)||(p1.y<=y&&p0.y>y)){float t=(y-p0.y)/(p1.y-p0.y);cut[count++]=new Vector2(p0.x+(p1.x-p0.x)*t,p0.z+(p1.z-p0.z)*t);}
+     if((p1.y<=y&&p2.y>y)||(p2.y<=y&&p1.y>y)){float t=(y-p1.y)/(p2.y-p1.y);cut[count++]=new Vector2(p1.x+(p2.x-p1.x)*t,p1.z+(p2.z-p1.z)*t);}
+     if(count<2&&((p2.y<=y&&p0.y>y)||(p0.y<=y&&p2.y>y))){float t=(y-p2.y)/(p0.y-p2.y);cut[count++]=new Vector2(p2.x+(p0.x-p2.x)*t,p2.z+(p0.z-p2.z)*t);}
+     if(count!=2)continue;
+     float c0x=cut[0].x,c0y=cut[0].y;
+     float sx=cut[1].x-c0x,sy=cut[1].y-c0y;
+     float c0CrossS=c0x*sy-c0y*sx;
+     int rowOffset=h*A;
+     for(int a=0;a<A;a++){
+      var d=dirs[a];float cross=d.x*sy-d.y*sx;
+      if(MathF.Abs(cross)<1e-8f)continue;
+      float invCross=1f/cross;
+      float r=c0CrossS*invCross;
+      if(r<=0)continue;
+      float t=(c0x*d.y-c0y*d.x)*invCross;
+      if(t>=0&&t<=1){int index=rowOffset+a;if(r>radius[index])radius[index]=r;if(recordInner&&(innerRadius[index]==0||r<innerRadius[index]))innerRadius[index]=r;}
+     }
     }
    }
   }

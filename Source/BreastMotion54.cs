@@ -95,7 +95,7 @@ static class BreastMotion54 {
  }
  public static object Snapshot(Pawn p){if(!states.TryGetValue(p,out var s))return new{active=false};return new{active=true,s.size,s.lod,left=new[]{s.shownLeft.x,s.shownLeft.y,s.shownLeft.z},right=new[]{s.shownRight.x,s.shownRight.y,s.shownRight.z},s.maximum,s.updates};}
  public static Vector3 Left(Pawn p)=>states.TryGetValue(p,out var s)?s.shownLeft:Vector3.zero;
- static bool Body(Part p)=>p.mesh.name.StartsWith("Body53_")||p.mesh.name.StartsWith("Clothing59_RK_WorkerWear_")||Clothing59.FollowsBreast(p);
+ static bool Body(Part p){var name=p?.Name??p?.mesh?.name;return name!=null&&(name.StartsWith("Body53_")||name.StartsWith("Clothing59_RK_WorkerWear_"))||Clothing59.FollowsBreast(p);}
  internal static bool UsesBodyMotion(Part part)=>Body(part);
  public static Material MaterialFor(Part p,Material original,bool outline=false){
   if(!Enabled||current==null||!Body(p))return original;

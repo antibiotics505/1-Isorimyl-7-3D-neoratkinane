@@ -8,15 +8,15 @@ static partial class CapeCollarCoverage59 {
  // and any clear remainder of the triangle stays drawable.
  internal static Part ResolveProjectedCoverContacts(Part lower,Part solid,Part support,int sweeps){
   var positions=ResolveProjectedCoverContacts(lower.basis,GarmentTopology59.GeometryFor(lower),solid,support,sweeps);
-  return ReferenceEquals(positions,lower.basis)?lower:WithMovedSurface(lower,positions,lower.mesh.name+"_RigidCoverContact");
+  return ReferenceEquals(positions,lower.basis)?lower:WithMovedSurface(lower,positions,lower.Name+"_RigidCoverContact");
  }
  internal static Vector3[] ResolveProjectedCoverContacts(Vector3[] original,int[] triangles,Part solid,Part support)=>
   ResolveProjectedCoverContacts(original,new GarmentTopology59.Geometry(original,triangles),solid,support,1);
  static Vector3[] ResolveProjectedCoverContacts(Vector3[] original,GarmentTopology59.Geometry g,Part solid,Part support,int sweeps){
   var body=recesses.GetValue(support,p=>new Recess(p));
   var shell=recesses.GetValue(solid,p=>new Recess(p));
-  var center=support.mesh.bounds.center;
-  var bounds=solid.mesh.bounds;
+  var center=support.CachedBounds.center;
+  var bounds=solid.CachedBounds;
   return ResolveProjectedCoverContacts(original,g,body,shell,center,bounds.size,sweeps);
  }
  internal static Vector3[] FinalHairProjection(Vector3[] original,int[] faces,Vector3[] solid,int[] solidFaces,
@@ -54,6 +54,7 @@ static partial class CapeCollarCoverage59 {
   for(int sweep=0;sweep<sweeps;sweep++){
    var pending=new float[g.Points.Length];
    for(int v=0;v<views;v++){
+    SolvePacer59.PaceWorker();
     float angle=v*MathF.Tau/views;
     var side=new Vector3(MathF.Sin(angle),0,MathF.Cos(angle));
     var sight=(side+.30f*Vector3.up).normalized;
@@ -157,6 +158,7 @@ static partial class CapeCollarCoverage59 {
   // only when the input face was in front of a real support surface and no
   // opaque cover intercepted that opening. Keep the connected face there.
   for(int v=0;v<views;v++){
+   SolvePacer59.PaceWorker();
    float angle=(v+.5f)*MathF.Tau/views;
    var side=new Vector3(MathF.Sin(angle),0,MathF.Cos(angle));
    var sight=(side+.30f*Vector3.up).normalized;

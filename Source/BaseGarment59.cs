@@ -66,11 +66,11 @@ static partial class Clothing59 {
   if(reference==null||body==null)return null;
   return baseFits.GetOrCreateValue(source).GetValue(body,destination=>{
    bool rigid=asset.FitType=="rigid";
-   var (points,normals)=SharedApparel.FitBaseModel(source.basis,source.normals,source.mesh.bounds,
-    reference.mesh.bounds,destination.mesh.bounds,rigid,ReferenceEquals(reference,destination));
+   var (points,normals)=SharedApparel.FitBaseModel(source.basis,source.normals,source.CachedBounds,
+    reference.CachedBounds,destination.CachedBounds,rigid,ReferenceEquals(reference,destination));
    if(points==null)return null;
    var fit=ReferenceEquals(points,source.basis)?source:
-    new Part(source,points,normals,source.mesh.name+"_AutomaticBody");
+    Part.CreateResult(source,points,normals,source.Name+"_AutomaticBody");
    if(!rigid){
     var flexible=asset.SurfaceDefinitions?.Select(surface=>OpaqueCloth(surface.material)&&surface.opacity==1).ToArray();
     fit=CapeCollarCoverage59.FitCoveringLayer(fit,destination,flexible);

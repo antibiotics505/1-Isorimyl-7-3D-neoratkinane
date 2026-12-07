@@ -26,7 +26,9 @@ static partial class Clothing59 {
   public Action PrivateFitChanged;
   public StrapPreparation PreparingStrap;
   public bool Predicting;
-  public string LastFinalKey,LastFitRoute;public int LastBuildFrame;public double LastBuildMs;public bool AdditionalHeadFit;
+  public long CombinationRevision,ProvisionalRevision;
+  public string ProvisionalKey;
+  public string LastFinalKey,LastFitRoute;public int LastBuildFrame,LastDrawFrame;public double LastBuildMs;public bool AdditionalHeadFit;
   public readonly Dictionary<Apparel,string> Replacements=new();
   public List<Apparel> Source,Shown=new();public Dictionary<Apparel,string> Omitted=new();public volatile NativeOutfit Native;
   public bool UseCartonForMissing,ShowOriginalOnFitRejection;public Apparel Box,FailedItem;public PrintArt Print;public CartonSway Sway;
@@ -233,6 +235,38 @@ static partial class Clothing59 {
   ClothingWearPreparation59.Init(h);
   ApparelVisibility59.Init(h);
   ClothingWarmMenu59.Bind(new WarmCatalog(),new PanelFitKernel59());
+  PrewarmRuntimeCaches();
+ }
+ static void PrewarmRuntimeCaches(){
+  PrewarmPartDigests(HandPoses.BaseBody);
+  PrewarmPartDigests(BodyVariants53.ReferenceBody("Thin"));
+  foreach(var shape in BodyVariants53.ClothingShapes)PrewarmPartDigests(BodyVariants53.ReferenceBody(shape));
+  foreach(var kv in assets){
+   var defName=kv.Key;
+   var asset=kv.Value;
+   PrewarmMaterialOpacity(asset.Surface);
+   if(asset.MaterialSlots!=null)foreach(var m in asset.MaterialSlots)PrewarmMaterialOpacity(m);
+   foreach(var m in asset.Surfaces.Values)PrewarmMaterialOpacity(m);
+   PrewarmPartDigests(asset.BaseModel);
+   foreach(var part in asset.Fits.Values){
+    PrewarmPartDigests(part);
+    asset.Mount?.StowedVertices(part);
+   }
+   foreach(var body in asset.WornBodies.Values)PrewarmPartDigests(body);
+   foreach(var shape in BodyVariants53.ClothingShapes)
+    PrewarmPartDigests(AutomaticClothingFit59.UnwornSource(defName,shape));
+   foreach(var basis in asset.FitBases){
+    PrewarmMaterialOpacity(basis.Surface);
+    if(basis.MaterialSlots!=null)foreach(var m in basis.MaterialSlots)PrewarmMaterialOpacity(m);
+    foreach(var part in basis.Fits.Values)PrewarmPartDigests(part);
+   }
+  }
+  WeaponEquipment59.WarmMountRuntime();
+ }
+ static void PrewarmMaterialOpacity(Material m){
+  if(m==null)return;
+  if(m.mainTexture is Texture2D tex)finalCoverTextures.GetValue(tex,t=>new OpaqueTexture(t));
+  materialOpacityCache.GetValue(m,static mat=>new MaterialOpacity(mat));
  }
  internal static bool Scoped(Pawn p)=>Enabled&&PlaybackMod.Enabled&&p!=null&&PlaybackMod.InScope(p)&&BodyProfile53.IsRace(p.def);
  public static bool Fallback(Pawn p)=>Scoped(p)&&p.apparel!=null&&UnityData.IsInMainThread&&Get(p).Native!=null;
@@ -255,6 +289,8 @@ static partial class Clothing59 {
      state.ShowOriginalOnFitRejection!=ShowOriginalOnFitRejection||
      state.Style!=state.Box?.StyleDef||state.PrintPath!=state.Box?.WornGraphicPath||
      (state.HasHeadgear||state.SkippedHead)&&EarSourceVisibility.Variant(p) is { } ear&&state.Ear!=ear){
+   state.CombinationRevision++;
+   state.ProvisionalKey=null;
    ResolveAppearance(p,selection,shape,baseBody,state);state.BaseBody=baseBody;state.OccupancyRevision=EquipmentMountSlots59.OccupancyRevision;state.SlotWearRevision=SharedApparel.WearRevision(p);
    return true;
   }
@@ -319,10 +355,16 @@ static partial class Clothing59 {
   }
  }
  static bool OpaqueCloth(string material)=>material is null or "cloth" or "lined-cloth" or "winter-cloth" or "rough-cloth" or "ribbon-cloth";
+ static readonly ConditionalWeakTable<Part,Dictionary<string,GarmentEnvelope59>> tailEnvelopeCache=new();
  static GarmentEnvelope59 TailEnvelope(Part part,bool? covered,GarmentSurface59.Definition[] surfaces,bool rearBarrier=false){
   var opaque=covered.HasValue||rearBarrier?null:
    surfaces?.Select(s=>s.opacity==1&&(OpaqueCloth(s.material)||s.material=="metal")).ToArray();
-  return GarmentEnvelope59.FromClothing(part,covered,rearBarrier,opaque);
+  string key=(covered==null?"n":covered.Value?"1":"0")+(rearBarrier?"b":"-")+(opaque==null?"*":string.Concat(opaque.Select(x=>x?'1':'0')));
+  var map=tailEnvelopeCache.GetOrCreateValue(part);
+  lock(map){if(map.TryGetValue(key,out var cached))return cached;}
+  var built=GarmentEnvelope59.FromClothing(part,covered,rearBarrier,opaque);
+  lock(map){map[key]=built;}
+  return built;
  }
  static readonly ConditionalWeakTable<Texture2D,OpaqueTexture> finalCoverTextures=new();
  sealed class OpaqueTexture {
@@ -330,13 +372,35 @@ static partial class Clothing59 {
   public OpaqueTexture(Texture2D texture){
    if(!texture.isReadable)return;
    try{
-    for(int level=0;level<texture.mipmapCount;level++)
-     if(texture.GetPixels32(level).Any(pixel=>pixel.a!=255))return;
+    var fmt=texture.format;
+    if(fmt is TextureFormat.RGB24 or TextureFormat.DXT1 or TextureFormat.DXT1Crunched or TextureFormat.RGB565 or TextureFormat.R8 or TextureFormat.RG16 or TextureFormat.BC4 or TextureFormat.BC5 or TextureFormat.BC6H){
+     Value=true;
+     return;
+    }
+    if(fmt is TextureFormat.RGBA32 or TextureFormat.BGRA32 or TextureFormat.ARGB32){
+     var raw=texture.GetRawTextureData<byte>();
+     int offset=fmt==TextureFormat.ARGB32?0:3;
+     for(int i=offset;i<raw.Length;i+=4)if(raw[i]!=255)return;
+     Value=true;
+     return;
+    }
+    for(int level=0;level<texture.mipmapCount;level++){
+     var pixels=texture.GetPixels32(level);
+     for(int i=0;i<pixels.Length;i++)if(pixels[i].a!=255)return;
+    }
     Value=true;
    }catch(UnityException){ }
   }
  }
- static bool IsOpaqueCoverMaterial(Material material,bool recognizeMaterialMasks){
+ sealed class MaterialOpacity {
+  public readonly bool Plain,WithMasks;
+  public MaterialOpacity(Material material){
+   Plain=ComputeOpaqueCoverMaterial(material,false);
+   WithMasks=ComputeOpaqueCoverMaterial(material,true);
+  }
+ }
+ static readonly ConditionalWeakTable<Material,MaterialOpacity> materialOpacityCache=new();
+ static bool ComputeOpaqueCoverMaterial(Material material,bool recognizeMaterialMasks){
   var solid=DefDatabase<ShaderDef>.GetNamed("RatkinPlaybackSolid").Shader;
   if(material==null||material.shader!=solid||material.GetFloat("_Opacity")!=1||
      material.GetFloat("_ClipTexture")!=0)return false;
@@ -349,6 +413,12 @@ static partial class Clothing59 {
   return material.GetFloat("_HasTexture")<=.5f?material.color.a==1:
    material.mainTexture is Texture2D texture&&finalCoverTextures.GetValue(texture,t=>new OpaqueTexture(t)).Value;
  }
+ static bool IsOpaqueCoverMaterial(Material material,bool recognizeMaterialMasks){
+  if(material==null)return false;
+  if(!UnityData.IsInMainThread)return materialOpacityCache.TryGetValue(material,out var offCached)&&(recognizeMaterialMasks?offCached.WithMasks:offCached.Plain);
+  var cached=materialOpacityCache.GetValue(material,static m=>new MaterialOpacity(m));
+  return recognizeMaterialMasks?cached.WithMasks:cached.Plain;
+ }
  static bool FullyOpaqueCover(Item item,bool recognizeMaterialMasks=false)=>
   item.MaterialSlots==null?IsOpaqueCoverMaterial(item.Surface,recognizeMaterialMasks):
   item.MaterialSlots.All(material=>IsOpaqueCoverMaterial(material,recognizeMaterialMasks));
@@ -357,7 +427,7 @@ static partial class Clothing59 {
   return part?.anchor=="body"&&item.Asset.Mount==null&&
    (item.PreContactPart==null||ReferenceEquals(item.PreContactPart,part))&&
    (!downedParts.TryGetValue(part,out var downed)||ReferenceEquals(downed,part))&&
-   !BreastMotion54.UsesBodyMotion(part)&&ElasticMotion52.UsesBodyWarp(part.mesh);
+   !BreastMotion54.UsesBodyMotion(part)&&FigureElasticPose52.Mode(part.Name)==0;
  }
  static void CloseHiddenDrawRegions(bool child,Item[] items){
   float yScale=child?ChildBody57.ElasticSpace.m11:1f;
@@ -390,32 +460,33 @@ static partial class Clothing59 {
   item.SurfaceDefinitions is {Length:>0}&&item.SurfaceDefinitions.All(s=>s.material=="metal"&&s.opacity==1);
  static bool CanContactInLayerOrder(Item below,Item outer){
   return below.Asset.Mount==null&&below.FitLayer<outer.FitLayer&&
-   below.Part.mesh.bounds.Intersects(outer.Part.mesh.bounds);
+   below.Part.CachedBounds.Intersects(outer.Part.CachedBounds);
  }
  static void Build(Pawn p,List<Apparel> worn,IReadOnlyList<Apparel> inventory,string shape,Part baseBody,Outfit state){
    // Actual draw assembly runs to completion. Preparation has its own iterator.
    long start=System.Diagnostics.Stopwatch.GetTimestamp();
    state.LastFinalKey=null;state.LastFitRoute="live";state.AdditionalHeadFit=false;
    state.LastBuildFrame=Time.frameCount;
-   try{foreach(var request in Assemble(p,worn,inventory,shape,baseBody,state,null)){}}
+   try{foreach(var request in Assemble(p,worn,inventory,shape,baseBody,state,null,forceSync:false)){}}
    finally{state.LastBuildMs=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;}
  }
  static IEnumerable<ClothingCache.FitInput> Assemble(Pawn p,List<Apparel> worn,IReadOnlyList<Apparel> inventory,
-    string shape,Part baseBody,Outfit state,WarmLayers menu){
+    string shape,Part baseBody,Outfit state,WarmLayers menu,bool forceSync=false,bool workerAssemble=false,
+    FitSelection prebuiltSelection=null,bool workerBaby=false,bool workerChild=false,bool workerInBed=false,string[] workerInventoryDefs=null,ThingDef[] workerDefinitions=null,CancellationToken workerToken=default){
    var preparing=state.PreparingStrap;
-   foreach(var old in state.Items)old.VeilMotion?.Release();
-   bool baby=menu!=null?BodyProfile53.Enabled&&shape=="Baby":BabyBody58.IsBaby(p);
-   bool child=menu!=null?BodyProfile53.Enabled&&shape=="Child":ChildBody57.IsChild(p);
-   var definitions=menu?.Definitions??worn.Select(a=>a.def).ToArray();
-   bool ordinary=UnityData.IsInMainThread&&state.Box==null&&state.Replacements.Count==0;
+   if(!workerAssemble)foreach(var old in state.Items)old.VeilMotion?.Release();
+   bool baby=workerAssemble?workerBaby:(menu!=null?BodyProfile53.Enabled&&shape=="Baby":BabyBody58.IsBaby(p));
+   bool child=workerAssemble?workerChild:(menu!=null?BodyProfile53.Enabled&&shape=="Child":ChildBody57.IsChild(p));
+   var definitions=workerAssemble?workerDefinitions:(menu?.Definitions??worn.Select(a=>a.def).ToArray());
+   bool ordinary=!workerAssemble&&UnityData.IsInMainThread&&state.Box==null&&state.Replacements.Count==0;
    // Hair-dependent hats share a record only with the very same selected source mesh.
    bool needsHair=ordinary&&definitions.Any(d=>HeadwearRuntime59.NeedsHairForFinal(d.defName));
    var fitHair=needsHair?(menu!=null?menu.HairStyle:HeadwearRuntime59.SelectedFinalHair(p)):null;
    string finalKey=ordinary&&(!needsHair||fitHair!=null)?
     HeadwearRuntime59.BindHairKey(FinalFitKey(shape,baseBody,definitions,baby,child),fitHair):null;
    state.LastFinalKey=finalKey;
-   var styles=menu==null?worn.Select(a=>state.Replacements.GetValueOrDefault(a,a.def.defName)).ToArray():null;
-   var replaced=menu==null&&state.Replacements.Count!=0?worn.Select(state.Replacements.ContainsKey).ToArray():null;
+   var styles=menu==null&&!workerAssemble?worn.Select(a=>state.Replacements.GetValueOrDefault(a,a.def.defName)).ToArray():null;
+   var replaced=menu==null&&!workerAssemble&&state.Replacements.Count!=0?worn.Select(state.Replacements.ContainsKey).ToArray():null;
    FitSelection selection=null;
    Item[] items=null;
    GarmentEnvelope59[] envelopes=null;
@@ -426,7 +497,7 @@ static partial class Clothing59 {
     state.WearingBodyAsset=selected.BodyAsset;
     foreach(var row in selected.Rows)SetStartingPart(row);
    }
-   if(finalKey!=null){
+   if(finalKey!=null&&!forceSync){
     if(menu!=null){
      menu.StageFinal(finalKey,null);
      yield return null;
@@ -435,57 +506,39 @@ static partial class Clothing59 {
       yield break;
      }
     }else{
-     Bind(new FitSelection(shape,styles,definitions,replaced,baseBody,true,bindFinal:true));
-     pendingFinals.TryGetValue(p,out var staged);
-     bool alreadyReady=staged?.Stage.Complete==true;
-     if(!state.Predicting&&state.PrivateFitChanged==null&&TryTakePreparedFinal(p,finalKey,items,envelopes,out var preparedHands)){
-      state.Hands=preparedHands;
-      state.LastFitRoute=alreadyReady?"wear-ready":"wear-prefix";state.AdditionalHeadFit=staged.AdditionalHeadFit;
-      BindFinalWearer(p,state,items,envelopes,shape);
+     if(TryGetCompletedOutfit(finalKey,definitions.Length,out var cachedCompleted)){
+      if(state.Predicting){
+       if(p!=null)preparedKeysByPawn[p]=(finalKey,cachedCompleted.Generation);
+       yield break;
+      }
+      var sel=new FitSelection(shape,styles,definitions,replaced,baseBody,state.Box==null);
+      bool wasPrepared=p!=null&&preparedKeysByPawn.TryGetValue(p,out var prep)&&prep.Key==finalKey&&prep.Generation==cachedCompleted.Generation;
+      if(wasPrepared)preparedKeysByPawn.Remove(p);
+      Interlocked.Increment(ref SharedOutfitHits);
+      BindCompletedOutfit(p,state,sel,worn,cachedCompleted,shape,wasPrepared?"wear-ready":"resident");
       yield break;
      }
-     var saved=ReadFinalOutfit(finalKey,lastChance:!state.Predicting,out bool direct);
-     if(saved==null&&preparing!=null){
-      preparing.StageFinal(finalKey);
-      yield return null;
-      saved=(preparing.FinishFinal() as FinalReadResult)?.Geometry;
+     var fastSel=new FitSelection(shape,styles,definitions,replaced,baseBody,state.Box==null);
+     bool pureDetached=CanUsePureDetachedWorker(fastSel,shape,baby,child);
+     if(state.Predicting){
+      EnqueueAsyncOutfit(p,state,fastSel,worn,inventory,shape,baseBody,baby,child,finalKey,predictedOnly:true,predictedPreparation:preparing);
+      yield break;
      }
-     if(saved!=null){
-      if(preparing==null){
-       if(state.Predicting&&saved.CanBind(selection,shape,baseBody))yield break;
-       if(saved.Install(selection,shape,baseBody,items,envelopes,out var hands)){
-        state.Hands=hands;state.LastFitRoute=direct?"draw-disk":"draw-resident";state.AdditionalHeadFit=saved.NeedsHeadPlacementOrHair;
-        BindFinalWearer(p,state,items,envelopes,shape);
-        yield break;
-       }
-      }else if(PrepareFinalStage(p,preparing,finalKey,items,saved,selection,shape,baseBody) is {} lease){
-       if(saved.PrepareShellHairRead(p,finalKey,out var hairKey) is {} readHair){
-        preparing.StageShellHair(hairKey,readHair);
-        yield return null;
-        preparing.FinishShellHair();
-        if(!pendingFinals.TryGetValue(p,out var currentLease)||!ReferenceEquals(currentLease,lease))yield break;
-       }
-       var stage=lease.Stage;
-       while(!stage.Complete&&!stage.Failed){
-        stage.Advance();
-        if(stage.Complete||stage.Failed)break;
-        yield return null;
-        if(!pendingFinals.TryGetValue(p,out var owner)||!ReferenceEquals(owner,lease))yield break;
-       }
-       if(stage.Complete)yield break;
-       DiscardFinal(p,lease);
-      }
+     if(state.PrivateFitChanged==null&&NeedsAsyncWork(fastSel,shape,baby,child,pureDetached)){
+      BindOriginalProvisional(p,state,fastSel,worn,shape,baseBody,baby,finalKey);
+      EnqueueAsyncOutfit(p,state,fastSel,worn,inventory,shape,baseBody,baby,child,finalKey,predictedOnly:false);
+      yield break;
      }
     }
    }
-   Bind(menu?.Select(baseBody,bindFinal:false)??new FitSelection(shape,styles,definitions,replaced,baseBody,state.Box==null));
+   Bind(prebuiltSelection??menu?.Select(baseBody,bindFinal:false)??new FitSelection(shape,styles,definitions,replaced,baseBody,state.Box==null));
    void SetStartingPart(FitRow row){
     int i=row.Index;var a=row.Asset;var variant=row.Choice;
-    items[i]=new Item{MaterialSlots=variant?.MaterialSlots??a.MaterialSlots,SurfaceDefinitions=variant?.SurfaceDefinitions??a.SurfaceDefinitions,Apparel=worn?[i],Definition=worn?[i].def??menu.Definitions[i],Asset=a,FitLayer=row.Layer,Part=row.Part,FitBasisId=row.VariantId,AutoFitSource=row.UsesFitBasisForProfile(shape),CoveredTailRoot=row.Covered,Surface=variant?.Surface??a.Surfaces.GetValueOrDefault(shape,a.Surface)};
+    items[i]=new Item{MaterialSlots=variant?.MaterialSlots??a.MaterialSlots,SurfaceDefinitions=variant?.SurfaceDefinitions??a.SurfaceDefinitions,Apparel=worn?[i],Definition=worn?[i].def??definitions[i],Asset=a,FitLayer=row.Layer,Part=row.Part,FitBasisId=row.VariantId,AutoFitSource=row.UsesFitBasisForProfile(shape),CoveredTailRoot=row.Covered,Surface=variant?.Surface??a.Surfaces.GetValueOrDefault(shape,a.Surface)};
     envelopes[i]=variant==null?a.Envelopes.GetValueOrDefault(shape):variant.Envelopes.GetValueOrDefault(shape);
    }
    var body=selection.Body;var lower=new List<Part>();
-   var clothingSupports=UnityData.IsInMainThread&&state.Box==null?new List<int>():null;
+   var clothingSupports=(UnityData.IsInMainThread||workerAssemble)&&state.Box==null?new List<int>():null;
    Dictionary<(int Lower,int Cover),Part> drapePlacements=null;
    // Contact changes for the free rim must remain within the attachment's
    // potential support chain. Reuse the actual layer order and authored bounds.
@@ -500,19 +553,21 @@ static partial class Clothing59 {
       var support=items[lowerRow.Index];
       var supportPart=support.Part??support.Asset.BaseModel;
       if(support.FitLayer>=attachment.FitLayer||support.Asset.Mount!=null||supportPart?.anchor!="body"||
-         Replaced(support)||!supportPart.mesh.bounds.Intersects(rim.mesh.bounds))continue;
+         Replaced(support)||!supportPart.CachedBounds.Intersects(rim.CachedBounds))continue;
       attachmentSupports[lowerRow.Index]=true;
      }
     }
    }
    // Detached prewarm cannot rank bases that depend on sequential fit results.
+    var invNames=workerAssemble?workerInventoryDefs:(menu!=null?null:inventory.Select(a=>a.def.defName).ToArray());
     bool track=!selection.SelectFromSolvedLower&&body!=null&&
     (ReferenceEquals(baseBody,BodyVariants53.ReferenceBody(shape))||selection.Rows.Any(r=>r.Asset.WornBodies.GetValueOrDefault(shape)==body))&&
-    (menu!=null||state.Box==null&&state.Replacements.Count==0&&!BedRest.InBed(p)&&
-     ApparelVisibility59.VisibleIds(inventory.Select(a=>a.def.defName).ToArray()).SequenceEqual(selection.Rows.Select(r=>r.Name)));
-   var fitOutfit=menu?.Key??ClothingCache.OutfitKey.Canonical(shape,inventory.Select(a=>a.def.defName));
+    (menu!=null||state.Box==null&&state.Replacements.Count==0&&!(workerAssemble?workerInBed:BedRest.InBed(p))&&
+     ApparelVisibility59.VisibleIds(invNames).SequenceEqual(selection.Rows.Select(r=>r.Name)));
+   var fitOutfit=menu?.Key??ClothingCache.OutfitKey.Canonical(shape,invNames);
    foreach(var pendingRow in selection.Ordered){
     if(preparing!=null)yield return null;
+    if(workerAssemble)SolvePacer59.PaceWorker(workerToken);
     var row=pendingRow;
     int i=row.Index;
     if(selection.SelectFromSolvedLower&&row.Asset.FitBases.Length>0&&!Replaced(items[i])){
@@ -550,7 +605,7 @@ static partial class Clothing59 {
      AutomaticClothingFit59.Result fit;
      if(menu==null&&preparing==null){
       fit=AutomaticClothingFit59.Fit(def,shape,body,solverSupports,selectedSource,item.CoveredTailRoot,fitOutfit,item.FitBasisId,
-       state.PrivateFitChanged??(()=>{if(outfits.TryGetValue(p,out var displayed))displayed.Source=null;}),receipt);
+       workerAssemble?null:(state.PrivateFitChanged??(()=>{if(outfits.TryGetValue(p,out var displayed))displayed.Source=null;})),receipt);
      }else{
       var source=selectedSource??AutomaticClothingFit59.UnwornSource(def,shape);
       bool covered=item.CoveredTailRoot??AutomaticClothingFit59.Constraints(def).coveredTailRoot;
@@ -568,7 +623,7 @@ static partial class Clothing59 {
      }
      if(fit.Pending){
       state.WaitingForFit=true;
-      if(fit.Retry){
+      if(fit.Retry&&!workerAssemble){
        state.RetryAfter=Time.frameCount+30;
       }
       break;
@@ -600,6 +655,8 @@ static partial class Clothing59 {
         yield return null;
         placed=preparing.InstallBody();
        }
+      }else if(workerAssemble){
+       placed=CapeCollarCoverage59.ResolveBodyForWorker(source,body,flexible,workerToken);
       }else{
        placed=CapeCollarCoverage59.FitWornBodySurface(source,body,flexible,lastChance:menu==null);
        if(menu!=null&&CapeCollarCoverage59.BodySurfaceEligible(source,body,flexible)){
@@ -765,7 +822,7 @@ static partial class Clothing59 {
    }
    foreach(var row in selection.Rows)if(row.Generic&&items[row.Index].Part!=null&&items[row.Index].Variant!="automatic")
     items[row.Index].Variant="automatic-base-"+items[row.Index].Variant;
-   if(!state.WaitingForFit&&!state.AutoFailure)foreach(var item in items)if(item.Part?.anchor=="head"){
+   if(!state.WaitingForFit&&!state.AutoFailure&&!workerAssemble)foreach(var item in items)if(item.Part?.anchor=="head"){
     var style=item.Apparel==null?item.Definition.defName:state.Replacements.GetValueOrDefault(item.Apparel,item.Definition.defName);
     Part standing,downed;
     bool fitted=fitHair!=null&&HeadwearRuntime59.NeedsHairForFinal(style)?
@@ -847,7 +904,7 @@ static partial class Clothing59 {
    // Hands, contact and visible skin all use the same selected body proxy.
    state.Hands=null;
    if(!state.WaitingForFit&&!state.AutoFailure&&!baby){
-    var handSize=baseBody.mesh.bounds.size;float handRadius=HandPoses.RadiusFor(baseBody); // Clothing proxies never size the hands.
+    var handSize=baseBody.CachedBounds.size;float handRadius=HandPoses.RadiusFor(baseBody); // Clothing proxies never size the hands.
     if(state.Box!=null)lower.Add(CartonShell(shape));
     state.Hands=HandPlacement.Build(body,lower,items.Any(i=>i.Asset.FoldedHands),handRadius,handSize);
    }
@@ -889,7 +946,16 @@ static partial class Clothing59 {
     }else menu.RejectAssembly();
     yield break;
    }
+   if(workerAssemble){
+    state.Items=items;
+    state.Envelopes=envelopes;
+    yield break;
+   }
    BindFinalWearer(p,state,items,envelopes,shape);
+   if(finalKey!=null&&ordinary&&!state.AutoFailure&&!state.WaitingForFit&&!state.Predicting&&state.PrivateFitChanged==null){
+    RememberCompletedOutfit(CaptureCompletedOutfit(finalKey,ClothingFitCache59.Store.ContactGeneration,
+     shape,state.WearingBodyAsset,items,envelopes,state.Hands,"resident"));
+   }
  }
  static void BindFinalWearer(Pawn p,Outfit state,Item[] items,GarmentEnvelope59[] envelopes,string shape){
    state.MountedItems=items.Where(item=>item.Asset.Mount!=null&&item.Part!=null).OrderBy(item=>item.Apparel.thingIDNumber).ToArray();
@@ -1012,7 +1078,10 @@ static partial class Clothing59 {
  }
  static Mesh FinalGarmentMesh(Item item,Part pose,Mesh meshOverride,bool shown,bool down,bool carried,out Part covered){
   covered=FinalCoverage(item,pose,meshOverride==null,shown,down,carried);
-  return covered!=null?covered.mesh:meshOverride??pose.mesh;
+  if(covered!=null){covered.EnsureMesh();return covered.mesh;}
+  if(meshOverride!=null)return meshOverride;
+  pose.EnsureMesh();
+  return pose.mesh;
  }
  static bool DrawOutlineSlot(Item item,int sub)=>PlaybackMod.ShowCharacterOutline&&OutlineReviewMode!=1&&
   (item.SurfaceDefinitions==null||item.SurfaceDefinitions[sub].outline);
@@ -1020,6 +1089,8 @@ static partial class Clothing59 {
  public static void Draw(FigureFrame f,Matrix4x4 root){
   if(!Enabled||f.Pawn.apparel==null||Fallback(f.Pawn))return;
   var outfit=Get(f.Pawn);
+  outfit.LastDrawFrame=Time.frameCount;
+  if(outfit.ProvisionalKey!=null)EnsureProvisionalQueued(f.Pawn,outfit);
   if(outfit.Box!=null)DrawCarton(f,root,outfit);
   bool tucked=PlaybackMod.GroundHeadAllowed(f)&&f.Lying&&!f.Crawling&&f.Pawn.Downed;
   bool authoredDownedBody=tucked&&Array.Exists(outfit.Items,item=>{

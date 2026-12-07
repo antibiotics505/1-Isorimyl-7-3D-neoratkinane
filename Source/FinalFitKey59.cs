@@ -40,12 +40,22 @@ static partial class Clothing59 {
 
     internal static void PrimeFinalTopology(Part part,string digest)=>finalPartDigests.GetValue(part,_=>digest);
 
+    internal static void PrewarmPartDigests(Part part){
+        if(part==null)return;
+        ClothingFitCache59.Fingerprint(part);
+        finalPartDigests.GetValue(part,p=>FinalTopologyDigest(p.Topology));
+        if(downedParts.TryGetValue(part,out var down)&&down!=null){
+            ClothingFitCache59.Fingerprint(down);
+            finalPartDigests.GetValue(down,p=>FinalTopologyDigest(p.Topology));
+        }
+    }
+
     static void FinalPart(BinaryWriter w,Part part){
         w.Write(part!=null);
         if(part==null)return;
         w.Write(ClothingFitCache59.Fingerprint(part));
         w.Write(finalPartDigests.GetValue(part,p=>FinalTopologyDigest(p.Topology)));
-        w.Write(part.mesh.name??"");var b=part.mesh.bounds;FinalVector(w,b.min);FinalVector(w,b.max);
+        w.Write(part.Name??part.mesh?.name??"");var b=part.CachedBounds;FinalVector(w,b.min);FinalVector(w,b.max);
         w.Write(FollowsBreast(part));
     }
 
@@ -56,18 +66,20 @@ static partial class Clothing59 {
         FinalPart(w,down);
     }
 
-    static readonly Lazy<string> finalRuntime=new(()=>DigestFinal(w=>{
+    static readonly string finalRuntimeCompatibility=DigestFinal(w=>{
         w.Write("Ratkin final standing geometry/1");
-        foreach(var assembly in new[]{typeof(Clothing59).Module,typeof(IsoRim.Api).Module,
-            typeof(SharedFigureRuntime.Contracts.FitCacheStorageV1).Module,typeof(Vector3).Module,typeof(ThingDef).Module})
-            w.Write(assembly.ModuleVersionId.ToByteArray());
-        foreach(var pack in LoadedModManager.RunningModsListForReading){
-            w.Write(pack.PackageId??"");
-            var assemblies=pack.assemblies?.loadedAssemblies;
-            w.Write(assemblies?.Count??0);
-            if(assemblies!=null)foreach(var assembly in assemblies)w.Write(assembly.ManifestModule.ModuleVersionId.ToByteArray());
-        }
-    }));
+        w.Write(CacheCompatibility59.FinalOutfitVersion);
+        w.Write(CacheCompatibility59.SharedSolverVersion);
+        w.Write(CacheCompatibility59.BodySurfaceVersion);
+        w.Write(CacheCompatibility59.StrapContactVersion);
+        w.Write(CacheCompatibility59.StrapLiningVersion);
+        w.Write(CacheCompatibility59.DrapeSheetVersion);
+        w.Write(CacheCompatibility59.PanelSolverVersion);
+        w.Write(ClothingFitCache59.SolverRevision);
+        w.Write(PanelFitKernel59.Revision);
+    });
+
+    static string FinalRuntimeCompatibility()=>finalRuntimeCompatibility;
 
     static void FinalMaterials(BinaryWriter w,GarmentSurface59.Definition[] surfaces,Material[] slots,Material fallback,bool multi){
         w.Write(surfaces?.Length??-1);
@@ -88,7 +100,7 @@ static partial class Clothing59 {
         if(race==null||baseBody==null||definitions.Count==0)return null;
         foreach(var d in definitions)if(d?.apparel==null||!assets.ContainsKey(d.defName))return null;
         return DigestFinal(w=>{
-            w.Write(finalRuntime.Value);w.Write(race.modContentPack?.PackageId??"");w.Write(race.defName);
+            w.Write(FinalRuntimeCompatibility());w.Write(race.modContentPack?.PackageId??"");w.Write(race.defName);
             w.Write(race.race?.body?.defName??"");w.Write(shape);w.Write(baby);w.Write(child);
             w.Write(AutomaticClothingFit59.ForceForReview);w.Write(HandPoses.CollisionRadius);w.Write(HandPoses.HeadOverhang);
             w.Write(ChildBody57.ElasticSpace.m11);

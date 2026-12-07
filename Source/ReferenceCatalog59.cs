@@ -153,7 +153,7 @@ static partial class Clothing59 {
         public FitReceipt Receipt(OutfitKey outfit,FitRow target){
             using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
             writer.Write(ClothingFitCache59.SolverRevision);
-            writer.Write(typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId.ToByteArray());
+            writer.Write(CacheCompatibility59.ReceiptRuntimeVersion);
             writer.Write(ClothingFitCache59.Fingerprint(Body));
             var supports=new List<double>();
             foreach(var row in Ordered){

@@ -23,7 +23,7 @@ static partial class Clothing59 {
     // Recipes schedule reads only. The live renderer independently hashes its complete sources and rules.
     static string OutfitHint(string shape,string bodyName,IEnumerable<string> ordered,string hair=null){
         // Both menu and live jobs supply loaded Def/mesh names, never a native Thing or process ID.
-        return FitStore.FinalHintPrefix+(shape??"")+"/"+(bodyName??"")+"\n"+string.Join("\n",ordered)+(hair==null?"":"\n:hair:\n"+hair);
+        return FitStore.FinalHintPrefix+CacheCompatibility59.ReadAheadHintScope+"/"+(shape??"")+"/"+(bodyName??"")+"\n"+string.Join("\n",ordered)+(hair==null?"":"\n:hair:\n"+hair);
     }
     static void HintFinalInventory(List<Apparel> visible,string shape=null,Part body=null,string hair=null){
         if(visible.Count==0||visible.Any(a=>!assets.ContainsKey(a.def.defName)))return;

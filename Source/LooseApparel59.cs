@@ -70,6 +70,9 @@ static class LooseApparel59 {
   saved.size=f.Size*BodyProfile53.Relative(f.Pawn)*(asset.Head&&ChildBody57.IsChild(f.Pawn)?ChildBody57.HeadScale:1);
   saved.dimensions=part.mesh.bounds.size*saved.size;
  }
+ readonly record struct LooseLayoutKey(Asset Asset,string Shape,int SizeBits,int Wx,int Wy,int Wz);
+ sealed record LooseLayoutValue(Part Part,Vector3 Dimensions,Matrix4x4 Local,Vector3 SideLeft,Vector3 SideRight);
+ static readonly Dictionary<LooseLayoutKey,LooseLayoutValue> looseLayoutCache=new();
  static Item Get(Apparel apparel){
   var asset=assets[apparel.def];var saved=apparel.GetComp<CompLooseApparel59>();
   string shape=saved?.shape!=null&&asset.Fits.ContainsKey(saved.shape)?saved.shape:asset.DefaultShape;
@@ -77,27 +80,36 @@ static class LooseApparel59 {
   var worn=saved?.dimensions??Vector3.zero;
   var item=items.GetOrCreateValue(apparel);
   if(item.Asset!=asset||item.Shape!=shape||item.Size!=size||item.WornDimensions!=worn){
-   item.Supports?.Clear();item.Asset=asset;item.Shape=shape;item.Size=size;item.Part=asset.Fits[shape];
-   var bounds=item.Part.mesh.bounds;
-   item.WornDimensions=worn;
-   var fit=worn==Vector3.zero?Vector3.one:new Vector3(worn.x/bounds.size.x/size,worn.y/bounds.size.y/size,worn.z/bounds.size.z/size);
-   var turn=Matrix4x4.Rotate(Quaternion.AngleAxis(asset.Pitch,Vector3.right))*Matrix4x4.Scale(Vector3.Scale(fit,new Vector3(1,1,asset.Compression)));
-   // One bounds transform per asset/size change, never a frame-time mesh scan.
-   Vector3 half=Vector3.zero;
-   for(int i=0;i<8;i++){
-    var p=turn.MultiplyVector(Vector3.Scale(bounds.extents,new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1)));
-    half=Vector3.Max(half,new Vector3(Math.Abs(p.x),Math.Abs(p.y),Math.Abs(p.z)));
+   item.Supports?.Clear();item.Asset=asset;item.Shape=shape;item.Size=size;item.WornDimensions=worn;
+   var layoutKey=new LooseLayoutKey(asset,shape,BitConverter.SingleToInt32Bits(size),
+    BitConverter.SingleToInt32Bits(worn.x),BitConverter.SingleToInt32Bits(worn.y),BitConverter.SingleToInt32Bits(worn.z));
+   if(!looseLayoutCache.TryGetValue(layoutKey,out var cached)){
+    var part=asset.Fits[shape];
+    var bounds=part.mesh.bounds;
+    var fit=worn==Vector3.zero?Vector3.one:new Vector3(worn.x/bounds.size.x/size,worn.y/bounds.size.y/size,worn.z/bounds.size.z/size);
+    var turn=Matrix4x4.Rotate(Quaternion.AngleAxis(asset.Pitch,Vector3.right))*Matrix4x4.Scale(Vector3.Scale(fit,new Vector3(1,1,asset.Compression)));
+    // One bounds transform per asset/size change, never a frame-time mesh scan.
+    Vector3 half=Vector3.zero;
+    for(int i=0;i<8;i++){
+     var p=turn.MultiplyVector(Vector3.Scale(bounds.extents,new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1)));
+     half=Vector3.Max(half,new Vector3(Math.Abs(p.x),Math.Abs(p.y),Math.Abs(p.z)));
+    }
+    var dimensions=half*2*size;
+    var local=Matrix4x4.Translate(new Vector3(0,half.y*size+.004f,0))*Matrix4x4.Scale(Vector3.one*size)*turn*Matrix4x4.Translate(-bounds.center);
+    // Exact extreme points on the transformed cloth, once at this existing
+    // item-size cache boundary. A box corner is not a sloping garment edge.
+    var sideLeft=new Vector3(float.PositiveInfinity,0,0);var sideRight=new Vector3(float.NegativeInfinity,0,0);
+    var basis=part.basis;
+    for(int i=0;i<basis.Length;i++){
+     var p=local.MultiplyPoint3x4(basis[i]);
+     if(p.x<sideLeft.x)sideLeft=p;
+     if(p.x>sideRight.x)sideRight=p;
+    }
+    cached=new LooseLayoutValue(part,dimensions,local,sideLeft,sideRight);
+    if(looseLayoutCache.Count<256)looseLayoutCache[layoutKey]=cached;
    }
-   item.Dimensions=half*2*size;
-   item.Local=Matrix4x4.Translate(new Vector3(0,half.y*size+.004f,0))*Matrix4x4.Scale(Vector3.one*size)*turn*Matrix4x4.Translate(-bounds.center);
-   // Exact extreme points on the transformed cloth, once at this existing
-   // item-size cache boundary. A box corner is not a sloping garment edge.
-   item.SideLeft=new Vector3(float.PositiveInfinity,0,0);item.SideRight=new Vector3(float.NegativeInfinity,0,0);
-   foreach(var vertex in item.Part.basis){
-    var p=item.Local.MultiplyPoint3x4(vertex);
-    if(p.x<item.SideLeft.x)item.SideLeft=p;
-    if(p.x>item.SideRight.x)item.SideRight=p;
-   }
+   item.Part=cached.Part;item.Dimensions=cached.Dimensions;item.Local=cached.Local;
+   item.SideLeft=cached.SideLeft;item.SideRight=cached.SideRight;
    Builds++;
   }
   if(!item.Tinted||item.Tint!=apparel.DrawColor){

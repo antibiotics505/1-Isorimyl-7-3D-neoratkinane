@@ -18,7 +18,7 @@ static partial class RigidClothingFit59 {
   Part source,int[] labels,Part body,IReadOnlyList<Part> lower,PanelRule[] rules,JointRule joint){
   var contacts=lower.Prepend(body).Select(part=>
    ((object)part,(Func<(Vector3[],int[])>)(()=>(
-    part.basis,Enumerable.Range(0,part.mesh.subMeshCount).SelectMany(part.mesh.GetIndices).ToArray()))));
+    part.basis,part.ReadNativeIndices().SelectMany(x=>x).ToArray()))));
   var fitted=FitSnapshot(source.basis,source.normals,source.Topology.SelectMany(t=>t).ToArray(),labels,contacts,rules,joint,default);
   // Preserve the existing Ratkin diagnostics representation for fit consumers.
   var poses=fitted.poses.Select(pose=>(object)new{panel=pose.Panel,angle=pose.Angle,shift=pose.Shift,lengthScale=pose.LengthScale}).ToArray();

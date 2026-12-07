@@ -15,7 +15,7 @@ static class HandPoses {
  public static float CollisionRadius=>radius+OutlineWidth;
  // Measure the unclothed model once while building its outfit cache. Native
  // life-stage/gene size already belongs to the shared Body transform.
- public static float RadiusFor(Part body)=>CollisionRadius*body.mesh.bounds.size.x/BaseBody.mesh.bounds.size.x;
+ public static float RadiusFor(Part body)=>CollisionRadius*body.CachedBounds.size.x/BaseBody.CachedBounds.size.x;
  static readonly Dictionary<Part,HandPlacement.Result> barePoses=new();
  static Part[] hands;
  static Vector3[] centres;

@@ -11,8 +11,9 @@ static partial class CapeCollarCoverage59 {
  // The lining consumes the original cloth and the placed strap. Neither change of
  // support identity nor a coincident outfit name is a substitute for those numbers.
  static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,LiningInput>> liningInputs=new();
- static readonly byte[] liningRevision=Encoding.UTF8.GetBytes("ratkin/strap-lining/1\n"+
-    ClothingFitCache59.SolverRevision+"\n"+typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId);
+ static byte[] LiningRevisionBytes()=>Encoding.UTF8.GetBytes("ratkin/strap-lining/1\n"+
+    ClothingFitCache59.SolverRevision+"\n"+CacheCompatibility59.StrapLiningVersion+"\n"+
+    CacheCompatibility59.SharedSolverVersion);
 
  sealed class LiningInput {
   internal readonly CapturedStrap Source;
@@ -26,7 +27,7 @@ static partial class CapeCollarCoverage59 {
  }
  static string LiningKey(byte[] outerDigest,Vector3[] fitted){
   using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-  Field(hash,liningRevision);Field(hash,outerDigest);
+  Field(hash,LiningRevisionBytes());Field(hash,outerDigest);
   Field(hash,MemoryMarshal.AsBytes(fitted.AsSpan()));
   return Convert.ToHexString(hash.GetHashAndReset());
  }
@@ -57,7 +58,7 @@ static partial class CapeCollarCoverage59 {
   internal bool DiskHit=>hit;
   internal bool Durable=>durable;
   internal Part Install(Part source,Part fitted)=>fittedLinings.GetOrCreateValue(source).GetValue(fitted,
-   part=>points==null?part:new Part(part,points,part.normals,part.mesh.name+"_LiningInside"));
+   part=>points==null?part:Part.CreateResult(part,points,part.normals,part.Name+"_LiningInside"));
  }
  static LiningResult LoadLining(LiningInput input,FitStore store,out long epoch,bool useResident=false){
   epoch=-1;

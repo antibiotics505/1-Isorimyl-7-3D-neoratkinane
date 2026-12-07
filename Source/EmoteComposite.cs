@@ -8,37 +8,36 @@ namespace RatkinFacePlaybackTest;
 
 internal static class EmoteComposite
 {
-    const int Size=320, MaxDraws=4096;
-    readonly record struct Surface(Mesh Mesh, Matrix4x4 Matrix, Material Ink);
     sealed class Slot
     {
-        internal RenderTexture Target;
-        internal Material Art; internal int WorldChatFrame=-1;
+        internal int WorldChatFrame=-1;
         internal Matrix4x4 Model;
         internal Vector4 Scale;
-        internal Rect ScreenRect;
+        internal float Opacity;
         internal CarryNameplateAnchor CarryAnchor;
         internal int Row,Phase; internal Texture2D Fallback; internal Vector4 LegacyTile;
         internal int PawnId, Start; internal FaceLive47.State Face;
     }
-    static readonly List<Surface> surfaces=new();
     static readonly List<Slot> slots=new();
     static Mesh quad;
-    static Camera camera;
-    static Material erase;
+    static Material billboardMaterial;
     static Map map;
     internal static int ViewGeneration { get; private set; }
-    static int requestsFrame=-100, surfaceFrame=-100, guiFrame=-100, geometryReady=-100, count, rendering;
-    static int renderingView=-1;
-    static bool overflow, collectingPawnLabels;
+    static int requestsFrame=-100, overlayDrawnFrame=-100, count;
+    static bool collectingPawnLabels;
     static readonly List<Rect> pawnLabels=new();
     static int pawnLabelFrame=-1, labelSnapshotFrame=-1;
     static List<(int Pawn,Rect Bounds)> lastPawnLabels=new(), currentPawnLabels=new();
-    static readonly List<Rect> worldChatLabels=new();
-    static int worldChatLabelFrame=-1;
+    static readonly List<Rect> overlayLabels=new();
+    static int overlayLabelFrame=-1;
     static Matrix4x4 pawnLabelProjection;
     static float pawnLabelScale;
-    static readonly MaterialPropertyBlock worldChatProperties=new();
+    static readonly MaterialPropertyBlock overlayProperties=new();
+    static readonly int screenScaleId=Shader.PropertyToID("_ScreenScale");
+    static readonly int tileId=Shader.PropertyToID("_Tile");
+    static readonly int opacityId=Shader.PropertyToID("_Opacity");
+    static readonly int mainTexId=Shader.PropertyToID("_MainTex");
+    internal static long OverlaySubmissions, OverlayFallbackDraws, OverlayNativeChatDraws, OverlaySkippedOffscreen, OverlaySkippedHiddenOrDisabled;
     static readonly List<Rect> externalBubbleRects=new();
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object,ExternalBubblePlacement> externalPlacements=new();
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Pawn,OverlayRow> crowdRows=new();
@@ -55,15 +54,10 @@ internal static class EmoteComposite
     static readonly HashSet<CarryNameplateAnchor> shiftedLabels=new();
     const int LoadClip=4, JoyClip=0, BlushClip=2, RemovalClip=ReactionTable.InnerRemoval;
     static bool IsApparelReaction(int row)=>row is BlushClip or RemovalClip;
-    [ThreadStatic] static bool structural, isoNameplate;
+    [ThreadStatic] static bool isoNameplate;
 
     internal static void Install(Harmony h)
     {
-        var floors=AccessTools.TypeByName("IsoRim.Floors");
-        h.Patch(AccessTools.Method(typeof(MapDrawLayer),"DrawLayer"),prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(MapScope)){priority=Priority.First},finalizer:new HarmonyMethod(typeof(EmoteComposite),nameof(Leave)));
-        h.Patch(AccessTools.Method(floors,"DrawLayer"),prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(FloorScope)),finalizer:new HarmonyMethod(typeof(EmoteComposite),nameof(Leave)));
-        h.Patch(AccessTools.Method(floors,"DrawSlab"),prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(SlabScope)),finalizer:new HarmonyMethod(typeof(EmoteComposite),nameof(Leave)));
-        h.Patch(AccessTools.Method(typeof(Graphics),"DrawMeshCore"),prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(Capture)));
         h.Patch(AccessTools.Method(typeof(ThingOverlays),nameof(ThingOverlays.ThingOverlaysOnGUI)),
             prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(BeginPawnLabels)),
             finalizer:new HarmonyMethod(typeof(EmoteComposite),nameof(EndPawnLabels)));
@@ -81,13 +75,15 @@ internal static class EmoteComposite
             typeof(GameFont),typeof(bool),typeof(bool)}),
             prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(AdjustPawnLabel)),
             postfix:new HarmonyMethod(typeof(EmoteComposite),nameof(RecordPawnLabel)));
-        h.Patch(AccessTools.Method(typeof(MapInterface),"MapInterfaceOnGUI_BeforeMainTabs"),
-            postfix:new HarmonyMethod(typeof(EmoteComposite),nameof(Composite)){priority=Priority.Last});
+        // Run after NativeChatReplacement.EndWorld (normal-priority finalizer) so native chat
+        // handoff completes first and every remaining bubble draws once in the map overlay pass.
+        var world=AccessTools.DeclaredMethod(typeof(DynamicDrawManager),nameof(DynamicDrawManager.DrawDynamicThings));
+        if(world!=null)
+            h.Patch(world,finalizer:new HarmonyMethod(typeof(EmoteComposite),nameof(DrawOverlay)){priority=Priority.Last});
         LongEventHandler.ExecuteWhenFinished(()=>InstallExternalBubbleLayout(h));
         h.Patch(AccessTools.Method(typeof(Root_Entry),nameof(Root_Entry.Start)),prefix:new HarmonyMethod(typeof(EmoteComposite),nameof(Reset)));
-        Camera.onPreRender+=Submit;
     }
-    static bool Track => Time.frameCount-requestsFrame<=2 && map!=null && map==Find.CurrentMap;
+    static bool HasActiveRequests => Time.frameCount-requestsFrame<=2 && map!=null && map==Find.CurrentMap;
     static bool ExternalBubbleLayout => IsoRim.Api.View3DActive && externalBubbleEnabled?.GetValue(null) is true;
 
     static void InstallExternalBubbleLayout(Harmony h)
@@ -179,44 +175,21 @@ internal static class EmoteComposite
         state.Frame=frame;
         return state.Shift;
     }
-    static bool Layer(MapDrawLayer layer) => layer is SectionLayer_Terrain || layer.GetType().Name is "SectionLayer_IsoRimWalls" or "SectionLayer_IsoRimRoofs";
-    static void Enter(bool value,out bool previous)
-    {
-        previous=structural;
-        structural=value;
-        if(!value)return;
-        int f=Time.frameCount;
-        if(surfaceFrame!=f){surfaces.Clear();overflow=false;surfaceFrame=f;}
-        geometryReady=f;
-    }
-    static void MapScope(MapDrawLayer __instance,out bool __state)=>Enter(Track && Layer(__instance),out __state);
-    static void FloorScope(SectionLayer __0,out bool __state)=>Enter(Track && Layer(__0),out __state);
-    static void SlabScope(out bool __state)=>Enter(Track,out __state);
-    static void Leave(bool __state)=>structural=__state;
-    static void Capture(Mesh __0,Matrix4x4 __1,Material __2)
-    {
-        if(!structural || __0==null || __2==null)return;
-        if(__2.shader?.name is not ("IsoRimSolid" or "IsoRimSolidTex" or "TerrainHard"))return;
-        if(surfaces.Count>=MaxDraws){overflow=true;return;}
-        surfaces.Add(new Surface(__0,__1,__2));
-    }
-
     static bool Enabled => PlaybackMod.Enabled && PlaybackMod.Preferences?.Emotes==true;
 
     static void SyncMap(Map current)
     {
         if(map==current)return;
-        if(camera!=null)camera.targetTexture=null;
         ChangeMap(current);
     }
 
     internal static void Prepare(Map current,Material source){
-        if(current==null || !Enabled){if(map!=null)Reset();return;}
+        if(current==null || source==null || !Enabled){if(map!=null || billboardMaterial!=null)Reset();return;}
         SyncMap(current);
+        billboardMaterial=source;
         int capacity=Math.Clamp(PlaybackMod.Preferences.MaxEmotes,1,12);
         if(slots.Count==capacity)return;
         if(slots.Count>capacity){
-            // Keep each surviving ticket with its rendered texture, including during a second repaint.
             EmoteBudget.Refresh();
             int kept=0;
             for(int i=0;i<count;i++){
@@ -228,21 +201,15 @@ internal static class EmoteComposite
             ReleaseSlotsFrom(capacity);
             return;
         }
-        if(camera==null){
-            camera=new GameObject("Ratkin emote depth camera").AddComponent<Camera>();camera.enabled=false;
-            erase=new Material(DefDatabase<ShaderDef>.GetNamed("EmoteCompositeClear").Shader);
-        }
-        while(slots.Count<capacity){
-            var target=new RenderTexture(Size,Size,24,RenderTextureFormat.ARGB32);
-            target.Create();slots.Add(new Slot{Target=target,Art=new Material(source)});
-        }
+        while(slots.Count<capacity)slots.Add(new Slot());
     }
     internal static bool IsCurrentView(int generation) =>
         generation==ViewGeneration && map!=null && map==Find.CurrentMap;
 
     internal static void Queue(Pawn pawn,FaceLive47.State face,Mesh mesh,Matrix4x4 model,Material source,MaterialPropertyBlock props,int phase,Texture2D fallback,int generation)
     {
-        if(!IsCurrentView(generation) || map!=pawn.Map || camera==null || slots.Count==0)return;
+        if(!IsCurrentView(generation) || map!=pawn.Map || source==null || slots.Count==0)return;
+        billboardMaterial=source;
         int f=Time.frameCount;
         if(f!=requestsFrame){count=0;requestsFrame=f;}
         int index=0;
@@ -276,9 +243,9 @@ internal static class EmoteComposite
 
             s.CarryAnchor=anchor;
         }
-        s.Face=face;s.Start=face.emote.start;s.PawnId=pawn.thingIDNumber;s.Model=model;s.Scale=props.GetVector("_ScreenScale");
-        s.WorldChatFrame=-1;s.Row=face.emote.row;s.Phase=phase;s.Fallback=fallback;s.LegacyTile=props.GetVector("_Tile");
-        s.Art.SetFloat("_Opacity",props.GetFloat("_Opacity"));quad=mesh;
+        s.Face=face;s.Start=face.emote.start;s.PawnId=pawn.thingIDNumber;s.Model=model;s.Scale=props.GetVector(screenScaleId);
+        s.WorldChatFrame=-1;s.Row=face.emote.row;s.Phase=phase;s.Fallback=fallback;s.LegacyTile=props.GetVector(tileId);
+        s.Opacity=props.GetFloat(opacityId);quad=mesh;
     }
     static void ChangeMap(Map current)
     {
@@ -287,44 +254,27 @@ internal static class EmoteComposite
         map=current;
         RatkinEmotes.BeginHead(null); // Drop the previous head's borrowed projection camera and bounds.
         EmoteBudget.Reset();
-        surfaces.Clear();
         pawnLabels.Clear();lastPawnLabels.Clear();currentPawnLabels.Clear();shiftedLabels.Clear();
         externalBubbleRects.Clear();
         externalDrawFrame=-1;
         externalPlacements.Clear();
         crowdRows.Clear();
-        pawnLabelFrame=labelSnapshotFrame=worldChatLabelFrame=-1;worldChatLabels.Clear();
+        pawnLabelFrame=labelSnapshotFrame=overlayLabelFrame=-1;overlayLabels.Clear();
         quad=null;
         count=0;
-        requestsFrame=surfaceFrame=geometryReady=guiFrame=-100;
-        foreach(var slot in slots){slot.Face=null;slot.ScreenRect=default;slot.Fallback=null;slot.CarryAnchor=null;}
+        requestsFrame=overlayDrawnFrame=-100;
+        foreach(var slot in slots){slot.Face=null;slot.Fallback=null;slot.CarryAnchor=null;slot.WorldChatFrame=-1;slot.Opacity=0f;}
     }
     static void ReleaseSlotsFrom(int first)
     {
-        if(camera!=null)camera.targetTexture=null;
-        for(int i=first;i<slots.Count;i++){
-            // Waylith destroys these standalone textures through Dispose, which already calls Release.
-            UnityEngine.Object.Destroy(slots[i].Target);
-            UnityEngine.Object.Destroy(slots[i].Art);
-        }
-        slots.RemoveRange(first,slots.Count-first);
+        if(first<slots.Count)slots.RemoveRange(first,slots.Count-first);
         NativeEmotePages.Trim(first);
     }
     internal static void Reset()
     {
         ReleaseSlotsFrom(0);
         ChangeMap(null);
-        if(camera!=null)UnityEngine.Object.Destroy(camera.gameObject);
-        camera=null;
-        UnityEngine.Object.Destroy(erase);
-        erase=null;
-    }
-    static void Submit(Camera c)
-    {
-        if(camera==null || c!=camera || renderingView!=ViewGeneration || map!=Find.CurrentMap)return;
-        foreach(var s in surfaces)if(s.Ink.SetPass(0))Graphics.DrawMeshNow(s.Mesh,s.Matrix);
-        erase.SetPass(0);Graphics.DrawMeshNow(quad,Matrix4x4.identity);
-        var slot=slots[rendering];slot.Art.SetPass(0);Graphics.DrawMeshNow(quad,slot.Model);
+        billboardMaterial=null;
     }
 
     static void BeginPawnLabels(out bool __state)
@@ -336,7 +286,7 @@ internal static class EmoteComposite
         bool external=ExternalBubbleLayout&&Find.CurrentMap!=null;
         if(!external&&(!Enabled||map==null||map!=Find.CurrentMap))return;
         shiftedLabels.RemoveWhere(x=>frame-x.LabelFrame>1);
-        bool needsLabels=Track&&count!=0;
+        bool needsLabels=HasActiveRequests&&count!=0;
         if(!needsLabels&&shiftedLabels.Count==0&&!external)return;
         if(labelSnapshotFrame!=frame){
             if(frame-labelSnapshotFrame>1){
@@ -349,7 +299,7 @@ internal static class EmoteComposite
         }
         pawnLabels.Clear();
         pawnLabelFrame=frame;
-        if(PlaybackMod.Preferences.ReplaceNativeEmotes && Find.Camera is {} labelCamera){
+        if(Find.Camera is {} labelCamera){
             pawnLabelProjection=labelCamera.projectionMatrix*labelCamera.worldToCameraMatrix;
             pawnLabelScale=Prefs.UIScale;
         }
@@ -624,7 +574,7 @@ internal static class EmoteComposite
         return side;
     }
 
-    static Vector2? PickNameplateAnchor(Slot s,Camera src,Vector3 point,Rect nominal,Rect crop,float ui)
+    static Vector2? PickNameplateAnchor(Slot s,Camera src,Vector3 point,Rect nominal,Rect crop,float ui,IReadOnlyList<Rect> labels)
     {
         bool mirrored=s.Scale.z<0f;
         float projection=s.CarryAnchor.HasDestination?src.WorldToScreenPoint(s.CarryAnchor.Destination).x-point.x:0f;
@@ -639,8 +589,8 @@ internal static class EmoteComposite
             preferred=-carriedSide;
         }
         // Check the initial anchor and the loaded carrier's first step.
-        if((s.Row!=JoyClip||preferred==(mirrored?-1f:1f))&&NameplateClear(nominal,mirrored,crop,pawnLabels)&&
-           (!moving||NameplateClear(approach,mirrored,crop,pawnLabels)))return null;
+        if((s.Row!=JoyClip||preferred==(mirrored?-1f:1f))&&NameplateClear(nominal,mirrored,crop,labels)&&
+           (!moving||NameplateClear(approach,mirrored,crop,labels)))return null;
         float normalX=s.Scale.z*Screen.width*.5f/ui,normalY=s.Scale.w*Screen.height*.5f/ui;
         for(int i=0;i<2;i++){
             float side=i==0?preferred:-preferred;
@@ -651,7 +601,7 @@ internal static class EmoteComposite
             var candidate=new Vector2(side*nominal.width*outward,-nominal.width*rise);
             var shifted=nominal;
             shifted.position+=candidate-new Vector2(normalX,normalY);
-            if(NameplateClear(shifted,side<0f,crop,pawnLabels))return candidate;
+            if(NameplateClear(shifted,side<0f,crop,labels))return candidate;
         }
         return null;
     }
@@ -696,7 +646,7 @@ internal static class EmoteComposite
 
     static void ResolvePlacement(Slot s, Camera src, Vector3 at, float w, float h, Rect visible,
         IReadOnlyList<Rect> labels, bool labelsReady,
-        out float x, out float y, out float screenX, out float screenY, out Rect screenRect)
+        out float screenX, out float screenY)
     {
         float ui=Prefs.UIScale;
         screenX=s.Scale.z;screenY=s.Scale.w;
@@ -721,21 +671,8 @@ internal static class EmoteComposite
                 screenY=placed.y*2f*ui/Screen.height;
             }
         }
-        x=Mathf.Floor(at.x-Size*.5f);y=Mathf.Floor(at.y-Size*.5f);
-        if(anchor!=null&&anchor.ReactionDistance!=0f&&(IsApparelReaction(s.Row)||isolatedJoy)){
-            // Translate the existing depth crop just enough to contain the translated sprite.
-            var center=new Vector2(at.x+screenX*Screen.width*.5f,at.y-screenY*Screen.height*.5f);
-            x=Mathf.Floor(Mathf.Clamp(x,center.x+w*.5f-Size+1f,center.x-w*.5f-1f));
-            y=Mathf.Floor(Mathf.Clamp(y,center.y+h*.5f-Size+1f,center.y-h*.5f-1f));
-        }
-        screenRect=new Rect(x/ui,(Screen.height-y-Size)/ui,Size/ui,Size/ui);
         if(anchor!=null&&(s.Row is LoadClip or JoyClip)&&!isolatedJoy&&labelsReady&&!anchor.Resolved){
-            var limit=screenRect;
-            limit.xMin=Mathf.Max(limit.xMin,viewport.xMin);
-            limit.xMax=Mathf.Min(limit.xMax,viewport.xMax);
-            limit.yMin=Mathf.Max(limit.yMin,viewport.yMin);
-            limit.yMax=Mathf.Min(limit.yMax,viewport.yMax);
-            anchor.Offset=PickNameplateAnchor(s,src,at,uiBubble,limit,ui);
+            anchor.Offset=PickNameplateAnchor(s,src,at,uiBubble,viewport,ui,labels);
             anchor.Resolved=true;
         }
         if(anchor?.Offset is {} position&&!isolatedJoy){
@@ -749,28 +686,42 @@ internal static class EmoteComposite
             if(placed!=nominal){
                 screenX=placed.x*2f*ui/Screen.width;
                 screenY=placed.y*2f*ui/Screen.height;
-                var center=new Vector2(at.x+placed.x*ui,at.y-placed.y*ui);
-                x=Mathf.Floor(Mathf.Clamp(x,center.x+w*.5f-Size+1f,center.x-w*.5f-1f));
-                y=Mathf.Floor(Mathf.Clamp(y,center.y+h*.5f-Size+1f,center.y-h*.5f-1f));
-                screenRect=new Rect(x/ui,(Screen.height-y-Size)/ui,Size/ui,Size/ui);
             }
         }
+    }
+
+    static bool PrepareOverlayLabels(int frame, Camera src)
+    {
+        bool labelsReady=pawnLabelFrame==frame-1 && src!=null && pawnLabelScale==Prefs.UIScale &&
+            pawnLabelProjection.Equals(src.projectionMatrix*src.worldToCameraMatrix);
+        if(!labelsReady)return false;
+        if(overlayLabelFrame!=frame){
+            overlayLabelFrame=frame;
+            overlayLabels.Clear();
+            overlayLabels.AddRange(pawnLabels);
+            if(externalDrawFrame==frame-1)overlayLabels.AddRange(externalBubbleRects);
+        }
+        return true;
+    }
+
+    static void SubmitBillboard(Slot s, Texture2D texture, Vector4 tile, float screenX, float screenY)
+    {
+        overlayProperties.SetVector(screenScaleId,new Vector4(s.Scale.x,s.Scale.y,screenX,screenY));
+        overlayProperties.SetVector(tileId,tile);
+        overlayProperties.SetFloat(opacityId,s.Opacity);
+        overlayProperties.SetTexture(mainTexId,texture);
+        NativeEmotePages.Pin(texture);
+        Graphics.DrawMesh(quad,s.Model,billboardMaterial,0,null,0,overlayProperties);
+        OverlaySubmissions++;
     }
 
     internal static bool TryDrawNativeChat(NativeChatReplacement.Episode episode)
     {
         int frame=Time.frameCount;
-        if(requestsFrame!=frame || pawnLabelFrame!=frame-1 || count==0 || quad==null ||
+        if(requestsFrame!=frame || count==0 || quad==null || billboardMaterial==null ||
             !IsCurrentView(episode.View))return false;
         var src=Find.Camera;
-        if(src==null || pawnLabelScale!=Prefs.UIScale ||
-            !pawnLabelProjection.Equals(src.projectionMatrix*src.worldToCameraMatrix))return false;
-        if(worldChatLabelFrame!=frame){
-            worldChatLabelFrame=frame;
-            worldChatLabels.Clear();
-            foreach(var (_,bounds) in currentPawnLabels)worldChatLabels.Add(bounds);
-            if(externalDrawFrame==frame-1)worldChatLabels.AddRange(externalBubbleRects);
-        }
+        if(!PrepareOverlayLabels(frame,src))return false;
         EmoteBudget.Refresh();
         for(int i=0;i<count;i++){
             var s=slots[i];
@@ -781,7 +732,7 @@ internal static class EmoteComposite
             var at=src.WorldToScreenPoint(s.Model.MultiplyPoint3x4(Vector3.zero));
             float ui=Prefs.UIScale,w=s.Scale.x*Screen.width*.5f,h=s.Scale.y*Screen.height*.5f;
             var visible=new Rect(at.x+s.Scale.z*Screen.width*.5f-w*.5f,at.y-s.Scale.w*Screen.height*.5f-h*.5f,w,h);
-            if(at.z<=0f || !src.pixelRect.Overlaps(visible) || s.Art.GetFloat("_Opacity")<=0f)return false;
+            if(at.z<=0f || !src.pixelRect.Overlaps(visible) || s.Opacity<=0f)return false;
             Texture2D texture;
             Vector4 tile;
             if(NativeEmotePages.Enabled){
@@ -791,74 +742,66 @@ internal static class EmoteComposite
                 tile=s.LegacyTile;
             }
             if(texture==null || texture.CoreTexture?.GpuResource==null)return false;
-            ResolvePlacement(s,src,at,w,h,visible,worldChatLabels,true,out _,out _,out float screenX,out float screenY,out _);
+            ResolvePlacement(s,src,at,w,h,visible,overlayLabels,true,out float screenX,out float screenY);
             var viewport=Rect.MinMaxRect(src.pixelRect.xMin/ui,(Screen.height-src.pixelRect.yMax)/ui,
                 src.pixelRect.xMax/ui,(Screen.height-src.pixelRect.yMin)/ui);
             var placed=new Rect((at.x+screenX*Screen.width*.5f-w*.5f)/ui,
                 (Screen.height-at.y+screenY*Screen.height*.5f-h*.5f)/ui,w/ui,h/ui);
-            if(!NameplateClear(placed,screenX<0f,viewport,worldChatLabels))return false;
-            worldChatProperties.SetVector("_ScreenScale",new Vector4(s.Scale.x,s.Scale.y,screenX,screenY));
-            worldChatProperties.SetVector("_Tile",tile);
-            worldChatProperties.SetFloat("_Opacity",s.Art.GetFloat("_Opacity"));
-            worldChatProperties.SetTexture("_MainTex",texture);
-            NativeEmotePages.Pin(texture);
-            Graphics.DrawMesh(quad,s.Model,s.Art,0,null,0,worldChatProperties);
+            if(!NameplateClear(placed,screenX<0f,viewport,overlayLabels))return false;
+            SubmitBillboard(s,texture,tile,screenX,screenY);
             s.WorldChatFrame=frame;
+            OverlayNativeChatDraws++;
+            ref var tracker=ref s.Face.emote;
+            if(tracker.start==s.Start)tracker.variants.AfterDraw(tracker.reason,tracker.row,tracker.socialPlaying);
             return true;
         }
         return false;
     }
 
-    static void Composite()
+    static void DrawOverlay(Map ___map, Exception __exception)
     {
-        if(Event.current.type!=EventType.Repaint)return;
-        if(!Enabled){if(map!=null)Reset();return;}
-        SyncMap(Find.CurrentMap);
-        int view=ViewGeneration;
-        if(Time.frameCount-requestsFrame>1){count=0;return;}
-        if(count==0 || overflow || Time.frameCount-geometryReady>1)return;
-        if(camera==null)return;
-        bool update=guiFrame!=Time.frameCount;guiFrame=Time.frameCount;
-        if(update&&pawnLabelFrame==Time.frameCount&&externalDrawFrame==Time.frameCount)
-            pawnLabels.AddRange(externalBubbleRects);
-        EmoteBudget.Refresh();var src=Find.Camera;
+        if(__exception!=null){count=0;requestsFrame=-100;return;}
+        if(!Enabled){if(map!=null)Reset();OverlaySkippedHiddenOrDisabled++;return;}
+        var currentMap=Find.CurrentMap;
+        if(___map==null || ___map!=currentMap){OverlaySkippedHiddenOrDisabled++;return;}
+        SyncMap(currentMap);
+        int frame=Time.frameCount;
+        if(overlayDrawnFrame==frame)return;
+        if(requestsFrame!=frame){if(frame-requestsFrame>1)count=0;return;}
+        if(count==0 || quad==null || billboardMaterial==null)return;
+        if(Find.UIRoot?.HideMotes==true || !IsoRim.Api.View3DActive){OverlaySkippedHiddenOrDisabled++;return;}
+        var src=Find.Camera;
+        if(src==null)return;
+        overlayDrawnFrame=frame;
+        bool labelsReady=PrepareOverlayLabels(frame,src);
+        EmoteBudget.Refresh();
         for(int i=0;i<count;i++){
             var s=slots[i];
-            if(!EmoteBudget.Owns(s.PawnId)||s.WorldChatFrame==Time.frameCount)continue;
+            if(!EmoteBudget.Owns(s.PawnId) || s.WorldChatFrame==frame)continue;
+            if(s.Opacity<=0f){OverlaySkippedHiddenOrDisabled++;continue;}
             var at=src.WorldToScreenPoint(s.Model.MultiplyPoint3x4(Vector3.zero));
             float w=s.Scale.x*Screen.width*.5f,h=s.Scale.y*Screen.height*.5f;
             var visible=new Rect(at.x+s.Scale.z*Screen.width*.5f-w*.5f,at.y-s.Scale.w*Screen.height*.5f-h*.5f,w,h);
-            if(at.z<=0f || !src.pixelRect.Overlaps(visible))continue;
-            if(update){
-                ResolvePlacement(s,src,at,w,h,visible,pawnLabels,pawnLabelFrame==Time.frameCount,
-                    out float x,out float y,out float screenX,out float screenY,out s.ScreenRect);
-                float rx=(float)Screen.width/Size,ry=(float)Screen.height/Size;
-                var crop=Matrix4x4.identity;crop.m00=rx;crop.m11=ry;
-                crop.m03=(Screen.width-2*x-Size)/Size;crop.m13=(2*y+Size-Screen.height)/Size;
-                camera.CopyFrom(src);camera.enabled=false;camera.cullingMask=0;
-                camera.projectionMatrix=crop*src.projectionMatrix;camera.worldToCameraMatrix=src.worldToCameraMatrix;
-                camera.clearFlags=CameraClearFlags.Color;camera.backgroundColor=Color.clear;camera.targetTexture=s.Target;
-                s.Art.SetVector("_ScreenScale",new Vector4(s.Scale.x*rx,s.Scale.y*ry,screenX*rx,screenY*ry));
-                if(NativeEmotePages.TryGet(s.Row,s.Phase,slots.Count,out var native,out var tile)){
-                    s.Art.mainTexture=native;s.Art.SetVector("_Tile",tile);
-                }else if(s.Fallback!=null){
-                    s.Art.mainTexture=s.Fallback;s.Art.SetVector("_Tile",s.LegacyTile);
-                }else { s.ScreenRect=default; continue; }
-                rendering=i;
-                renderingView=view;
-                try { camera.Render(); }
-                finally {
-                    renderingView=-1;
-                    s.Art.mainTexture=null; // Keep the rendered target without retaining the source page.
-                }
-                if(view!=ViewGeneration || map!=Find.CurrentMap)return;
-            }
-            if(s.ScreenRect.width<=0)continue;
+            if(at.z<=0f || !src.pixelRect.Overlaps(visible)){OverlaySkippedOffscreen++;continue;}
+            Texture2D texture=null;
+            Vector4 tile=default;
+            bool usedFallback=false;
+            if(NativeEmotePages.TryGet(s.Row,s.Phase,slots.Count,out var native,out tile,allowAsyncFallback:s.Fallback!=null) &&
+               native!=null && native.CoreTexture?.GpuResource!=null){
+                texture=native;
+            }else if(s.Fallback!=null && s.Fallback.CoreTexture?.GpuResource!=null){
+                texture=s.Fallback;
+                tile=s.LegacyTile;
+                usedFallback=true;
+            }else continue;
             ref var tracker=ref s.Face.emote;
-            // Keep preparing the slot's texture and layout while the native marker owns this frame.
+            // Keep warming async HD pages while the native chat marker owns this frame, without double-drawing.
             if(s.Row==JoyClip && tracker.start==s.Start &&
-                tracker.playingNativeChat?.NativeDrawFrame==Time.frameCount)continue;
-            GUI.DrawTexture(s.ScreenRect,s.Target);
+                tracker.playingNativeChat?.NativeDrawFrame==frame)continue;
+            ResolvePlacement(s,src,at,w,h,visible,labelsReady?overlayLabels:Array.Empty<Rect>(),labelsReady,
+                out float screenX,out float screenY);
+            SubmitBillboard(s,texture,tile,screenX,screenY);
+            if(usedFallback)OverlayFallbackDraws++;
             if(tracker.start==s.Start)tracker.variants.AfterDraw(tracker.reason,tracker.row,tracker.socialPlaying);
         }
     }

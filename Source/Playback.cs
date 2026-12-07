@@ -17,8 +17,19 @@ public class Manifest {public int version,frames,fps;public float scale;public s
 sealed class Part {
  public ModulePart module;
  public Mesh mesh;public Vector3[] basis,normals,points,currentNormals;public int[] previous=Array.Empty<int>(),materialIds;public string anchor;
+ internal Bounds CachedBounds;
+ internal string Name;
+ internal Vector2[] CachedUv,CachedDetailUv;
+ internal int[][] CachedNativeIndices;
+ internal bool HasMesh=>mesh!=null;
  readonly int[][] triangles;
  byte[] encodedDelta=Array.Empty<byte>();
+ internal static Bounds ComputeBounds(Vector3[] v){
+  if(v==null||v.Length==0)return default;
+  var min=v[0];var max=v[0];
+  for(int i=1;i<v.Length;i++){var p=v[i];min=Vector3.Min(min,p);max=Vector3.Max(max,p);}
+  var b=new Bounds();b.SetMinMax(min,max);return b;
+ }
  public Part(string file,MeshInfo info):this(File.OpenRead(file),info){}
  public Part(Stream source,MeshInfo info){
   using var br=new BinaryReader(source);if(br.ReadInt32()!=0x46504C31)throw new InvalidDataException("Wrong mesh format: "+info.name);
@@ -29,22 +40,51 @@ sealed class Part {
   mesh.vertices=points;mesh.normals=currentNormals;mesh.uv=uv;mesh.uv2=ink;mesh.subMeshCount=sub;
   materialIds=new int[sub];triangles=new int[sub][];for(int s=0;s<sub;s++){materialIds[s]=br.ReadInt32();int count=br.ReadInt32();int[] t=new int[count];for(int i=0;i<count;i++)t[i]=br.ReadInt32();for(int i=0;i<count;i+=3)(t[i+1],t[i+2])=(t[i+2],t[i+1]);triangles[s]=t;mesh.SetTriangles(t,s);}
   mesh.RecalculateBounds();anchor=info.anchor;
+  Name=info.name;CachedBounds=mesh.bounds;CachedUv=uv;CachedDetailUv=ink;CachedNativeIndices=triangles;
  }
  public Part(Part source,Vector3[] fitted,Vector3[] fittedNormals,string name)
-  :this(source,fitted,fittedNormals,name,source.mesh.uv,source.mesh.uv2,source.triangles){}
- internal Part(Part source,Vector3[] fitted,Vector3[] fittedNormals,string name,Vector2[] uv,Vector2[] detailUv,int[][] topology){
+  :this(source,fitted,fittedNormals,name,source.CachedUv??source.mesh.uv,source.CachedDetailUv??source.mesh.uv2,source.triangles){}
+ internal Part(Part source,Vector3[] fitted,Vector3[] fittedNormals,string name,Vector2[] uv,Vector2[] detailUv,int[][] topology)
+  :this(source,fitted,fittedNormals,name,uv,detailUv,topology,materialize:true){}
+ Part(Part source,Vector3[] fitted,Vector3[] fittedNormals,string name,Vector2[] uv,Vector2[] detailUv,int[][] topology,bool materialize){
   module=source.module;anchor=source.anchor;materialIds=source.materialIds;triangles=topology;
   basis=fitted;normals=fittedNormals;points=(Vector3[])basis.Clone();currentNormals=(Vector3[])normals.Clone();
-  mesh=new Mesh{name=name,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
-  // The native host rebuilds engine storage on a vertex stream write. Assign
-  // both UV channels before installing the material partitions.
-  mesh.vertices=points;mesh.normals=currentNormals;mesh.uv=uv;mesh.uv2=detailUv;mesh.subMeshCount=triangles.Length;
-  for(int s=0;s<triangles.Length;s++)mesh.SetTriangles(triangles[s],s);
-  mesh.RecalculateBounds();
+  Name=name;CachedUv=uv;CachedDetailUv=detailUv;CachedNativeIndices=triangles;
+  if(materialize){
+   mesh=new Mesh{name=name,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
+   // The native host rebuilds engine storage on a vertex stream write. Assign
+   // both UV channels before installing the material partitions.
+   mesh.vertices=points;mesh.normals=currentNormals;mesh.uv=uv;mesh.uv2=detailUv;mesh.subMeshCount=triangles.Length;
+   for(int s=0;s<triangles.Length;s++)mesh.SetTriangles(triangles[s],s);
+   mesh.RecalculateBounds();
+   CachedBounds=mesh.bounds;
+  }else{
+   CachedBounds=ComputeBounds(basis);
+  }
+ }
+ internal static Part CreateResult(Part source,Vector3[] fitted,Vector3[] fittedNormals,string name,Vector2[] uv=null,Vector2[] detailUv=null,int[][] topology=null)=>
+  new(source,fitted,fittedNormals,name,uv??source.CachedUv,detailUv??source.CachedDetailUv,topology??source.triangles,UnityData.IsInMainThread);
+ internal void Rename(string name){Name=name;if(mesh!=null)mesh.name=name;}
+ internal void EnsureMesh(){
+  if(mesh!=null)return;
+  var m=new Mesh{name=Name,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
+  m.vertices=points;m.normals=currentNormals;m.uv=CachedUv;m.uv2=CachedDetailUv;m.subMeshCount=triangles.Length;
+  for(int s=0;s<triangles.Length;s++)m.SetTriangles(triangles[s],s,false);
+  m.RecalculateBounds();
+  CachedBounds=m.bounds;
+  mesh=m;
+ }
+ internal int[][] ReadNativeIndices(){
+  if(CachedNativeIndices!=null)return CachedNativeIndices;
+  int count=mesh.subMeshCount;
+  var res=new int[count][];
+  for(int s=0;s<count;s++)res[s]=mesh.GetIndices(s);
+  CachedNativeIndices=res;
+  return res;
  }
  internal int[][] Topology=>triangles;
  internal bool SameImmutableTopology(Part b)=>anchor==b.anchor&&basis.Length==b.basis.Length&&materialIds.SequenceEqual(b.materialIds)&&
-  mesh.uv.SequenceEqual(b.mesh.uv)&&triangles.Length==b.triangles.Length&&triangles.Select((t,i)=>t.SequenceEqual(b.triangles[i])).All(x=>x);
+  (CachedUv??mesh.uv).SequenceEqual(b.CachedUv??b.mesh.uv)&&triangles.Length==b.triangles.Length&&triangles.Select((t,i)=>t.SequenceEqual(b.triangles[i])).All(x=>x);
  internal Part SlicePose(Part endpoint,int[][] topology,float amount)=>new(this,endpoint,topology,amount);
  Part(Part source,Part endpoint,int[][] topology,float phase){
   module=source.module;anchor=source.anchor;materialIds=source.materialIds;
@@ -52,16 +92,22 @@ sealed class Part {
   triangles=new int[topology.Length][];
   for(int k=0;k<topology.Length;k++){var from=topology[k];var dst=new int[from.Length];for(int i=0;i<from.Length;i++){int j=from[i];
    if(map[j]<0){map[j]=keep.Count;keep.Add(j);}dst[i]=map[j];}triangles[k]=dst;}
-  var uv0=source.mesh.uv;var uv20=source.mesh.uv2;var uv=new Vector2[keep.Count];var uv2=new Vector2[keep.Count];
+  var uv0=source.CachedUv??source.mesh.uv;var uv20=source.CachedDetailUv??source.mesh.uv2;var uv=new Vector2[keep.Count];var uv2=new Vector2[keep.Count];
   basis=new Vector3[keep.Count];normals=new Vector3[keep.Count];
   for(int i=0;i<keep.Count;i++){int j=keep[i];basis[i]=Vector3.Lerp(source.basis[j],endpoint.basis[j],phase);
    var a=source.normals[j];var b=endpoint.normals[j];normals[i]=(a-b).sqrMagnitude<=1e-12f?a:Vector3.Lerp(a,b,phase).normalized;
    uv[i]=uv0[j];uv2[i]=uv20[j];}
   // Immutable shared preview; no per-pawn buffers or skin vertex uploads.
   points=basis;currentNormals=normals;
-  mesh=new Mesh{name=source.mesh.name,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
-  mesh.vertices=basis;mesh.normals=normals;mesh.uv=uv;mesh.uv2=uv2;mesh.subMeshCount=triangles.Length;
-  for(int i=0;i<triangles.Length;i++)mesh.SetTriangles(triangles[i],i,false);mesh.RecalculateBounds();
+  Name=source.Name;CachedUv=uv;CachedDetailUv=uv2;CachedNativeIndices=triangles;
+  if(UnityData.IsInMainThread){
+   mesh=new Mesh{name=Name,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
+   mesh.vertices=basis;mesh.normals=normals;mesh.uv=uv;mesh.uv2=uv2;mesh.subMeshCount=triangles.Length;
+   for(int i=0;i<triangles.Length;i++)mesh.SetTriangles(triangles[i],i,false);mesh.RecalculateBounds();
+   CachedBounds=mesh.bounds;
+  }else{
+   CachedBounds=ComputeBounds(basis);
+  }
  }
  static Vector3[] ReadV3(BinaryReader b,int n){var a=new Vector3[n];for(int i=0;i<n;i++)a[i]=new(b.ReadSingle(),b.ReadSingle(),b.ReadSingle());return a;}
  public void Reset(){foreach(int i in previous){points[i]=basis[i];currentNormals[i]=normals[i];}previous=Array.Empty<int>();encodedDelta=Array.Empty<byte>();}

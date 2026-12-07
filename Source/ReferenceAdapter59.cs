@@ -33,7 +33,7 @@ static partial class AutomaticClothingFit59 {
         return new Geometry(Vectors(basis),Vectors(normals),ImmutableCollectionsMarshal.AsImmutableArray(indices),fingerprint);
     }
     static bool SamePanelLayout(Part candidate,Part reference) =>
-        ReferenceEquals(candidate,reference)||candidate.SameImmutableTopology(reference)&&candidate.mesh.uv2.SequenceEqual(reference.mesh.uv2);
+        ReferenceEquals(candidate,reference)||candidate.SameImmutableTopology(reference)&&(candidate.CachedDetailUv??candidate.mesh.uv2).SequenceEqual(reference.CachedDetailUv??reference.mesh.uv2);
     internal static bool CanFitPanels(string def,string shape)=>
         Has(def,shape)&&profiles[def].mode=="panels"&&labels.ContainsKey((def,shape))&&!incompatibleDownedLayout.Contains((def,shape));
     internal static bool TryCreatePanelInput(string def,string shape,Part body,IReadOnlyList<Part> lower,Part source,bool covered,
@@ -46,7 +46,7 @@ static partial class AutomaticClothingFit59 {
             var p=profiles[def];
             decisions=JsonSerializer.Serialize(PanelPolicy(def,variant,covered,p,ids));serialized[key]=decisions;
         }
-        input=new(PanelFitKernel59.Revision,typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId.ToString(),
+        input=new(PanelFitKernel59.Revision,CacheCompatibility59.PanelEngineVersion,
             decisions,outfit,Capture(source),Capture(body),lower.Select(Capture).ToImmutableArray());
         return true;
     }

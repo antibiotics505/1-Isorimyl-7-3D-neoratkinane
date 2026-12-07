@@ -326,14 +326,22 @@ public sealed class FitWork {
         pending.RemoveAt(nextIndex);
         active=next;
         activeWarmGeneration=next.HasWarm?warmGeneration:0;
-        activeCancellation=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        activeCancellation=next.HasRuntime?new CancellationTokenSource():new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var token=activeCancellation.Token;
         var workStore=store;
         var solver=kernel;
         var input=next.Input;
         var key=next.Key;
         var contact=next.Contact;
-        running=Task.Run(()=>contact==null?Execute(solver,workStore,input!,key,token):ExecuteContact(contact,key,token));
+        running=Task.Run(()=>{
+            var priorPriority=Thread.CurrentThread.Priority;
+            try{
+                if(priorPriority>ThreadPriority.BelowNormal)Thread.CurrentThread.Priority=ThreadPriority.BelowNormal;
+                return contact==null?Execute(solver,workStore,input!,key,token):ExecuteContact(contact,key,token);
+            }finally{
+                if(Thread.CurrentThread.Priority!=priorPriority)Thread.CurrentThread.Priority=priorPriority;
+            }
+        });
     }
     static (string,WorkResult) ExecuteContact(Func<CancellationToken,IFitInstallData> solve,string key,CancellationToken token) {
         try {

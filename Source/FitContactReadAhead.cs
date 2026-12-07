@@ -151,8 +151,10 @@ public sealed partial class FitStore {
             }
         }
         void Run(){
+            var priorPriority=Thread.CurrentThread.Priority;
             IEnumerator<ContactAddress>? scan=null;
             try{
+                if(priorPriority>ThreadPriority.BelowNormal)Thread.CurrentThread.Priority=ThreadPriority.BelowNormal;
                 if(!started){started=true;scan=store.StartupAddresses().GetEnumerator();}
                 while(!stopped){
                     string? focus;
@@ -171,6 +173,7 @@ public sealed partial class FitStore {
                     }finally{if(focus!=null)lock(queueLock)queued.Remove(focus);}
                 }
             }finally{
+                if(Thread.CurrentThread.Priority!=priorPriority)Thread.CurrentThread.Priority=priorPriority;
                 scan?.Dispose();
                 lock(queueLock){
                     running=false;

@@ -31,6 +31,7 @@ static partial class Clothing59 {
   FitSubscription subscription;
   WorkResult missingBody;
   internal WorkResult Previous {get;private set;}
+  internal Pawn OwnerPawn=>driver.pawn;
   bool CurrentWear=>!stopped&&NativeCurrent;
   internal bool NativeCurrent=>!driver.ended&&ReferenceEquals(Current.Game,game)&&
    ReferenceEquals(driver.pawn.Map,map)&&ReferenceEquals(driver.pawn.jobs?.curDriver,driver)&&
@@ -64,6 +65,22 @@ static partial class Clothing59 {
    if(lastFrame==Time.frameCount)return;
    lastFrame=Time.frameCount;
    SweepFinalPreparations();
+   if(pending.Count==0)return;
+   // Prune ended wear jobs cheaply first and determine whether any eligible preparation is ready before consuming a frame slice.
+   int scanCount=pending.Count;
+   bool anyEligible=false;
+   bool anyVisibleEligible=false;
+   for(int i=0;i<scanCount;i++){
+    var item=pending.Dequeue();
+    if(!item.CurrentWear){item.Stop();continue;}
+    if(item.subscription==default&&Time.frameCount>=item.eligibleFrame){
+     anyEligible=true;
+     if(IsPawnVisible(item.OwnerPawn))anyVisibleEligible=true;
+    }
+    pending.Enqueue(item);
+   }
+   if(!anyEligible)return;
+   if(!SolvePacer59.TryReserveMainThreadSlice(visiblePriority:anyVisibleEligible))return;
    long start=System.Diagnostics.Stopwatch.GetTimestamp();
    int idle=0;
    while(pending.Count>0&&idle<pending.Count){
