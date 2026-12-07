@@ -1,3 +1,7 @@
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using UnityEngine;
 using Verse;
@@ -49,7 +53,9 @@ static class HairAssetCatalog {
  }
  static void Load(Entry e){
   if(e.loaded!=null)return;
-  var parsed=ParseHairBinary(File.ReadAllBytes(Path.Combine(PlaybackMod.Pack.RootDir,"HairAssets",e.mesh)),e.hairDef,e.meshSHA256);
+  ParsedHairBinary parsed;
+  using(var stream=File.OpenRead(Path.Combine(PlaybackMod.Pack.RootDir,"HairAssets",e.mesh)))
+   parsed=ReadHairBinary(stream,e.hairDef,e.meshSHA256);
   var mesh=new Mesh{name=e.hairDef,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
   mesh.vertices=parsed.Vertices;mesh.normals=parsed.Normals;mesh.uv=parsed.Uv;mesh.tangents=parsed.Tangents;mesh.subMeshCount=parsed.Slots.Length;
   for(int s=0;s<parsed.Slots.Length;s++)mesh.SetTriangles(parsed.Slots[s],s);
@@ -58,50 +64,58 @@ static class HairAssetCatalog {
  }
  internal readonly record struct ParsedHairBinary(Vector3[] Vertices,Vector3[] Normals,Vector2[] Uv,Vector4[] Tangents,int[][] Slots,string Sha256);
  internal static ParsedHairBinary ParseHairBinary(byte[] raw,string hairDef,string expectedSha256){
-  string verified=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw));
-  if(expectedSha256!=null&&!StringComparer.OrdinalIgnoreCase.Equals(expectedSha256,verified))
-   throw new InvalidDataException("Hair geometry changed since registration");
-  if(raw.Length<12)throw new EndOfStreamException("Truncated hair mesh "+hairDef);
-  int pos=0;
-  int ReadInt(){if(pos+4>raw.Length)throw new EndOfStreamException("Truncated hair mesh "+hairDef);int val=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(pos,4));pos+=4;return val;}
+  using var stream=new MemoryStream(raw,false);
+  return ReadHairBinary(stream,hairDef,expectedSha256);
+ }
+ delegate T HairElement<T>(ReadOnlySpan<byte> bytes);
+ static ParsedHairBinary ReadHairBinary(Stream stream,string hairDef,string expectedSha256){
+  // Hash the file bytes before converting triangle winding. Publish the mesh only after verification.
+  long length=stream.Length;
+  using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+  void ReadBytes(Span<byte> bytes){
+   stream.ReadExactly(bytes);
+   hash.AppendData(bytes);
+  }
+  int ReadInt(){
+   Span<byte> bytes=stackalloc byte[4];
+   ReadBytes(bytes);
+   return BinaryPrimitives.ReadInt32LittleEndian(bytes);
+  }
+  T[] ReadArray<T>(int count,int width,HairElement<T> readElement) where T:unmanaged{
+   if((long)count*width>length-stream.Position)throw new EndOfStreamException("Truncated hair mesh "+hairDef);
+   var values=new T[count];
+   if(BitConverter.IsLittleEndian&&Unsafe.SizeOf<T>()==width)ReadBytes(MemoryMarshal.AsBytes(values.AsSpan()));
+   else{
+    Span<byte> buffer=stackalloc byte[4096];
+    for(int first=0;first<count;){
+     int elements=Math.Min(count-first,buffer.Length/width);
+     ReadBytes(buffer[..(elements*width)]);
+     for(int i=0;i<elements;i++)values[first+i]=readElement(buffer.Slice(i*width,width));
+     first+=elements;
+    }
+   }
+   return values;
+  }
+  if(length<12)throw new EndOfStreamException("Truncated hair mesh "+hairDef);
   if(ReadInt()!=0x524B4831)throw new Exception("Invalid hair mesh "+hairDef);
   int n=ReadInt(),subs=ReadInt();if(n<1||n>500000||subs!=2)throw new Exception("Unexpected hair counts");
-  bool fastLe=BitConverter.IsLittleEndian&&!System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<Vector3>()&&
-   System.Runtime.CompilerServices.Unsafe.SizeOf<Vector3>()==12&&System.Runtime.CompilerServices.Unsafe.SizeOf<Vector2>()==8&&System.Runtime.CompilerServices.Unsafe.SizeOf<Vector4>()==16;
-  Vector3[] ReadV3(){
-   int bytes=checked(n*12);if(pos+bytes>raw.Length)throw new EndOfStreamException("Truncated hair mesh "+hairDef);
-   var a=new Vector3[n];
-   if(fastLe){System.Runtime.InteropServices.MemoryMarshal.Cast<byte,Vector3>(raw.AsSpan(pos,bytes)).CopyTo(a);pos+=bytes;}
-   else{for(int i=0;i<n;i++){float x=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos,4));float y=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos+4,4));float z=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos+8,4));a[i]=new(x,y,z);pos+=12;}}
-   return a;
-  }
-  Vector2[] ReadV2(){
-   int bytes=checked(n*8);if(pos+bytes>raw.Length)throw new EndOfStreamException("Truncated hair mesh "+hairDef);
-   var a=new Vector2[n];
-   if(fastLe){System.Runtime.InteropServices.MemoryMarshal.Cast<byte,Vector2>(raw.AsSpan(pos,bytes)).CopyTo(a);pos+=bytes;}
-   else{for(int i=0;i<n;i++){float x=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos,4));float y=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos+4,4));a[i]=new(x,y);pos+=8;}}
-   return a;
-  }
-  Vector4[] ReadV4(){
-   int bytes=checked(n*16);if(pos+bytes>raw.Length)throw new EndOfStreamException("Truncated hair mesh "+hairDef);
-   var a=new Vector4[n];
-   if(fastLe){System.Runtime.InteropServices.MemoryMarshal.Cast<byte,Vector4>(raw.AsSpan(pos,bytes)).CopyTo(a);pos+=bytes;}
-   else{for(int i=0;i<n;i++){float x=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos,4));float y=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos+4,4));float z=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos+8,4));float w=System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(raw.AsSpan(pos+12,4));a[i]=new(x,y,z,w);pos+=16;}}
-   return a;
-  }
-  var v=ReadV3();var normal=ReadV3();var uv=ReadV2();var tan=ReadV4();
+  static float ReadFloat(ReadOnlySpan<byte> b,int offset)=>BinaryPrimitives.ReadSingleLittleEndian(b[offset..]);
+  static Vector3 ReadV3(ReadOnlySpan<byte> b)=>new(ReadFloat(b,0),ReadFloat(b,4),ReadFloat(b,8));
+  var v=ReadArray(n,12,ReadV3);var normal=ReadArray(n,12,ReadV3);
+  var uv=ReadArray(n,8,static b=>new Vector2(ReadFloat(b,0),ReadFloat(b,4)));
+  var tan=ReadArray(n,16,static b=>new Vector4(ReadFloat(b,0),ReadFloat(b,4),ReadFloat(b,8),ReadFloat(b,12)));
   var fitSlots=new int[subs][];
   for(int s=0;s<subs;s++){
    int count=ReadInt();if(count<0||count>360000||count%3!=0)throw new Exception("Invalid hair indices");
-   int bytes=checked(count*4);if(pos+bytes>raw.Length)throw new EndOfStreamException("Truncated hair mesh "+hairDef);
-   var a=new int[count];
-   if(BitConverter.IsLittleEndian){System.Runtime.InteropServices.MemoryMarshal.Cast<byte,int>(raw.AsSpan(pos,bytes)).CopyTo(a);pos+=bytes;}
-   else{for(int i=0;i<count;i++)a[i]=ReadInt();}
-   for(int i=0;i<count;i++)if((uint)a[i]>=(uint)n)throw new Exception("Invalid hair index");
-   for(int i=0;i<count;i+=3)(a[i+1],a[i+2])=(a[i+2],a[i+1]);
-   fitSlots[s]=a;
+   var indices=ReadArray(count,4,BinaryPrimitives.ReadInt32LittleEndian);
+   for(int i=0;i<count;i++)if((uint)indices[i]>=(uint)n)throw new Exception("Invalid hair index");
+   for(int i=0;i<count;i+=3)(indices[i+1],indices[i+2])=(indices[i+2],indices[i+1]);
+   fitSlots[s]=indices;
   }
-  if(pos!=raw.Length)throw new Exception("Trailing hair data");
+  if(stream.Position!=length)throw new Exception("Trailing hair data");
+  string verified=Convert.ToHexString(hash.GetHashAndReset());
+  if(expectedSha256!=null&&!StringComparer.OrdinalIgnoreCase.Equals(expectedSha256,verified))
+   throw new InvalidDataException("Hair geometry changed since registration");
   return new(v,normal,uv,tan,fitSlots,verified);
  }
  // Headwear fitting can request geometry from ParallelPreRender. ContentFinder
