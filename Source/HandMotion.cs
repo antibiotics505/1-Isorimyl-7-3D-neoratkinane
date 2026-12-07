@@ -15,7 +15,7 @@ static class HandMotion {
  static readonly GaitReader readGait=(GaitReader)typeof(Api).Assembly.GetType("IsoRim.Animals")
   .GetMethod("LastState",BindingFlags.Static|BindingFlags.NonPublic).CreateDelegate(typeof(GaitReader));
  sealed class State {
-  public float Time=float.NaN,Move,Fold,Crawl,Low,Sleep,Run,NextRub,RubStart=-1,RubDuration;
+  public double LastTick=double.NaN,NextRub,RubStart=-1;public float Move,Fold,Crawl,Low,Sleep,Run,RubDuration;
   public float Relax,TargetRelax,Spread,TargetSpread;
   public uint Random;public float NativePhase,HandPhase;
  }
@@ -54,7 +54,9 @@ static class HandMotion {
   if(FrozenForReview)return;
   bool book=preview!=null;
   var pawn=book?preview:f.Pawn;
-  var s=states.GetOrCreateValue(pawn);float now=book?localTime:BodyPartMotion.Clock/60f;
+  var s=states.GetOrCreateValue(pawn);
+  double tick=book?localTime*60d:BodyPartMotion.PreciseClock;
+  double now=tick/60d,elapsed=(tick-s.LastTick)/60d;
   float phase=0,gait=0;
   if(!book)readGait(pawn,out _,out phase,out gait);
   bool moving=!book&&pawn.pather?.Moving==true&&!f.Lying&&!f.Seated&&!f.Carried;
@@ -65,13 +67,13 @@ static class HandMotion {
   bool folded=fit.PreferFolded||(!book&&f.Seated)||pose>=1;
   float targetMove=moving?gait:0,targetFold=folded?1:0;
   int style=!book&&ReviewStyle>=0?ReviewStyle:StyleFor(pawn);
-  if(!float.IsFinite(s.Time)||now<s.Time||now-s.Time>.5f){
+  if(!double.IsFinite(elapsed)||elapsed<0||elapsed>.5d){
    s.Move=targetMove;s.Fold=targetFold;s.Crawl=!book&&f.Crawling?1:0;s.Low=!book&&f.Lying&&!f.Crawling?1:0;s.Sleep=sleeping?1:0;
    s.Random=unchecked((uint)pawn.thingIDNumber*747796405u+2891336453u)|1u;
    s.Relax=s.TargetRelax=Random(s)*2-1;s.Spread=s.TargetSpread=Random(s);
-   s.NextRub=now+3.5f+3*Random(s);s.RubStart=-1;s.Time=now;s.NativePhase=phase;s.HandPhase=Mathf.Repeat(phase,MathF.Tau);
+   s.NextRub=now+3.5f+3*Random(s);s.RubStart=-1;elapsed=0;s.NativePhase=phase;s.HandPhase=Mathf.Repeat(phase,MathF.Tau);
   }
-  float dt=Math.Max(0,now-s.Time),blend=1-MathF.Exp(-dt*12);
+  float dt=(float)elapsed,blend=1-MathF.Exp(-dt*12);
   // A relaxed start and roughly one-second settle after stopping. Keep the
   // last swing phase while easing home instead of snapping to the rest pose.
   float moveBlend=1-MathF.Exp(-dt*(targetMove<s.Move?2.8f:5f));
@@ -90,7 +92,7 @@ static class HandMotion {
   else if(s.RubStart<0&&now>=s.NextRub){s.RubStart=now;s.RubDuration=1.35f+.3f*Random(s);}
   if(s.RubStart>=0&&now>=s.RubStart+s.RubDuration){s.RubStart=-1;s.NextRub=now+5+4*Random(s);s.TargetRelax=Random(s)*2-1;s.TargetSpread=Random(s);}
   float settle=1-MathF.Exp(-dt*2);s.Relax+=(s.TargetRelax-s.Relax)*settle;s.Spread+=(s.TargetSpread-s.Spread)*settle;
-  float rubT=s.RubStart<0?0:(now-s.RubStart)/s.RubDuration;
+  float rubT=s.RubStart<0?0:(float)((now-s.RubStart)/s.RubDuration);
   float envelope=s.RubStart<0?0:MathF.Pow(MathF.Sin(rubT*MathF.PI),2);
   // A readable lift, a brief hold, then a slower release. The second sphere
   // answers after the first; no invisible wrist posing or mutual orbit.
@@ -98,7 +100,7 @@ static class HandMotion {
   float reply=s.RubStart<0?0:Smooth((rubT-.25f)/.22f)*(1-Smooth((rubT-.70f)/.30f));
   float rub=pose==1?MathF.Sin(rubT*MathF.PI*4)*envelope:0;
   float breath=resting?(book?localIdle:ElasticMotion52.Idle(pawn).Amount)*.065f:0;
-  if(resting&&!elasticEnabled)breath=.003f*MathF.Sin(now*1.5f+(pawn.thingIDNumber%23));
+  if(resting&&!elasticEnabled)breath=.003f*(float)Math.Sin(now*1.5+(pawn.thingIDNumber%23));
   float swing=MathF.Sin(s.HandPhase);
   Stroke(s.HandPhase,style,out float forwardL,out float liftL);
   Stroke(s.HandPhase+MathF.PI+(style==2?.12f:0),style,out float forwardR,out float liftR);
@@ -166,7 +168,7 @@ static class HandMotion {
    left=CrawlTransition(left,crawlL,s.Crawl,fit.TransitFront);
    right=CrawlTransition(right,crawlR,s.Crawl,fit.TransitFront);
   }
-  s.Time=now;
+  s.LastTick=tick;
   if(book)return;
   LastState=f.Crawling?"crawl-forward":f.Dead?"dead-rest":f.Carried?"carried-rest":sleeping?"sleep-rest":f.Lying?"downed-rest":f.Seated?"seated":moving?(run>0?"run":"walk"):s.RubStart>=0?(pose==1?"idle-rub":"idle-fidget"):"idle-breathe";
   LastStyle=style;LastGesture=gesture;LastCrawlStroke=f.Crawling?MathF.Sin(phase)*gait:0;LastGait=gait;LastPhase=phase;LastHandPhase=s.HandPhase;LastMove=s.Move;LastRub=rub;

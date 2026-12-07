@@ -15,7 +15,8 @@ static class CarryWearHands {
  sealed class State {
   public JobDriver Wear;public int WearToil,WearDuration,WearTick=-1;
   public Thing Item;public Vector3 Size,Offset,Left,Right,Hold,SideLeft,SideRight;public LooseApparel59.PickupContact UnderLeft,UnderRight;public bool Rotated,Valid,ClothContacts,Sprite;
-  public int Frame=-1;public float Weight,Lower,Time=float.NaN;public string Kind="none";
+  public int MapId=-1,ClockDomain,Frame=-1;public double LastTick=double.NaN;
+  public float Weight,Lower;public string Kind="none";
   public Contact Committed;
  }
  static readonly ConditionalWeakTable<Pawn,State> states=new();
@@ -34,7 +35,10 @@ static class CarryWearHands {
  }
  public static bool CarriedAnchor(Pawn pawn,ref Vector3 hold){
   if(!states.TryGetValue(pawn,out var s)||s.Frame!=Time.frameCount||s.Committed!=Contact.Carry||
+     s.MapId!=(pawn.MapHeld?.uniqueID??-1)||
      !ReferenceEquals(s.Item,pawn.carryTracker?.CarriedThing))return false;
+  // The carried item can draw before the first hand pass after a clock replacement.
+  if(BodyPartMotion.PreciseClock<s.LastTick||s.ClockDomain!=BodyPartMotion.ClockDomain)return false;
   hold=s.Hold;return true;
  }
  public static bool Apply(FigureFrame f,HandPlacement.Result fit,Matrix4x4 body,ref Vector3 left,ref Vector3 right,bool dailyItem=false){
@@ -66,7 +70,14 @@ static class CarryWearHands {
   bool carry=eligible&&item!=null&&item is not Pawn&&item is not Corpse&&item.TryGetComp<CompPushable>()==null;
   Vector3 native=p.DrawPos;bool flip=false;
   if(carry&&p.jobs?.curDriver?.ModifyCarriedThingDrawPos(ref native,ref flip)==true)carry=false;
-  float now=BodyPartMotion.Clock/60f,dt=float.IsFinite(s.Time)?Math.Clamp(now-s.Time,0,.1f):0;s.Time=now;
+  double now=BodyPartMotion.PreciseClock;
+  int mapId=p.MapHeld?.uniqueID??-1;
+  if(s.MapId!=mapId||s.ClockDomain!=BodyPartMotion.ClockDomain||now<s.LastTick){
+   s.MapId=mapId;s.ClockDomain=BodyPartMotion.ClockDomain;s.LastTick=double.NaN;
+   s.Item=null;s.Lower=s.Weight=0;s.Committed=Contact.None;s.Kind="none";
+  }
+  float dt=double.IsFinite(s.LastTick)?(float)Math.Clamp((now-s.LastTick)/60d,0,.1d):0;
+  s.LastTick=now;
   bool sprite=carry&&WeaponEquipment59.SpriteCarryGeometry(p,item,out _,out _);
   if(carry&&(s.Item!=item||s.Sprite!=sprite)){
    s.Item=item;s.Offset=Vector3.zero;s.Rotated=true;s.Valid=true;s.ClothContacts=false;s.Sprite=sprite;
