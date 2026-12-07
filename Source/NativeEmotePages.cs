@@ -236,8 +236,8 @@ internal static class NativeEmotePages
                         return false;
                     }
                     }
-                    if(!Trim(capacity-1))return false;
                     if(!HasAsyncUploadBudget()){UploadBudgetDeferrals++;return false;}
+                    if(!Trim(capacity-1))return false;
                     if(fromStartup)readyStartup.Remove(row);
                     if(fromAhead){foreach(var e in cache)if(ReferenceEquals(e.Ahead,ahead)){e.Ahead=null;break;}}
                     if(fromPending)pendingReads.Remove(pendingKey);
