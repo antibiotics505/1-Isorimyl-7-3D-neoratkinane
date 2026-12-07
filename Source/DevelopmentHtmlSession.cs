@@ -748,12 +748,16 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
             return;
         }
         if(!hasPaintedRect||!pipe.IsConnected||Volatile.Read(ref browserClose)!=0)return;
+        // A press, drag or release can place the guest pointer somewhere other than
+        // its last hover. The next uncaptured repaint must publish its current position.
+        if(e.button==0&&e.type is (EventType.MouseDown or EventType.MouseDrag or EventType.MouseUp)
+            &&e.mousePosition-local.position!=lastPointer)
+            lastPointer=new(float.NaN,float.NaN);
         if(e.type==EventType.Repaint&&!pointerDown){
             bool inside=local.Contains(e.mousePosition);
-            var point=inside?e.mousePosition:local.position-new Vector2(12,12);
-            if(point!=lastPointer){
-                lastPointer=point;Send(new{type="mouseMove",x=point.x-local.x,y=point.y-local.y});
-            }
+            var point=inside?e.mousePosition-local.position:new Vector2(-12,-12);
+            if(point!=lastPointer&&Send(new{type="mouseMove",x=point.x,y=point.y}))
+                lastPointer=point;
             return;
         }
         if(e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape){e.Use();Cancel();return;}
@@ -795,11 +799,15 @@ internal sealed class DevelopmentHtmlSession : ISettingsPageSession,IAdaptivePag
                 await pipe.WriteAsync(entry,ct).ConfigureAwait(false);
         }catch(Exception e){if(!ct.IsCancellationRequested)Interlocked.Exchange(ref lastFault,e.Message);}
     }
-    void Send(object value){
-        if(!pipe.IsConnected)return;
+    bool Send(object value){
+        if(!pipe.IsConnected)return false;
         var bytes=System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(value)+"\n");
-        if(ownedChromium){if(!outgoing.Writer.TryWrite(bytes))Interlocked.Exchange(ref lastFault,"Chromium input mailbox full");}
-        else try{pipe.Write(bytes);}catch(IOException){}
+        if(ownedChromium){
+            if(outgoing.Writer.TryWrite(bytes))return true;
+            Interlocked.Exchange(ref lastFault,"Chromium input mailbox full");
+            return false;
+        }
+        try{pipe.Write(bytes);return true;}catch(IOException){return false;}
     }
     public void DiscardUnappliedAndDispose(){
         if(disposed)return;disposed=true;
