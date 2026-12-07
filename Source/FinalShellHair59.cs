@@ -44,11 +44,18 @@ static class FinalShellHair59 {
  internal static void Mark(Verse.Pawn pawn,string route,string key,ulong slots,Part shell,Part head,Mesh hair,Mesh shown)=>
   observed.AddOrUpdate(pawn,new(UnityEngine.Time.frameCount,route,key,slots,shell.mesh.name,head.mesh.name,hair.name,ReferenceEquals(hair,shown)));
 
+ static ShellHairGeometry59 FindResident(string key,long generation){
+  for(int i=0;i<resident.Length;i++){
+   var slot=Volatile.Read(ref resident[i]);
+   if(slot?.Epoch==generation&&slot.Key==key&&ClothingFitCache59.Store.ContactGeneration==generation)return slot.Result;
+  }
+  return null;
+ }
  internal static ShellHairGeometry59 Load(string key,Hair hair,long gen,CancellationToken token)=>Load(key,hair,gen,token,out _);
  static ShellHairGeometry59 Load(string key,Hair hair,long gen,CancellationToken token,out string route){
   route="resident";
   var store=ClothingFitCache59.Store;
-  for(int i=0;i<resident.Length;i++){var slot=Volatile.Read(ref resident[i]);if(slot?.Epoch==gen&&slot.Key==key&&gen==store.ContactGeneration)return slot.Result;}
+  if(FindResident(key,gen) is {} cached)return cached;
   route="disk";
   if(!token.CanBeCanceled&&Verse.UnityData.IsInMainThread)Interlocked.Increment(ref DirectReads);
   var result=ShellHairGeometry59.Read(store.ReadFinal(key,out _,token),hair.Points.Length,hair.Slots.Length);
@@ -57,11 +64,86 @@ static class FinalShellHair59 {
   int index=(int)((uint)Interlocked.Increment(ref next)%(uint)resident.Length);
   Volatile.Write(ref resident[index],new(key,gen,result));Interlocked.Increment(ref DiskHits);return result;
  }
- internal static bool TryRead(Part shell,ulong slots,Mesh mesh,Part head,Matrix4x4 ear,Matrix4x4 placement,out ShellHairGeometry59 hit,out Hair original,out string key,out string route){
-  hit=null;original=null;key=null;route="unbound";
+
+ internal enum DrawRead { Pending, Ready, LiveFit }
+ readonly record struct Binding(ulong Slots,Matrix4x4 Ear,Matrix4x4 Placement,string Shell,string Head,string Hair,long Generation);
+ // Offscreen pawns do not extend the residency of decoded meshes or retain retired Unity sources.
+ sealed class ReadResult(ShellHairGeometry59 geometry,string route):IFitInstallData {
+  internal readonly WeakReference<ShellHairGeometry59> Hit=geometry==null?null:new(geometry);
+  internal readonly string Route=route;
+ }
+ sealed class Request(Binding binding,Part shell,Part head,Mesh source,object style,string key){
+  readonly WeakReference<Part> shellPart=new(shell),headPart=new(head);
+  readonly WeakReference<Mesh> sourceMesh=new(source);
+  internal readonly string Key=key;
+  internal long Session;
+  internal (bool Ready,long Revision)? WaitingForCapacity;
+  internal FitSubscription Subscription;
+  internal ReadResult Result;
+  static bool Same<T>(WeakReference<T> expected,T current) where T:class=>
+   expected.TryGetTarget(out var actual)&&ReferenceEquals(actual,current);
+  internal bool UsesShell(Part current,object currentStyle)=>Same(shellPart,current)&&ReferenceEquals(style,currentStyle);
+  internal bool Matches(Binding current,Part currentShell,Part currentHead,Mesh currentSource,object currentStyle)=>
+   binding==current&&UsesShell(currentShell,currentStyle)&&Same(headPart,currentHead)&&Same(sourceMesh,currentSource);
+  internal void Schedule(Hair hair){
+   var address=Key;long gen=binding.Generation;
+   IFitInstallData Read(CancellationToken token){
+    var geometry=Load(address,hair,gen,token,out string route);
+    return new ReadResult(geometry,route);
+   }
+   var state=ClothingWarmMenu59.EnqueueContact("shell-hair/"+gen+"/"+address,()=>Read,Finish,out Subscription);
+   // EnqueueContact synchronizes the game and may start a new session.
+   Session=ClothingWarmMenu59.ContactSession;
+   WaitingForCapacity=state==WorkState.Queued?null:ClothingWarmMenu59.ContactAdmission;
+  }
+  void Finish(WorkResult result){
+   Subscription=default;
+   Result=result.Install as ReadResult??new ReadResult(null,"failed");
+  }
+ }
+ static readonly ConditionalWeakTable<Verse.Pawn,Request> requests=new();
+ static void Discard(Verse.Pawn pawn,Request request){
+  if(request.Subscription!=default)ClothingWarmMenu59.CancelRuntime(request.Subscription);
+  requests.Remove(pawn);
+ }
+ internal static void RetireDrawRead(Verse.Pawn pawn,Part keepShell=null){
+  if(requests.TryGetValue(pawn,out var request)&&(keepShell==null||!request.UsesShell(keepShell,pawn.story?.hairDef)))
+   Discard(pawn,request);
+ }
+ internal static DrawRead ReadForDraw(Verse.Pawn pawn,Part shell,ulong slots,Mesh mesh,Part head,Matrix4x4 ear,Matrix4x4 placement,
+     out ShellHairGeometry59 hit,out Hair original,out string key,out string route){
+  hit=null;original=null;key=null;route=null;
   if(!shellIds.TryGetValue(shell,out var data)||!data.TryGetValue(slots,out var digest)||
-     !headIds.TryGetValue(head,out var neutral)||!FinalFitWire.Same(neutral.Center,head.mesh.bounds.center)||!TrySource(mesh,out original))return false;
-  key=Address(digest,slots,neutral.Key,original,ear,placement);var store=ClothingFitCache59.Store;
-  hit=Load(key,original,store.ContactGeneration,CancellationToken.None,out route);return hit!=null;
+     !headIds.TryGetValue(head,out var neutral)||!FinalFitWire.Same(neutral.Center,head.mesh.bounds.center)||!TrySource(mesh,out original)){
+   RetireDrawRead(pawn);
+   return DrawRead.LiveFit;
+  }
+  long generation=ClothingFitCache59.Store.ContactGeneration;
+  var binding=new Binding(slots,ear,placement,digest,neutral.Key,original.Digest,generation);
+  var style=pawn.story?.hairDef;
+  if(requests.TryGetValue(pawn,out var request)&&request.Session==ClothingWarmMenu59.ContactSession&&
+     request.Matches(binding,shell,head,mesh,style)){
+   key=request.Key;
+   if(request.Result is {} result){
+    if(result.Hit==null){requests.Remove(pawn);return DrawRead.LiveFit;}
+    if(result.Hit.TryGetTarget(out hit)){requests.Remove(pawn);route=result.Route;return DrawRead.Ready;}
+    request.Result=null; // Long offscreen: the bounded resident ring and then the GC released this hit.
+   }else if(request.WaitingForCapacity is not {} previous||ClothingWarmMenu59.ContactAdmission==previous){
+    return DrawRead.Pending;
+   }
+  }else{
+   if(request!=null)Discard(pawn,request);
+   request=null;
+   key=Address(digest,slots,neutral.Key,original,ear,placement);
+  }
+  hit=FindResident(key,generation);
+  if(hit!=null){
+   if(request!=null)requests.Remove(pawn);
+   route="resident";
+   return DrawRead.Ready;
+  }
+  if(request==null){request=new Request(binding,shell,head,mesh,style,key);requests.Add(pawn,request);}
+  request.Schedule(original);
+  return DrawRead.Pending;
  }
 }

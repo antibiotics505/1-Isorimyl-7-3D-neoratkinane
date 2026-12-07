@@ -107,7 +107,7 @@ static partial class HeadwearRuntime59 {
  }
  public static void Begin(FigureFrame f){
   activePawn=f.Pawn;activeSoftHair=null;active=null;activeShell=null;activeHead=null;activeShellSlots=0;activePlacement=Matrix4x4.identity;
-  if(f.HeadHidden)return;
+  if(f.HeadHidden){FinalShellHair59.RetireDrawRead(f.Pawn);return;}
   foreach(var item in Clothing59.RenderedApparel(f.Pawn)
    .Where(item=>CanSelectShell(item.def))
    .OrderByDescending(item=>item.def.apparel.layers.Max(layer=>layer.drawOrder)).ThenBy(item=>item.thingIDNumber)){
@@ -120,6 +120,7 @@ static partial class HeadwearRuntime59 {
    activeSoftHair=Clothing59.SoftHairFor(f.Pawn,item);active=profile;activeShell=shell;activeShellSlots=slots;
    break;
   }
+  FinalShellHair59.RetireDrawRead(f.Pawn,KeepHair?activeShell:null);
  }
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,Dictionary<(Part Head,ulong Slots),Matrix4x4>> placements=new();
  static Matrix4x4 activePlacement=Matrix4x4.identity;
@@ -176,19 +177,30 @@ static partial class HeadwearRuntime59 {
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,Dictionary<(Mesh,Matrix4x4,Part,ulong),Mesh>> shellHair=new();
 
  public static Mesh Hair(Pawn pawn,Mesh source){
-  if(activePawn!=pawn||!KeepHair)return source;
-  if(activeShell==null&&active?.Fit.rigidHelmet!=true)
-   return activeSoftHair?.ForSource(source)??(active==null?source:FitHair(active,source));
+  if(activePawn!=pawn)return source;
   var shell=activeShell;var head=activeHead;
-  if(shell==null||head==null)return source;
+  if(!KeepHair||shell==null||head==null){
+   FinalShellHair59.RetireDrawRead(pawn);
+   if(KeepHair&&shell==null&&active?.Fit.rigidHelmet!=true)
+    return activeSoftHair?.ForSource(source)??(active==null?source:FitHair(active,source));
+   return source;
+  }
   var binding=EarAssetCatalog.Requested?EarAssetCatalog.HairMatrix(pawn,Matrix4x4.identity):Matrix4x4.identity;
   var slotsOfShell=activeShellSlots;var key=(source,binding,head,slotsOfShell);
   var variants=shellHair.GetOrCreateValue(shell);
-  if(variants.TryGetValue(key,out var cached))return cached;
-  if(FinalShellHair59.TryRead(shell,slotsOfShell,source,head,binding,activePlacement,out var saved,out var original,out var address,out var route)){
-   var installed=saved.Install(source,original);if(!ReferenceEquals(installed,source))HairBuilds++;
-   FinalShellHair59.Mark(pawn,route,address,slotsOfShell,shell,head,source,installed);
-   return variants[key]=installed;
+  if(variants.TryGetValue(key,out var cached)){FinalShellHair59.RetireDrawRead(pawn);return cached;}
+  var read=FinalShellHair59.ReadForDraw(pawn,shell,slotsOfShell,source,head,binding,activePlacement,
+   out var saved,out var original,out var address,out var route);
+  if(read==FinalShellHair59.DrawRead.Pending)return source;
+  if(read==FinalShellHair59.DrawRead.Ready){
+   Mesh installed=null;
+   try{installed=saved.Install(source,original);}
+   catch(Exception error) when(error is not OutOfMemoryException){} // Install destroys its partial mesh. Use the live fit below.
+   if(installed!=null){
+    if(!ReferenceEquals(installed,source))HairBuilds++;
+    FinalShellHair59.Mark(pawn,route,address,slotsOfShell,shell,head,source,installed);
+    return variants[key]=installed;
+   }
   }
   var mounted=shell.basis.Select(activePlacement.MultiplyPoint3x4).ToArray();
   var slots=Enumerable.Range(0,source.subMeshCount).Select(source.GetIndices).ToArray();

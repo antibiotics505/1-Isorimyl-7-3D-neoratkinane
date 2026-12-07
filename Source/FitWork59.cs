@@ -172,7 +172,10 @@ public sealed class FitWork {
             foreach(var id in Listeners.Where(row=>row.Value.Warm).Select(row=>row.Key).ToArray()) Listeners.Remove(id);
         }
     }
-    static long nextExecutionId;
+    static long nextExecutionId, nextSession;
+    // The owner can abandon listeners on a load and can free capacity without delivering a given callback.
+    internal long Session { get; private set; }=Interlocked.Increment(ref nextSession);
+    internal long AdmissionRevision { get; private set; }
     readonly int owner=Environment.CurrentManagedThreadId;
     readonly FitStore store;
     readonly IFitKernel kernel;
@@ -253,6 +256,7 @@ public sealed class FitWork {
         var execution=active?.Id==subscription.ExecutionId?active:
             delivering?.Id==subscription.ExecutionId?delivering:pending.Find(row=>row.Id==subscription.ExecutionId);
         if(execution==null || !execution.Listeners.Remove(subscription.SubscriptionId)) return false;
+        AdmissionRevision++;
         if(!execution.HasInterest){
             if(execution==active) activeCancellation?.Cancel();
             else pending.Remove(execution);
@@ -262,6 +266,7 @@ public sealed class FitWork {
     public void CancelWarm() {
         OnOwner();
         warming=false;
+        AdmissionRevision++;
         foreach(var row in pending) row.DropWarm();
         pending.RemoveAll(row=>!row.HasInterest);
         delivering?.DropWarm();
@@ -273,6 +278,7 @@ public sealed class FitWork {
     public void SuspendAndCancel() {
         OnOwner();
         warming=false;
+        Session=Interlocked.Increment(ref nextSession);
         pending.Clear();
         delivering?.Listeners.Clear();
         if(active!=null){
@@ -302,6 +308,7 @@ public sealed class FitWork {
             }
             running=null;
             active=null;
+            AdmissionRevision++;
             activeCancellation.Dispose();
             activeCancellation=null;
             delivering=execution;

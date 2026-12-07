@@ -179,6 +179,9 @@ internal static class ClothingWarmMenu59 {
         if(work==null||catalog?.Ready!=true||clearing!=null)return WorkState.Unready;
         return work.SubscribeContact(key,capture,finish,out subscription);
     }
+    internal static long ContactSession=>work?.Session??0;
+    internal static (bool Ready,long Revision) ContactAdmission=>
+        (work!=null&&clearing==null&&catalog?.Ready==true,work?.AdmissionRevision??0);
     internal static WorkState EnqueueWarmContact(string key,Func<Func<CancellationToken,IFitInstallData>?> capture,
         Action<WorkResult> finish,out FitSubscription subscription) {
         subscription=default;
