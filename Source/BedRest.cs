@@ -13,6 +13,8 @@ static class BedRest {
   public Building_Bed Bed;public IntVec3 Cell;public Rot4 Facing;public int Slot,PlacedFrame=-1;public Vector3 Pillow,Origin,HeadOffset;public float Padding,Top,PillowTop,Sink,AppliedSink,HipGap,ShoulderGap,MouthGap;
   public Vector3 CoverEdge;public float CollarBase;
   public Matrix4x4 InputRoot,PosedRoot;public int PoseFrame=-1;
+  public bool Drawing,PatientPosePrepared,PatientBodyPublished;
+  public Rest Nested()=>(Rest)MemberwiseClone();
   public JobDriver Driver;public bool Sleeping;public int Started,LastTick;public float Roll,HeadLead;
  }
  static readonly ConditionalWeakTable<Pawn,Rest> states=new();
@@ -20,7 +22,18 @@ static class BedRest {
  static bool Ours(Pawn p)=>PlaybackMod.Ready&&Clothing59.Scoped(p)&&InBed(p)&&Clothing59.CanDraw(p);
  // Keep the native tessellated cover and its mattress/material sampling.
  // The host normally starts this mesh relative to its own head-only figure.
+ static void HookPatientDraw(){
+  try{
+  var people=AccessTools.Method(typeof(Api).Assembly.GetType("IsoRim.People"),"Draw",
+   new[]{typeof(Pawn),typeof(Vector3),typeof(bool)});
+   if(people?.ReturnType!=typeof(bool))return;
+   var harmony=new Harmony("rimmod.ratkin.bed.blanket");
+   harmony.Patch(people,prefix:new HarmonyMethod(typeof(BedRest),nameof(BeginNativeDraw)),
+    finalizer:new HarmonyMethod(typeof(BedRest),nameof(EndNativeDraw)));
+  }catch(Exception e){Log.Warning("[Ratkin3D] Patient contact hook unavailable: "+e.GetBaseException().Message);}
+ }
  internal static void HookBlanket(){
+  HookPatientDraw();
   var draw=AccessTools.Method(typeof(Api).Assembly.GetType("IsoRim.SleeperBlanket"),"Draw",
    new[]{typeof(Pawn),typeof(Building_Bed),typeof(Vector3),typeof(float),typeof(float),typeof(float)});
   if(draw==null)return;
@@ -69,6 +82,7 @@ static class BedRest {
  static Rest Resolve(Pawn p,Building_Bed bed,int slot){
   var s=states.GetOrCreateValue(p);
   if(s.Bed!=bed||s.Slot!=slot||s.Facing!=bed.Rotation||s.Cell!=bed.Position){
+   s.PatientBodyPublished=false;
    s.Bed=bed;s.Slot=slot;s.Cell=bed.Position;s.Facing=bed.Rotation;s.HeadOffset=Vector3.zero;
    s.Pillow=bed.GetSleepingSlotPos(slot).ToVector3Shifted();s.Sink=0;s.Top=Poses.FlatLyingHeight(bed,p);s.PillowTop=s.Top;
    s.Padding=Math.Clamp(Poses.FlatLyingHeight(bed,p)-Poses.SleeperHeight(p,bed),0,.15f);
@@ -130,7 +144,7 @@ static class BedRest {
   var shoulder=fit==null?neck:s.PosedRoot.MultiplyPoint3x4(DailyHands.BackOf(fit).Shoulder[2]);
   var axis=bed.Rotation.FacingCell.ToVector3();
   s.CoverEdge=s.Pillow+axis*Math.Max(Vector3.Dot(neck-s.Pillow,axis),Vector3.Dot((neck+shoulder)*.5f-s.Pillow,axis));
-  s.PoseFrame=Time.frameCount;
+  s.PoseFrame=Time.frameCount;s.PatientPosePrepared=true;
  }
  internal static bool BodyUnderCover(FigureFrame f)=>f.BodyShown||
   (f.Lying&&!f.Dead&&states.TryGetValue(f.Pawn,out var s)&&s.PoseFrame==Time.frameCount);
@@ -224,5 +238,40 @@ static class BedRest {
   return local*Matrix4x4.Translate(neck)*Matrix4x4.Rotate(Quaternion.AngleAxis(s.HeadLead,Vector3.up))*Matrix4x4.Translate(-neck);
  }
  internal static float AngleFor(Pawn pawn)=>states.TryGetValue(pawn,out var s)&&s.LastTick==Find.TickManager.TicksGame&&InBed(pawn)?s.Roll:0;
+internal static void BeginFigure(Pawn pawn){
+  if(states.TryGetValue(pawn,out var s)){s.PatientPosePrepared=false;s.PatientBodyPublished=false;}
+ }
+  static int SleepingSlot(Building_Bed bed,int? index)=>index??(bed.SleepingSlotsCount==1?0:-1);
+ internal static bool TryGetPatientBody(Pawn pawn,Building_Bed bed,int? index,out Matrix4x4 body){
+  int slot=SleepingSlot(bed,index);
+  if(slot>=0&&slot<bed.SleepingSlotsCount&&states.TryGetValue(pawn,out var s)&&s.PatientBodyPublished
+     &&s.Bed==bed&&s.Slot==slot&&s.Cell==bed.Position&&s.Facing==bed.Rotation&&Ours(pawn)&&PlaybackMod.TryGetBodyFrame(pawn,out _)){
+   body=s.PosedRoot;return true;
+  }
+  body=default;return false;
+ }
+ internal static void PublishPatientBody(Pawn pawn,Matrix4x4 body){
+  if(states.TryGetValue(pawn,out var s)&&s.Drawing&&s.PatientPosePrepared&&s.PoseFrame==Time.frameCount&&s.PosedRoot.Equals(body))
+   s.PatientBodyPublished=true;
+ }
+  readonly record struct DrawScope(Rest Active,Rest Outer);
+ static void BeginNativeDraw(Pawn __0,out DrawScope __state){
+  __state=default;
+  if(__0==null)return;
+  if(!states.TryGetValue(__0,out var s)){
+   if(!InBed(__0)||!PlaybackMod.InScope(__0))return;
+   s=states.GetOrCreateValue(__0);
+  }
+  var outer=s.Drawing?s:null;
+  if(outer!=null){
+   // Only recursive draws of this sleeper need a copy. Restore the parent's
+   // pillow, roll and measurements together when the nested call unwinds.
+   s=s.Nested();states.AddOrUpdate(__0,s);
+  }
+  __state=new(s,outer);s.Drawing=true;BeginFigure(__0);
+ }
+ static void EndNativeDraw(Pawn __0,DrawScope __state){
+  if(__state.Outer!=null)states.AddOrUpdate(__0,__state.Outer);
+  else if(__state.Active!=null)__state.Active.Drawing=false;
+ }
 }
-

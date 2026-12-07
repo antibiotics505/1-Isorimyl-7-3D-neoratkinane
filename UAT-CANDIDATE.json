@@ -2,11 +2,11 @@
   "channel": "uat",
   "gameVersion": "1.7",
   "scope": "source-review-snapshot",
-  "pairReceiptSha256": "1AA574BCCD65B65CAD7DCE3CD0DADF9E3ABF9550A14699EAEB213BD6EB3AE007",
+  "pairReceiptSha256": "F96B2B55C086766905469863F9BA6E74C23D913BE4B2F49E4F8D97F192931173",
   "packages": {
     "ratkin": {
-      "manifestSha256": "B1165691AB2B4947B5EC63BD0553872D7D9570768566DE037E824EA2F02E3E77",
-      "dllSha256": "6F35A2B632E5D590B7AF389B887C983858D554702A9E50EBF03818E58144ACA7"
+      "manifestSha256": "858D518B0B972119CE3F036BF5B3401B200CB68F48CF5CBCD3856FCA61B497C7",
+      "dllSha256": "E6182E5CF6B7CA6FD4EB6D3D893F833FB9C4B1FCFE20FD5640714D0C8520C73C"
     },
     "stereoisomer": {
       "manifestSha256": "9D4FD992CB3C3460E52EF7D3AA4C516B6B878AFFBE64710E092ADC9B9CBD3977",
@@ -18,5 +18,5 @@
   "excludes": "Game assemblies, mod assets, private build inputs, installable artifacts and QA fixtures.",
   "reproduciblePackageFromThisCheckout": false,
   "productionRelease": false,
-  "validation": "Exact Windows dual-Iso pair verified ordinary pickup and drop, plus immediate release on paused cancellation on the first draw. This narrow update does not resolve long-save timing or authorize production release."
+  "validation": "Windows dual-Iso pair verified the paused TendPatient first-frame hand pose uses the current patient bed, not the stale pose from the previous bed. Final mesh pixels and the separate feeding action were not observed in this test. The previously integrated paused haul cancellation remains unchanged."
 }
