@@ -85,8 +85,7 @@ public static partial class WeaponEquipment59 {
  }
  static bool CustomGroundBefore(Thing __instance,Vector3 __0){
   if(!__instance.Spawned||!groundDispatch.Contains(__instance.def))return true;
-  var at=new Vector3(__0.x,Forms.BaseUnder(__instance,true),__0.z);
-  return !DrawGroundWeapon(__instance,at,0,1);
+  return !DrawGroundWeaponAt(__instance,__0,0,1,useGroundHeight:true);
  }
  static bool GroundPartReady(LoadedPart p){
   if(p?.Mesh?.mesh==null||p.Mesh.basis==null||p.Surfaces==null||p.Outline==null||p.HiddenAttachedSlots==null
@@ -99,9 +98,12 @@ public static partial class WeaponEquipment59 {
   }
   return visible;
  }
- internal static bool DrawGroundWeapon(Thing item,Vector3 bottom,float yaw,float scale){
+ internal static bool DrawGroundWeapon(Thing item,Vector3 bottom,float yaw,float scale)
+  =>DrawGroundWeaponAt(item,bottom,yaw,scale,useGroundHeight:false);
+ static bool DrawGroundWeaponAt(Thing item,Vector3 bottom,float yaw,float scale,bool useGroundHeight){
   if(item==null||!PlaybackMod.Ready||!PlaybackMod.Enabled||!Api.Dev.View3DActive
    ||!float.IsFinite(yaw)||!float.IsFinite(scale)||scale<=0||outline==null)return false;
+  if(useGroundHeight)bottom.y=Forms.BaseUnder(item,true);
   if(!groundAssets.TryGetValue(item.def,out var asset)){
    if(!modernEquipped||!groundDispatch.Contains(item.def)||!GroundEligible(item.def))return false;
    var standIn=ForWeapon(null,item);
