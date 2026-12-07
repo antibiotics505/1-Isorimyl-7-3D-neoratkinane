@@ -236,6 +236,7 @@ internal static class ClothingWarmMenu59 {
         lastGame?.TryGetTarget(out prior);
         if(wasPlaying==playing&&ReferenceEquals(prior,game))return;
         wasPlaying=playing;
+        if(playing)store?.StopContactScan();
         lastGame=game==null?null:new System.WeakReference<Game>(game);
         EndMenuWork();
         AutomaticClothingFit59.ClearFittedParts();
