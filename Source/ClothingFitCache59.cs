@@ -16,22 +16,34 @@ static class ClothingFitCache59 {
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,string> fingerprints=new();
  public static string Fingerprint(Part part){
   if(fingerprints.TryGetValue(part,out var hash))return hash;
-  // Buffer small scalar writes. Large packed vector and index spans go straight
-  // into the incremental hash instead of materializing the whole fingerprint wire.
-  using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-  using var stream=new BufferedStream(new HashSink(digest));
-  using var writer=new BinaryWriter(stream,Encoding.UTF8,true);
-  writer.Write(part.anchor);writer.Write(part.basis.Length);
-  FingerprintVectors(writer,part.basis);FingerprintVectors(writer,part.normals);
-  foreach(var uv in part.mesh.uv){writer.Write(uv.x);writer.Write(uv.y);}
-  foreach(var uv in part.mesh.uv2){writer.Write(uv.x);writer.Write(uv.y);}
-  writer.Write(part.mesh.subMeshCount);
+  using var fingerprint=new PartFingerprint(part.anchor,part.basis,part.normals,part.mesh.uv,part.mesh.uv2,part.mesh.subMeshCount);
   var indices=new List<int>();
-  for(int s=0;s<part.mesh.subMeshCount;s++){writer.Write(part.materialIds[s]);part.mesh.GetTriangles(indices,s);writer.Write(indices.Count);
-   if(BitConverter.IsLittleEndian)writer.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(indices)));
+  for(int s=0;s<part.mesh.subMeshCount;s++){
+   part.mesh.GetTriangles(indices,s);
+   fingerprint.AddSlot(part.materialIds[s],CollectionsMarshal.AsSpan(indices));
+  }
+  return PublishFingerprint(part,fingerprint.Finish());
+ }
+ internal static string PublishFingerprint(Part part,string value)=>fingerprints.GetValue(part,_=>value);
+ // This writer defines the same wire for live capture and detached idle preparation.
+ internal sealed class PartFingerprint:IDisposable {
+  readonly IncrementalHash digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+  readonly BinaryWriter writer;
+  public PartFingerprint(string anchor,Vector3[] basis,Vector3[] normals,Vector2[] uv,Vector2[] detail,int slots){
+   writer=new BinaryWriter(new BufferedStream(new HashSink(digest)),Encoding.UTF8);
+   writer.Write(anchor);writer.Write(basis.Length);
+   FingerprintVectors(writer,basis);FingerprintVectors(writer,normals);
+   foreach(var v in uv){writer.Write(v.x);writer.Write(v.y);}
+   foreach(var v in detail){writer.Write(v.x);writer.Write(v.y);}
+   writer.Write(slots);
+  }
+  public void AddSlot(int material,ReadOnlySpan<int> indices){
+   writer.Write(material);writer.Write(indices.Length);
+   if(BitConverter.IsLittleEndian)writer.Write(MemoryMarshal.AsBytes(indices));
    else foreach(int index in indices)writer.Write(index);
   }
-  writer.Flush();hash=Convert.ToHexString(digest.GetHashAndReset());fingerprints.Add(part,hash);return hash;
+  public string Finish(){writer.Flush();return Convert.ToHexString(digest.GetHashAndReset());}
+  public void Dispose(){writer.Dispose();digest.Dispose();}
  }
  // BufferedStream forwards large spans to this overload. No TransformBlock
  // destination or per-thread pooled buffer proportional to vertex count is needed.

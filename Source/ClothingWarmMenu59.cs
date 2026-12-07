@@ -311,6 +311,7 @@ internal static class ClothingWarmMenu59 {
             clearCancellation=null;
         }
         if(work==null||catalog?.Ready!=true) return;
+        AutomaticClothingFit59.PumpPanelInputs(AtMenu&&!warmActive&&!LongEventHandler.AnyEventNowOrWaiting);
         TickReceipts();
         if(warmActive && !AtMenu) EndMenuWork();
         work.Pump();

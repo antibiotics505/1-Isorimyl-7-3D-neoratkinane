@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using RatkinFacePlaybackTest.ClothingCache;
 using UnityEngine;
@@ -18,8 +19,18 @@ static partial class AutomaticClothingFit59 {
     }
     static Geometry Capture(Part part) {
         Owner();
-        return captured.GetValue(part,p=>new(p.basis.Select(PanelFitKernel59.ToNumber),p.normals.Select(PanelFitKernel59.ToNumber),
-            p.Topology.SelectMany(slot=>slot),ClothingFitCache59.Fingerprint(p)));
+        return captured.GetValue(part,p=>MakeGeometry(p.basis,p.normals,p.Topology,ClothingFitCache59.Fingerprint(p)));
+    }
+    // Each array below is newly allocated and exclusively owned by the immutable result.
+    static Geometry MakeGeometry(Vector3[] basis,Vector3[] normals,int[][] slots,string fingerprint){
+        static ImmutableArray<System.Numerics.Vector3> Vectors(Vector3[] input){
+            var values=new System.Numerics.Vector3[input.Length];
+            for(int i=0;i<input.Length;i++)values[i]=PanelFitKernel59.ToNumber(input[i]);
+            return ImmutableCollectionsMarshal.AsImmutableArray(values);
+        }
+        var indices=new int[slots.Sum(s=>s.Length)];int offset=0;
+        foreach(var slot in slots){slot.CopyTo(indices,offset);offset+=slot.Length;}
+        return new Geometry(Vectors(basis),Vectors(normals),ImmutableCollectionsMarshal.AsImmutableArray(indices),fingerprint);
     }
     static bool SamePanelLayout(Part candidate,Part reference) =>
         ReferenceEquals(candidate,reference)||candidate.SameImmutableTopology(reference)&&candidate.mesh.uv2.SequenceEqual(reference.mesh.uv2);
@@ -33,13 +44,14 @@ static partial class AutomaticClothingFit59 {
         var key=(def,shape,variant,covered);
         if(!serialized.TryGetValue(key,out var decisions)) {
             var p=profiles[def];
-            var policy=new PanelFitKernel59.Policy(def,variant,covered,p.maxMove,ids,p.panels,p.joint);
-            decisions=JsonSerializer.Serialize(policy);serialized[key]=decisions;
+            decisions=JsonSerializer.Serialize(PanelPolicy(def,variant,covered,p,ids));serialized[key]=decisions;
         }
         input=new(PanelFitKernel59.Revision,typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId.ToString(),
             decisions,outfit,Capture(source),Capture(body),lower.Select(Capture).ToImmutableArray());
         return true;
     }
+    static PanelFitKernel59.Policy PanelPolicy(string def,string variant,bool covered,Profile p,int[] ids)=>
+        new(def,variant,covered,p.maxMove,ids,p.panels,p.joint);
     internal static bool TryInstalledPanel(string key,out Result fit)=>fittedPanels.TryGetValue(key,out fit);
     static Result QueuePanelFit(FitInput request,string def,Part source,Action changed) {
         Owner();

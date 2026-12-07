@@ -41,6 +41,7 @@ static partial class AutomaticClothingFit59 {
  static readonly Dictionary<Part,GarmentEnvelope59> envelopes=new();
  static readonly Dictionary<string,Result> cache=new();
  public static void Remove(string def){
+  ResetInputSeeds(def);
   profiles.Remove(def);
   foreach(var key in sources.Keys.Where(k=>k.Item1==def).ToArray()){sources.Remove(key);labels.Remove(key);downed.Remove(key);incompatibleDownedLayout.Remove(key);profileKeys.Remove(key);}
  }
