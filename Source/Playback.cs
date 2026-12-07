@@ -371,7 +371,9 @@ public partial class PlaybackMod:Mod {
    hairProperties.SetVector("_HairTone",new Vector4(hc.r,hc.g,hc.b,1));
    browProperties.SetVector("_HairTone",new Vector4(bc.r,bc.g,bc.b,1));
    hairOutlineProperties.SetColor("_Color",new Color(.02f+hc.r*.22f,.015f+hc.g*.22f,.015f+hc.b*.22f,1));
-   var focus=(body*head).MultiplyPoint3x4(new Vector3(0,.91f,0));
+   var headWorld=body*head;
+   var focusMatrix=headWorld;
+   var focus=focusMatrix.MultiplyPoint3x4(new Vector3(0,.91f,0));
    var emoteAnchor=focus;RatkinEmotes.BeginHead(face);focus.y*=Api.HeightSquash;FaceFocus[f.Pawn.thingIDNumber]=focus;if(f.Lying)BedRest.MeasureHead(f.Pawn,focus,body,head);
    f.Hide(FigureParts.Head|FigureParts.Face|FigureParts.Hair|FigureParts.Beard|FigureParts.Headgear|FigureParts.EyeWear|FigureParts.MouthWear|FigureParts.Body|FigureParts.Clothes|FigureParts.Gear|FigureParts.Legs|FigureParts.Shield|FigureParts.Addons);
    if(f.Lying&&recorded)BedRest.PublishPatientBody(f.Pawn,body);
@@ -402,7 +404,7 @@ public partial class PlaybackMod:Mod {
     // The exported model is already assembled in one feet-origin space. API 25
     // Head includes HAR's fit for IsoRim's own head, which would fit it a second time.
     // Shared neck pose keeps the face, hair, ears and headgear assembled.
-    var matrix=p.anchor=="head"?body*head:body;
+    var matrix=p.anchor=="head"?headWorld:body;
     var drawMesh=p.anchor=="body"&&!f.BodyShown?BedRest.CollarMesh(f.Pawn,p):p.mesh;
     if(drawMesh==null)continue;
     if(face!=null&&p.module.Owner.slot=="effects"){FaceEffects47.Draw(p,face,matrix,materials);continue;}
@@ -421,7 +423,7 @@ public partial class PlaybackMod:Mod {
      float hairPixel=2f*Find.CameraDriver.RootSize/Math.Max(1,Screen.height);
      hairSilhouette.SetFloat("_Width",Mathf.Clamp(hairPixel*HairOutlinePixels,.0023f,HairOutlineMaxWidth)*OutlineScale);
      if(HairAssetCatalog.Ready){
-      var motion=HairMotionRuntime.Figure(f,body*head);
+      var motion=HairMotionRuntime.Figure(f,headWorld);
       if(HairAssetCatalog.DrawMotion(f.Pawn,matrix,hairSilhouette,hairOutlineProperties,ShowCharacterOutline,motion,head*fit))continue;
      }else if(HairMaterialPilot.Draw(f.Pawn,matrix,hairSilhouette,hairOutlineProperties,ShowCharacterOutline))continue;
     }
