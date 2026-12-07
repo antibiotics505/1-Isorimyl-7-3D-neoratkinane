@@ -311,9 +311,9 @@ static partial class Clothing59 {
             bool settle=lining;
             var identity=StrapPreparation.InMemoryContactKey(placed,support,flexible);
             return ClothingWarmMenu59.EnqueueWarmContact((settle?"lining/":"")+identity,()=>{
-                if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,disk);
+                if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,disk,key);
                 var snapshot=CapeCollarCoverage59.CaptureStrapInput(placed,support,flexible);
-                return token=>CapeCollarCoverage59.ResolveStrap(snapshot,disk,token);
+                return token=>CapeCollarCoverage59.ResolveStrap(snapshot,disk,token,key);
             },result=>{
                 if(result.Install is CapeCollarCoverage59.StrapSolution {Durable:true} ready)
                     result=result with {State=ready.DiskHit?WorkState.Disk:WorkState.Solved};

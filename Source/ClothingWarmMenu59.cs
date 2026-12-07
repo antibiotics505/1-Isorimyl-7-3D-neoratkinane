@@ -136,6 +136,7 @@ internal static class ClothingWarmMenu59 {
     static void DidQueueLoad(IDisposable? __state, bool __runOriginal) {
         if(__state == null || !__runOriginal) return;
         loadQueued = true;
+        store?.StopContactScan();
         EndMenuWork();
     }
     static void LeaveLoadQueue(ref IDisposable? __state) {
@@ -153,6 +154,7 @@ internal static class ClothingWarmMenu59 {
         catalog=liveCatalog;
         store=ClothingFitCache59.Store;
         work=new FitWork(store,sharedKernel);
+        store.StartContactReadAhead();
     }
     // Return a cheap status to the render owner. Do not use old temporary geometry
     // as a completed fit. Commit accepted geometry on the existing renderer path.

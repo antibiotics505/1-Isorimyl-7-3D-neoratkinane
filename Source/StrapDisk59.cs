@@ -93,22 +93,24 @@ static partial class CapeCollarCoverage59 {
   }
  }
  static bool StrapDiskLayout=>BitConverter.IsLittleEndian&&Unsafe.SizeOf<Vector3>()==12;
- static StrapSolution ReadStrap(StrapInput input,FitStore store,CancellationToken token,out string key,out long epoch){
+ static StrapSolution ReadStrap(StrapInput input,FitStore store,CancellationToken token,out string key,out long epoch,bool useResident=false){
   token.ThrowIfCancellationRequested();
   key=null;epoch=-1;
   if(!StrapDiskLayout)return null;
   key=StrapDiskKey(input);
-  var bytes=store.ReadContact(key,input.Basis.Length,out epoch);
+  var bytes=useResident?store.ReadRuntimeContact(key,input.Basis.Length,out epoch):store.ReadContact(key,input.Basis.Length,out epoch);
   token.ThrowIfCancellationRequested();
   return bytes==null?null:new StrapSolution(input.Basis.Length,bytes);
  }
- internal static StrapSolution ResolveStrap(StrapInput input,FitStore store,CancellationToken token){
-  var hit=ReadStrap(input,store,token,out var key,out long epoch);
-  if(hit!=null)return hit;
-  var solved=SolveStrap(input,token);
+ internal static StrapSolution ResolveStrap(StrapInput input,FitStore store,CancellationToken token,OutfitKey? menuOutfit=null,bool useResident=false){
+  var result=ReadStrap(input,store,token,out var key,out long epoch,useResident);
+  if(result==null){
+   result=SolveStrap(input,token);
+   token.ThrowIfCancellationRequested();
+   result.Persist(store,key,epoch,input.Basis.Length,token);
+  }
+  if(menuOutfit is {} outfit&&result.Durable)store.RememberContactHint(outfit,key,input.Basis.Length,false,epoch,token);
   token.ThrowIfCancellationRequested();
-  solved.Persist(store,key,epoch,input.Basis.Length,token);
-  token.ThrowIfCancellationRequested();
-  return solved;
+  return result;
  }
 }

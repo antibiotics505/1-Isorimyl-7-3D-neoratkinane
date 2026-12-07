@@ -152,6 +152,8 @@ public sealed partial class FitStore {
             if(KeyValid(Path.GetFileNameWithoutExtension(file.Name)) && (file.Attributes&FileAttributes.ReparsePoint)==0)
                 yield return file;
         }
+        foreach(var hint in directory.EnumerateFiles("*.fit-hints"))
+            if(HintFileName(hint))yield return hint;
         var cursor=new FileInfo(Path.Combine(root,"warm-cursor.v1"));
         if(cursor.Exists && (cursor.Attributes&FileAttributes.ReparsePoint)==0)yield return cursor;
     }

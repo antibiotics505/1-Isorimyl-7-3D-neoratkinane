@@ -39,14 +39,14 @@ static partial class CapeCollarCoverage59 {
  internal sealed partial class StrapSolution {
   LiningResult preparedLining;
   internal void PrepareLining(StrapInput input,FitStore store,CancellationToken token){
-   if(positions!=null)preparedLining=ResolveLining(new LiningInput(input.Outer,positions,input.KnownStrap),store,token);
+   if(positions!=null)preparedLining=ResolveLining(new LiningInput(input.Outer,positions,input.KnownStrap),store,token,useResident:true);
   }
   internal void InstallPreparedLining(Part source,Part raw){
    if(!ReferenceEquals(source,raw))preparedLining?.Install(source,raw);
   }
  }
  internal static StrapSolution ResolveWearStrap(StrapInput input,FitStore store,CancellationToken token){
-  var raw=ResolveStrap(input,store,token);
+  var raw=ResolveStrap(input,store,token,useResident:true);
   raw.PrepareLining(input,store,token);
   token.ThrowIfCancellationRequested();
   return raw;
@@ -58,32 +58,37 @@ static partial class CapeCollarCoverage59 {
   internal Part Install(Part source,Part fitted)=>fittedLinings.GetOrCreateValue(source).GetValue(fitted,
    part=>points==null?part:new Part(part,points,part.normals,part.mesh.name+"_LiningInside"));
  }
- static LiningResult LoadLining(LiningInput input,FitStore store,out long epoch){
+ static LiningResult LoadLining(LiningInput input,FitStore store,out long epoch,bool useResident=false){
   epoch=-1;
   if(!StrapDiskLayout)return null;
-  var packed=store.ReadContact(input.Key.Value,input.Fitted.Length,out epoch,positionsOnly:true);
+  var packed=useResident?store.ReadRuntimeContact(input.Key.Value,input.Fitted.Length,out epoch,positionsOnly:true):
+   store.ReadContact(input.Key.Value,input.Fitted.Length,out epoch,positionsOnly:true);
   return packed==null?null:new LiningResult(packed.Length==0?null:MemoryMarshal.Cast<byte,Vector3>(packed.AsSpan()).ToArray(),true,true);
  }
- internal static Func<CancellationToken,IFitInstallData> PrepareStrapLining(Part source,Part fitted,FitStore store){
+ internal static Func<CancellationToken,IFitInstallData> PrepareStrapLining(Part source,Part fitted,FitStore store,OutfitKey? menuOutfit=null){
   var input=CaptureLining(source,fitted);
-  return token=>ResolveLining(input,store,token);
+  return token=>ResolveLining(input,store,token,menuOutfit);
  }
- static LiningResult ResolveLining(LiningInput input,FitStore store,CancellationToken token){
+ static LiningResult ResolveLining(LiningInput input,FitStore store,CancellationToken token,OutfitKey? menuOutfit=null,bool useResident=false){
   token.ThrowIfCancellationRequested();
-  var hit=LoadLining(input,store,out long epoch);
+  var hit=LoadLining(input,store,out long epoch,useResident);
   token.ThrowIfCancellationRequested();
-  if(hit!=null)return hit;
+  if(hit!=null){
+   if(menuOutfit is {} warm)store.RememberContactHint(warm,input.Key.Value,input.Fitted.Length,true,epoch,token);
+   return hit;
+  }
   var geometry=input.Known??new GarmentTopology59.Geometry(input.Source.Basis,input.Source.Triangles);
   var points=LiningPositions(input.Source.Basis,input.Source.Normals,input.Fitted,geometry,new Recess(geometry,token),token);
   token.ThrowIfCancellationRequested();
   bool durable=epoch>=0&&store.WriteContact(input.Key.Value,epoch,input.Fitted.Length,
     points==null?Array.Empty<byte>():MemoryMarshal.AsBytes(points.AsSpan()).ToArray(),token,positionsOnly:true);
+  if(durable&&menuOutfit is {} outfit)store.RememberContactHint(outfit,input.Key.Value,input.Fitted.Length,true,epoch,token);
   return new LiningResult(points,false,durable);
  }
  internal static Part ReadStrapLining(Part source,Part fitted){
   if(ReferenceEquals(source,fitted)||source.basis.Length!=fitted.basis.Length)return fitted;
   if(fittedLinings.TryGetValue(source,out var results)&&results.TryGetValue(fitted,out var known))return known;
-  var hit=LoadLining(CaptureLining(source,fitted),ClothingFitCache59.Store,out _);
+  var hit=LoadLining(CaptureLining(source,fitted),ClothingFitCache59.Store,out _,useResident:true);
   return hit?.Install(source,fitted)??KeepLiningInside(source,fitted);
  }
 }

@@ -260,6 +260,7 @@ public sealed partial class FitStore {
             RandomNumberGenerator.Fill(nonce);
             next=(BitConverter.ToInt64(nonce)&long.MaxValue) | (1L<<62);
         }while(next==previous);
+        StopContactReadAhead();
         Atomic(epochPath,f=>f.Write(Encoding.UTF8.GetBytes(next.ToString(CultureInfo.InvariantCulture))),token);
         EpochCommits++;Interlocked.Exchange(ref pauseUntil,0);int count=0;
         int remaining=0;

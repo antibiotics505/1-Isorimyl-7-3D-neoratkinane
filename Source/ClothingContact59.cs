@@ -2596,7 +2596,7 @@ static partial class CapeCollarCoverage59 {
    if(!retainFreeEdges){
     // Even a first draw without a Wear subscriber must be able to use a menu record.
     var input=CaptureStrapInput(strap,support,flexible);
-    var hit=ReadStrap(input,ClothingFitCache59.Store,default,out _,out _);
+    var hit=ReadStrap(input,ClothingFitCache59.Store,default,out _,out _,useResident:true);
     if(hit!=null)return hit.Install(strap,support,flexible);
    }
    variants[key]=result=FitStrapSurfaces(strap,new[]{support},flexible,retainFreeEdges);
