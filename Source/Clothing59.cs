@@ -267,27 +267,30 @@ static partial class Clothing59 {
   if(!Scoped(p)||p.apparel==null)return;
   var worn=new List<Apparel>(p.apparel.WornApparel);string shape=BodyProfile53.Read(p).Shape;
   var baseBody=CurrentOutfitBody(p);
-  void Prepare(StrapPreparation contact){
-   var rejected=SharedApparel.ResolveSlots(p,worn);
-   var survivors=SlotSurvivors(worn,rejected);
-   var visible=ApparelVisibility59.Resolve(survivors).Visible;
-   if(!visible.All(a=>MissingReason(p,a,shape)==null))return;
-   if(contact!=null&&(visible.Count<2||!visible.Any(a=>IsWornAttachment(a))))contact=null;
-   if(finalOnly&&contact==null)return;
-   var state=new Outfit{PreparingStrap=contact};
-   if(contact!=null)state.PrivateFitChanged=()=>{
-    if(outfits.TryGetValue(p,out var displayed))displayed.Source=null;
-    contact.PanelChanged();
-   };
-   Build(p,visible,survivors,shape,baseBody,state);
-  }
+  // Freeze the native transition's inventories now. Delay ticks only submit
+  // the plan. The owner advances one assembly continuation at a time.
+  var transitions=new List<List<Apparel>>();
   if(wear){
-   // Native Wear drops incompatible garments in reverse worn order during its
-   // delay. Warm those intermediate outfits as well as the final one.
-   for(int i=worn.Count-1;i>=0;i--)if(!ApparelUtility.CanWearTogether(target.def,worn[i].def,p.RaceProps.body)){worn.RemoveAt(i);if(!finalOnly)Prepare(null);}
+   for(int i=worn.Count-1;i>=0;i--)if(!ApparelUtility.CanWearTogether(target.def,worn[i].def,p.RaceProps.body)){
+    worn.RemoveAt(i);
+    if(!finalOnly)transitions.Add(new List<Apparel>(worn));
+   }
    worn.Add(target);
   }else worn.Remove(target);
-  Prepare(preparation);
+  transitions.Add(worn);
+  if(preparation!=null){preparation.Start(Run().GetEnumerator());return;}
+  foreach(var step in Run()){}
+
+  IEnumerable<ClothingCache.FitInput> Run(){
+   foreach(var inventory in transitions){
+    var rejected=SharedApparel.ResolveSlots(p,inventory);
+    var survivors=SlotSurvivors(inventory,rejected);
+    var visible=ApparelVisibility59.Resolve(survivors).Visible;
+    if(!visible.All(a=>MissingReason(p,a,shape)==null))continue;
+    var state=new Outfit{PreparingStrap=preparation};
+    foreach(var request in Assemble(p,visible,survivors,shape,baseBody,state,null))yield return request;
+   }
+  }
  }
  static bool OpaqueCloth(string material)=>material is null or "cloth" or "lined-cloth" or "winter-cloth" or "rough-cloth" or "ribbon-cloth";
  static GarmentEnvelope59 TailEnvelope(Part part,bool? covered,GarmentSurface59.Definition[] surfaces,bool rearBarrier=false){
@@ -364,11 +367,12 @@ static partial class Clothing59 {
    below.Part.mesh.bounds.Intersects(outer.Part.mesh.bounds);
  }
  static void Build(Pawn p,List<Apparel> worn,IReadOnlyList<Apparel> inventory,string shape,Part baseBody,Outfit state){
-   // A native build never yields. Only the menu supplies a continuation.
+   // Actual draw assembly runs to completion. Preparation has its own iterator.
    foreach(var request in Assemble(p,worn,inventory,shape,baseBody,state,null)){}
  }
  static IEnumerable<ClothingCache.FitInput> Assemble(Pawn p,List<Apparel> worn,IReadOnlyList<Apparel> inventory,
     string shape,Part baseBody,Outfit state,WarmLayers menu){
+   var preparing=state.PreparingStrap;
    foreach(var old in state.Items)old.VeilMotion?.Release();
    var selection=menu?.Selection??new FitSelection(shape,worn.Select(a=>state.Replacements.GetValueOrDefault(a,a.def.defName)).ToArray(),
     worn.Select(a=>a.def).ToArray(),worn.Select(state.Replacements.ContainsKey).ToArray(),baseBody,state.Box==null);
@@ -410,6 +414,7 @@ static partial class Clothing59 {
      ApparelVisibility59.VisibleIds(inventory.Select(a=>a.def.defName).ToArray()).SequenceEqual(selection.Rows.Select(r=>r.Name)));
    var fitOutfit=menu?.Key??ClothingCache.OutfitKey.Canonical(shape,inventory.Select(a=>a.def.defName));
    foreach(var pendingRow in selection.Ordered){
+    if(preparing!=null)yield return null;
     var row=pendingRow;
     int i=row.Index;
     if(selection.SelectFromSolvedLower&&row.Asset.FitBases.Length>0&&!Replaced(items[i])){
@@ -445,7 +450,7 @@ static partial class Clothing59 {
      var selectedSource=item.AutoFitSource?item.Part:null;
      Func<ClothingCache.FitReceipt> receipt=track?()=>selection.Receipt(fitOutfit,row):null;
      AutomaticClothingFit59.Result fit;
-     if(menu==null){
+     if(menu==null&&preparing==null){
       fit=AutomaticClothingFit59.Fit(def,shape,body,solverSupports,selectedSource,item.CoveredTailRoot,fitOutfit,item.FitBasisId,
        state.PrivateFitChanged??(()=>{if(outfits.TryGetValue(p,out var displayed))displayed.Source=null;}),receipt);
      }else{
@@ -453,19 +458,20 @@ static partial class Clothing59 {
       bool covered=item.CoveredTailRoot??AutomaticClothingFit59.Constraints(def).coveredTailRoot;
       if(AutomaticClothingFit59.TryCreatePanelInput(def,shape,body,solverSupports,source,covered,fitOutfit,item.FitBasisId,out var input)){
        input=input with {Receipt=receipt?.Invoke()};
-       yield return input;
-       fit=AutomaticClothingFit59.InstallPanelFit(input,def,source,menu.Previous);
+       if(preparing==null||!AutomaticClothingFit59.TryInstalledPanel(input.Key,out fit)){
+        yield return input;
+        fit=AutomaticClothingFit59.InstallPanelFit(input,def,source,menu?.Previous??preparing.Previous);
+       }
       }else{
        fit=AutomaticClothingFit59.Fit(def,shape,body,solverSupports,selectedSource,item.CoveredTailRoot,fitOutfit,item.FitBasisId,null,receipt);
-       if(fit.Pass)menu.VerifySheet(def,fit,source,receipt?.Invoke());
+       if(fit.Pass)menu?.VerifySheet(def,fit,source,receipt?.Invoke());
       }
-      if(!fit.Pass){menu.RejectAssembly();yield break;}
+      if(!fit.Pass){menu?.RejectAssembly();yield break;}
      }
      if(fit.Pending){
       state.WaitingForFit=true;
       if(fit.Retry){
        state.RetryAfter=Time.frameCount+30;
-       state.PreparingStrap?.PanelChanged(30);
       }
       break;
      }
@@ -508,6 +514,7 @@ static partial class Clothing59 {
       IsRigidFit(items[index])&&CanContactInLayerOrder(items[index],item)&&
       !Replaced(items[index]));
      foreach(int supportIndex in clothingSupports){
+      if(preparing!=null)yield return null;
       var inner=items[supportIndex];
       if(mountedOverArmor&&!IsRigidFit(inner))continue;
       var innerSlots=inner.SurfaceDefinitions?.Select(surface=>OpaqueCloth(surface.material)&&surface.opacity==1).ToArray();
@@ -536,13 +543,15 @@ static partial class Clothing59 {
            menu.Stage(covering,innerSource,softCover);
            yield return null;
            covering=menu.InstallContact();
-          }else{
-           if(state.PreparingStrap!=null&&!CapeCollarCoverage59.TryGetStrap(covering,innerSource,softCover,out _)){
-            state.PreparingStrap.Stage(covering,innerSource,softCover);
-            yield break;
+          }else if(preparing!=null){
+           var placed=covering;
+           if(CapeCollarCoverage59.TryGetStrap(placed,innerSource,softCover,out var known))covering=known;
+           else{
+            preparing.Stage(placed,innerSource,softCover);
+            yield return null;
+            covering=preparing.InstallContact();
            }
-           covering=CapeCollarCoverage59.FitExternalStrap(covering,innerSource,softCover);
-          }
+          }else covering=CapeCollarCoverage59.FitExternalStrap(covering,innerSource,softCover);
          }
         }
        if(ReferenceEquals(covering,outerSource))continue;
@@ -550,6 +559,13 @@ static partial class Clothing59 {
         menu.StageLining(outerSource,covering);
         yield return null;
         covering=menu.InstallContact();
+       }else if(attachmentOnArmor&&preparing!=null){
+        if(CapeCollarCoverage59.TryGetLining(outerSource,covering,out var knownLining))covering=knownLining;
+        else{
+         preparing.StageLining(outerSource,covering);
+         yield return null;
+         covering=preparing.InstallContact();
+        }
        }else covering=attachmentOnArmor?CapeCollarCoverage59.ReadStrapLining(outerSource,covering):
         CapeCollarCoverage59.KeepLiningInside(outerSource,covering);
        item.Part=covering;
@@ -630,7 +646,7 @@ static partial class Clothing59 {
     }
     if(row.Supports(item.Part)){lower.Add(item.Part);if(item.Part?.anchor=="body")clothingSupports?.Add(i);}
    }
-   if(menu!=null||state.PreparingStrap?.PrefixOnly==true)yield break;
+   if(menu!=null||preparing!=null)yield break;
    foreach(var row in selection.Rows)if(row.Generic&&items[row.Index].Part!=null&&items[row.Index].Variant!="automatic")
     items[row.Index].Variant="automatic-base-"+items[row.Index].Variant;
    if(!state.WaitingForFit&&!state.AutoFailure)foreach(var item in items)if(item.Part?.anchor=="head"){

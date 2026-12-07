@@ -314,6 +314,7 @@ internal static class ClothingWarmMenu59 {
         TickReceipts();
         if(warmActive && !AtMenu) EndMenuWork();
         work.Pump();
+        Clothing59.StrapPreparation.PumpFrame();
         if(!warmActive)return;
         if(!AtMenu){StopWarm("Ratkin3D_FitCacheCancelled".Translate());return;}
         if(scan!=null) {

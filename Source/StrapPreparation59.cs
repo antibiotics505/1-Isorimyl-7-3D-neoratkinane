@@ -8,64 +8,112 @@ using Verse.AI;
 namespace RatkinFacePlaybackTest;
 
 static partial class Clothing59 {
- // The wait belongs to one native Wear delay. Geometry is shared only at the existing
- // contact cache boundary (the two immutable Part instances and the flexible slots).
+ // This continuation owns the predicted native inventory, its current input
+ // and just one listener. It never owns the displayed Outfit or the worker.
  internal sealed class StrapPreparation(JobDriver driver,Apparel target) {
   sealed class PartIdentity {
    static long next;
    internal readonly long Value=Interlocked.Increment(ref next);
   }
   static readonly ConditionalWeakTable<Part,PartIdentity> identities=new();
+  static readonly Queue<StrapPreparation> pending=new();
+  static int lastFrame=int.MinValue;
   readonly Game game=Current.Game;
   readonly Map map=driver.pawn.Map;
-  Part strap,support;
-  bool[] flexible;
-  bool stopped,rebuild;
-  int nextFrame=Time.frameCount+1;
+  IEnumerator<FitInput> assembly;
+  FitInput panel;
+  Part outer,inner;
+  bool[] mask;
+  bool lining,stopped;
+  int eligibleFrame;
   FitSubscription subscription;
-  internal bool PrefixOnly {get;private set;}
+  internal WorkResult Previous {get;private set;}
   bool CurrentWear=>!stopped&&!driver.ended&&ReferenceEquals(Current.Game,game)&&
    ReferenceEquals(driver.pawn.Map,map)&&ReferenceEquals(driver.pawn.jobs?.curDriver,driver)&&
    ReferenceEquals(driver.job.GetTarget(TargetIndex.A).Thing,target);
-  internal void PanelChanged(int delay=1){
-   if(!CurrentWear)return;
-   rebuild=true; nextFrame=Time.frameCount+delay;
-  }
-  internal void Stage(Part placed,Part armor,bool[] slots){
-   strap=placed;support=armor;flexible=slots;
+
+  internal void Start(IEnumerator<FitInput> plan){
+   assembly=plan;
+   eligibleFrame=Time.frameCount+1;
+   pending.Enqueue(this);
   }
   internal void Stop(){
+   if(stopped)return;
    stopped=true;
    if(subscription!=default)ClothingWarmMenu59.CancelRuntime(subscription);
-   subscription=default;strap=null;support=null;flexible=null;
+   subscription=default;
+   assembly?.Dispose();assembly=null;
+   panel=null;outer=inner=null;mask=null;Previous=default;
   }
-  internal void Tick(){
-   if(stopped||strap==null&&!rebuild)return;
-   if(!CurrentWear){Stop();return;}
-   if(subscription!=default||Time.frameCount<nextFrame)return;
-   if(strap==null){
-    if(!rebuild)return;
-    rebuild=false;PrefixOnly=true;
-    PrepareChange(driver.pawn,target,true,this,true);
-    return;
+
+  // All Wear jobs share a round-robin allowance. A single native capture or
+  // owner installation is indivisible; do not multiply it by the pawn count.
+  internal static void PumpFrame(){
+   if(lastFrame==Time.frameCount)return;
+   lastFrame=Time.frameCount;
+   long start=System.Diagnostics.Stopwatch.GetTimestamp();
+   int idle=0;
+   while(pending.Count>0&&idle<pending.Count){
+    var current=pending.Dequeue();
+    if(!current.CurrentWear){current.Stop();idle=0;}
+    else if(current.subscription==default&&Time.frameCount>=current.eligibleFrame){
+     try{current.Advance();}
+     catch(Exception error) when(error is not OutOfMemoryException){
+      current.Stop();
+      Log.Warning("[Clothing59] Wear preparation stopped: "+error.Message);
+     }
+     idle=0;
+    }else idle++;
+    if(!current.stopped)pending.Enqueue(current);
+    if(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds>=1)return;
    }
-   if(CapeCollarCoverage59.TryGetStrap(strap,support,flexible,out _)){Stop();return;}
-   var outer=strap;var inner=support;var mask=flexible;
-   var bounds=BoundsKey(outer);
-   var key=InMemoryContactKey(outer,inner,mask);
-   var store=ClothingFitCache59.Store;
-   var status=ClothingWarmMenu59.EnqueueContact(key,
-    ()=>Solver(CapeCollarCoverage59.CaptureStrapInput(outer,inner,mask),store),result=>{
-     subscription=default;
-     if(!CurrentWear){Stop();return;}
-     if(bounds!=BoundsKey(outer)){Stop();return;}
-     if(result.State==WorkState.MemoryOnly&&result.Install is CapeCollarCoverage59.StrapSolution ready){
-      var raw=CapeCollarCoverage59.InstallStrap(outer,inner,mask,ready);
-      ready.InstallPreparedLining(outer,raw);
-      Stop();
-     }else nextFrame=Time.frameCount+8;
-    },out subscription);
-   if(status!=WorkState.Queued)nextFrame=Time.frameCount+4;
+  }
+
+  void Advance(){
+   if(panel==null&&(outer==null||Previous.Install!=null)){
+    if(!assembly.MoveNext()){Stop();return;}
+    panel=assembly.Current;
+    Previous=default;
+   }
+   if(panel==null&&outer==null)return;
+   var placed=outer;var support=inner;var flexible=mask;bool settle=lining;
+   var bounds=placed==null?default:BoundsKey(placed);
+   void Complete(WorkResult result){
+    subscription=default;
+    if(!CurrentWear||placed!=null&&bounds!=BoundsKey(placed)){Stop();return;}
+    if(result.State is WorkState.Cancelled or WorkState.Deadline or WorkState.NoCapacity or WorkState.Unready){
+     eligibleFrame=Time.frameCount+2;return;
+    }
+    if(panel==null&&result.Install==null){Stop();return;}
+    Previous=result;
+    panel=null;
+   }
+   WorkState status;
+   if(panel!=null)status=ClothingWarmMenu59.EnqueueRuntime(panel,Complete,out subscription);
+   else{
+    string key=InMemoryContactKey(placed,support,flexible);
+    var store=ClothingFitCache59.Store;
+    status=ClothingWarmMenu59.EnqueueContact((settle?"lining/":"")+key,()=>{
+     if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,store);
+     var input=CapeCollarCoverage59.CaptureStrapInput(placed,support,flexible);
+     return token=>CapeCollarCoverage59.ResolveWearStrap(input,store,token);
+    },Complete,out subscription);
+   }
+   if(status!=WorkState.Queued)eligibleFrame=Time.frameCount+2;
+  }
+
+  internal void Stage(Part placed,Part armor,bool[] slots){outer=placed;inner=armor;mask=slots;lining=false;}
+  internal void StageLining(Part source,Part fitted){outer=source;inner=fitted;mask=null;lining=true;}
+  internal Part InstallContact(){
+   Part result;
+   if(lining)result=((CapeCollarCoverage59.LiningResult)Previous.Install).Install(outer,inner);
+   else{
+    var ready=(CapeCollarCoverage59.StrapSolution)Previous.Install;
+    result=CapeCollarCoverage59.InstallStrap(outer,inner,mask,ready);
+    ready.InstallPreparedLining(outer,result);
+   }
+   outer=inner=null;mask=null;lining=false;
+   return result;
   }
   internal static string InMemoryContactKey(Part outer,Part inner,bool[] mask){
    var bounds=BoundsKey(outer);
@@ -77,7 +125,5 @@ static partial class Clothing59 {
    var bounds=outer.mesh.bounds;
    return (BitConverter.SingleToInt32Bits(bounds.min.y),BitConverter.SingleToInt32Bits(bounds.size.y));
   }
-  static Func<CancellationToken,IFitInstallData> Solver(CapeCollarCoverage59.StrapInput snapshot,FitStore store)=>
-   token=>CapeCollarCoverage59.ResolveWearStrap(snapshot,store,token);
  }
 }

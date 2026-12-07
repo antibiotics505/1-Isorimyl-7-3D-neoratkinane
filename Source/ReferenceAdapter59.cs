@@ -40,6 +40,7 @@ static partial class AutomaticClothingFit59 {
             decisions,outfit,Capture(source),Capture(body),lower.Select(Capture).ToImmutableArray());
         return true;
     }
+    internal static bool TryInstalledPanel(string key,out Result fit)=>fittedPanels.TryGetValue(key,out fit);
     static Result QueuePanelFit(FitInput request,string def,Part source,Action changed) {
         Owner();
         string key=request.Key;

@@ -85,9 +85,13 @@ static partial class CapeCollarCoverage59 {
   if(durable&&menuOutfit is {} outfit)store.RememberContactHint(outfit,input.Key.Value,input.Fitted.Length,true,epoch,token);
   return new LiningResult(points,false,durable);
  }
+ internal static bool TryGetLining(Part source,Part fitted,out Part lining){
+  lining=fitted;
+  if(ReferenceEquals(source,fitted)||source.basis.Length!=fitted.basis.Length)return true;
+  return fittedLinings.TryGetValue(source,out var results)&&results.TryGetValue(fitted,out lining);
+ }
  internal static Part ReadStrapLining(Part source,Part fitted){
-  if(ReferenceEquals(source,fitted)||source.basis.Length!=fitted.basis.Length)return fitted;
-  if(fittedLinings.TryGetValue(source,out var results)&&results.TryGetValue(fitted,out var known))return known;
+  if(TryGetLining(source,fitted,out var known))return known;
   var hit=LoadLining(CaptureLining(source,fitted),ClothingFitCache59.Store,out _,useResident:true);
   return hit?.Install(source,fitted)??KeepLiningInside(source,fitted);
  }
