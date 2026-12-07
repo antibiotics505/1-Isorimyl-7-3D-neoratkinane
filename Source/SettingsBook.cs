@@ -12,8 +12,13 @@ public sealed record SettingRow(string Id, string Label, ControlKind Kind,
     internal string UnavailableLabel {get;init;}
     internal float StepFrom(float value,int direction)=>(float)Math.Clamp((double)value+direction*Step,Min,Max);
     internal string EditNumber(float value){
-        try{return ((decimal)value*(decimal)DisplayScale).ToString("G29",CultureInfo.CurrentCulture);}
-        catch(OverflowException){return ((double)value*DisplayScale).ToString("G9",CultureInfo.CurrentCulture);}
+        try{
+            decimal scale=(decimal)DisplayScale,shown=(decimal)value*scale;
+            if(scale!=0&&(float)scale==DisplayScale&&(float)(shown/scale)==value)
+                return shown.ToString("G29",CultureInfo.CurrentCulture);
+        }catch(OverflowException){}
+        // Keep a loaded value distinct from the grid value a player can type over it.
+        return ((double)value*DisplayScale).ToString("G9",CultureInfo.CurrentCulture);
     }
     internal bool TryNumber(string text,out float value){
         value=0;
