@@ -17,7 +17,7 @@ static class EarAssetCatalog {
  public sealed record Placement(string Key,string Variant,string Hair,string HairRevision,string HeadRevision,string EarRevision,int Side,float[] Offset,float[] WorldCenter,float[] Pose);
  public static readonly Dictionary<(int,int),Placement> LastPlacement=new();
  public static readonly Dictionary<(int,int),Vector4> LastCoatTone=new();
- public static bool Requested=>GenCommandLine.CommandLineArgPassed("ratkinroundears")||(!PlaybackMod.ReviewSession || GenCommandLine.CommandLineArgPassed("ratkinearvariants"));
+ public static bool Requested=>!PlaybackMod.ReviewSession || GenCommandLine.CommandLineArgPassed("ratkinroundears") || GenCommandLine.CommandLineArgPassed("ratkinearvariants");
  public static bool Ready{get;private set;}
  public static int DrawCalls;
  static Material earOutline;
