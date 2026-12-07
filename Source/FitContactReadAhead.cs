@@ -158,13 +158,14 @@ public sealed partial class FitStore {
     ReadAhead? readAhead;
     long residentReads;
     internal long ResidentContactReads=>Interlocked.Read(ref residentReads);
-    internal void StartContactReadAhead(long budget=96L*1024*1024,int maxRecords=8192){
+    internal void StartContactReadAhead(long budget=96L*1024*1024,int maxRecords=8192,bool scan=true){
         var next=new ReadAhead(this,budget,maxRecords);
         var active=Interlocked.CompareExchange(ref readAhead,next,null)??next;
+        if(!scan)active.StopScan();
         active.Start(null);
     }
     internal void HintContacts(OutfitKey outfit){
-        if(Volatile.Read(ref readAhead)==null)StartContactReadAhead();
+        if(Volatile.Read(ref readAhead)==null)StartContactReadAhead(scan:false);
         Volatile.Read(ref readAhead)?.Start(outfit.OrderedDefs);
     }
     internal void StopContactScan()=>Volatile.Read(ref readAhead)?.StopScan();

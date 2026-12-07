@@ -94,7 +94,7 @@ static partial class Clothing59 {
     string key=InMemoryContactKey(placed,support,flexible);
     var store=ClothingFitCache59.Store;
     status=ClothingWarmMenu59.EnqueueContact((settle?"lining/":"")+key,()=>{
-     if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,store);
+     if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,store,useResident:true);
      var input=CapeCollarCoverage59.CaptureStrapInput(placed,support,flexible);
      return token=>CapeCollarCoverage59.ResolveWearStrap(input,store,token);
     },Complete,out subscription);

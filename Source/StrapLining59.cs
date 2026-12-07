@@ -65,9 +65,9 @@ static partial class CapeCollarCoverage59 {
    store.ReadContact(input.Key.Value,input.Fitted.Length,out epoch,positionsOnly:true);
   return packed==null?null:new LiningResult(packed.Length==0?null:MemoryMarshal.Cast<byte,Vector3>(packed.AsSpan()).ToArray(),true,true);
  }
- internal static Func<CancellationToken,IFitInstallData> PrepareStrapLining(Part source,Part fitted,FitStore store,OutfitKey? menuOutfit=null){
+ internal static Func<CancellationToken,IFitInstallData> PrepareStrapLining(Part source,Part fitted,FitStore store,OutfitKey? menuOutfit=null,bool useResident=false){
   var input=CaptureLining(source,fitted);
-  return token=>ResolveLining(input,store,token,menuOutfit);
+  return token=>ResolveLining(input,store,token,menuOutfit,useResident);
  }
  static LiningResult ResolveLining(LiningInput input,FitStore store,CancellationToken token,OutfitKey? menuOutfit=null,bool useResident=false){
   token.ThrowIfCancellationRequested();
