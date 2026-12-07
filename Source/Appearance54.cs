@@ -11,7 +11,10 @@ public sealed class CompRatkinAppearance54 : ThingComp {
  public bool skinAssigned;
  public int skinPaletteVersion=1,skinIndex=-1;
  public int skinRgb;
- public override void PostSpawnSetup(bool respawningAfterLoad)=>SkinPalette.Ensure(this);
+ public override void PostSpawnSetup(bool respawningAfterLoad){
+  SkinPalette.Ensure(this);
+  if(respawningAfterLoad&&parent is Pawn pawn)Clothing59.HintLoadedOutfit(pawn);
+ }
  public override void PostExposeData(){
   // Assign even never-rendered world/caravan pawns at their first save, after
   // generation has finalized genes. LoadingVars must not inspect other comps.

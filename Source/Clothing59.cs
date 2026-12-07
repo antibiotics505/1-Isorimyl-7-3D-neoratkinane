@@ -262,6 +262,17 @@ static partial class Clothing59 {
  // displayed Outfit. Native jobs still own equipment, cancellation and timing.
  static List<Apparel> SlotSurvivors(List<Apparel> inventory,IReadOnlyDictionary<Apparel,string> rejected)=>
   rejected.Count==0?inventory:inventory.Where(item=>!rejected.ContainsKey(item)).ToList();
+ static void HintContactInventory(List<Apparel> survivors){
+  if(survivors.Count<2||!survivors.Any(IsWornAttachment))return;
+  // The hint uses names across shapes. Actual geometry, mask and ordered supports still select the result.
+  ClothingFitCache59.Store.HintContacts(ClothingCache.OutfitKey.Canonical("",survivors.Select(a=>a.def.defName)));
+ }
+ internal static void HintLoadedOutfit(Pawn pawn){
+  if(!Enabled||!PlaybackMod.Enabled||pawn?.apparel==null||!BodyProfile53.IsRace(pawn.def))return;
+  var worn=pawn.apparel.WornApparel;
+  if(worn.Count<2)return;
+  HintContactInventory(SlotSurvivors(worn,SharedApparel.ResolveSlots(pawn,worn)));
+ }
  public static void PrepareChange(Pawn p,Apparel target,bool wear)=>PrepareChange(p,target,wear,null,false);
  internal static void PrepareChange(Pawn p,Apparel target,bool wear,StrapPreparation preparation,bool finalOnly){
   if(!Scoped(p)||p.apparel==null)return;
@@ -278,6 +289,7 @@ static partial class Clothing59 {
    worn.Add(target);
   }else worn.Remove(target);
   transitions.Add(worn);
+  if(preparation!=null)HintContactInventory(worn);
   if(preparation!=null){preparation.Start(Run().GetEnumerator());return;}
   foreach(var step in Run()){}
 
@@ -285,6 +297,7 @@ static partial class Clothing59 {
    foreach(var inventory in transitions){
     var rejected=SharedApparel.ResolveSlots(p,inventory);
     var survivors=SlotSurvivors(inventory,rejected);
+    if(preparation!=null&&!ReferenceEquals(inventory,survivors))HintContactInventory(survivors);
     var visible=ApparelVisibility59.Resolve(survivors).Visible;
     if(!visible.All(a=>MissingReason(p,a,shape)==null))continue;
     var state=new Outfit{PreparingStrap=preparation};
