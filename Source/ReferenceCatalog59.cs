@@ -8,7 +8,7 @@ static partial class Clothing59 {
     internal sealed class WarmCatalog:IClothingWarmCatalog59 {
         internal static ThingDef Race=>DefDatabase<ThingDef>.GetNamedSilentFail("Ratkin");
         public bool Ready=>PlaybackMod.Ready&&BodyProfile53.IsRace(Race);
-        public BodyDef BodyFor(string shape)=>BodyVariants53.ReferenceBody(shape)!=null?Race?.race?.body:null;
+        public BodyDef BodyFor(string shape)=>BodyVariants53.Has(shape)?Race?.race?.body:null;
         readonly Dictionary<BodyPartGroupDef,int> regions=new();
         public IEnumerable<Garment> DescribeLoaded(ThingDef def) {
             if(!assets.TryGetValue(def.defName,out var asset)||def.apparel==null||!AlienRace.RaceRestrictionSettings.CanWear(def,Race))yield break;
@@ -18,48 +18,46 @@ static partial class Clothing59 {
                 zones|=1UL<<Math.Min(63,region);
             }
             var shapes=asset.Fits.Keys.Concat(asset.PriorFits?.Keys.AsEnumerable()??Enumerable.Empty<string>())
+                .Concat(asset.FitBases.SelectMany(basis=>basis.Fits.Keys))
                 .Concat(AutomaticClothingFit59.SourceShapes(def.defName))
                 .Concat(asset.BaseModel==null?Enumerable.Empty<string>():BodyVariants53.ClothingShapes).Distinct();
             foreach(string shape in shapes){
-                var stage=shape=="Child"?DevelopmentalStage.Child:DevelopmentalStage.Adult;
-                if(!def.apparel.developmentalStageFilter.HasFlag(stage)||BodyFor(shape)==null)continue;
+                if(!BodyVariants53.StandingBodies(shape,Race).Any(row=>def.apparel.developmentalStageFilter.HasFlag(row.Stage)))continue;
                 var active=ForShape(asset,shape);
                 var part=active.Fits.GetValueOrDefault(shape)??AutomaticClothingFit59.UnwornSource(def.defName,shape)??active.BaseModel;
-                if(part?.anchor!="body"||active.Mount!=null)continue;
+                if(part==null)continue;
                 var b=part.mesh.bounds;
                 yield return new(def.defName,shape,FittingLayer(active,def),zones,
                     new(PanelFitKernel59.ToNumber(b.min),PanelFitKernel59.ToNumber(b.max)),part.Topology.Sum(t=>t.Length/3));
             }
         }
-        static FitSelection SelectionFor(OutfitKey key){
+        static FitSelection SelectionFor(OutfitKey key,Part body){
             var visible=ApparelVisibility59.VisibleIds(key.OrderedDefs.Split('\n'));
             var defs=visible.Select(DefDatabase<ThingDef>.GetNamedSilentFail).ToArray();
             if(defs.Any(d=>d?.apparel==null)||visible.Any(n=>!assets.ContainsKey(n)))return null;
-            return new FitSelection(key.Shape,visible,defs,null,BodyVariants53.ReferenceBody(key.Shape),true);
+            return new FitSelection(key.Shape,visible,defs,null,body,true);
         }
         public string Signature(FitSlot slot){
             if(slot.Context!="standing")return null;
             if(slot.Outfit.OrderedDefs.Split('\n').Any(n=>DefDatabase<ThingDef>.GetNamedSilentFail(n)==null))return "";
-            var selected=SelectionFor(slot.Outfit);
+            var selected=SelectionFor(slot.Outfit,BodyVariants53.ReferenceBody(slot.Outfit.Shape));
             var row=selected?.Rows.FirstOrDefault(r=>r.Name==slot.Target&&(slot.Index<0||r.Index==slot.Index));
+            if(selected!=null&&TieGroups(selected,slot.Outfit.Shape).Length!=0)return null;
             return row!=null&&selected.Body!=null&&!selected.SelectFromSolvedLower?selected.Receipt(slot.Outfit,row).Signature:"";
         }
         public IClothingWarmPlan59 Plan(OutfitKey key) {
-            var names=key.OrderedDefs.Split('\n');
-            if(!names.Any(n=>AutomaticClothingFit59.CanFitPanels(n,key.Shape)))return null;
-            var selection=SelectionFor(key);if(selection==null||selection.SelectFromSolvedLower)return null;
-            // Every lower result must be available before snapshotting an upper.
-            // A solver without a detached contract still runs on the existing wear path.
-            var supports=new List<double>();
-            int needed=0;
-            foreach(var row in selection.Ordered){
-                if(row.Automatic(key.Shape,supports.Count(layer=>layer<row.Layer))){
-                    if(!AutomaticClothingFit59.CanFitPanels(row.Name,key.Shape)||row.SolverSource(key.Shape)==null)return null;
-                    needed++;
-                }
-                if(row.Supports(row.Materialized(key.Shape,selection.Body)??row.SolverSource(key.Shape)))supports.Add(row.Layer);
-            }
-            return needed==0?null:new WarmLayers(key,selection);
+            var all=key.OrderedDefs.Split('\n').Select(DefDatabase<ThingDef>.GetNamedSilentFail).ToArray();
+            if(all.Any(def=>def?.apparel==null))return null;
+            var bodies=BodyVariants53.StandingBodies(key.Shape,Race)
+                .Where(row=>all.All(def=>def.apparel.developmentalStageFilter.HasFlag(row.Stage)))
+                .Select(row=>row.Body).Distinct().ToArray();
+            if(bodies.Length==0)return null;
+            var selection=SelectionFor(key,bodies[0]);
+            if(selection==null)return null;
+            var definitions=selection.Rows.Select(row=>DefDatabase<ThingDef>.GetNamedSilentFail(row.Name)).ToArray();
+            if(!selection.Rows.Any(row=>AutomaticClothingFit59.Has(row.Name,key.Shape))&&
+                !(definitions.Length>=2&&definitions.Any(IsWornAttachment)))return null;
+            return new WarmLayers(key,selection,definitions,bodies);
         }
     }
     sealed record FitRow(int Index,string Name,Asset Asset,FitBasis Choice,Part Part,double Layer,bool SupportForCover=false) {
@@ -235,36 +233,118 @@ static partial class Clothing59 {
             }
         }
     }
-    sealed class WarmLayers(OutfitKey key,FitSelection selection):IClothingWarmPlan59 {
-        readonly List<(double Layer,Part Part)> lower=new();
-        int next;
-        FitInput pending;
+    // OrderBy is stable in the live path. Only an exact initial sort tie can
+    // depend on the worn list's order. Distinct Defs may apply different policies
+    // even when they start from the same mesh.
+    static int[][] TieGroups(FitSelection selection,string shape){
+        string InitialGeometry(FitRow row){
+            var initial=row.Asset.Fits.GetValueOrDefault(shape)??row.Asset.BaseModel??AutomaticClothingFit59.UnwornSource(row.Name,shape);
+            return initial==null?"":ClothingFitCache59.Fingerprint(initial);
+        }
+        return selection.Rows.GroupBy(row=>(row.Layer,Geometry:InitialGeometry(row)))
+            .Where(group=>group.Select(row=>row.Name).Distinct(StringComparer.Ordinal).Skip(1).Any())
+            .Select(group=>group.Select(row=>row.Index).ToArray()).ToArray();
+    }
+    static IEnumerable<ThingDef[]> WornOrders(ThingDef[] sorted,int[][] groups){
+        var ordered=(ThingDef[])sorted.Clone();
+        IEnumerable<ThingDef[]> PlaceGroup(int group){
+            if(group==groups.Length){yield return (ThingDef[])ordered.Clone();yield break;}
+            var indices=groups[group];
+            var variants=indices.Select(i=>sorted[i]).OrderBy(d=>d.defName,StringComparer.Ordinal).ToArray();
+            do{
+                for(int i=0;i<indices.Length;i++)ordered[indices[i]]=variants[i];
+                foreach(var order in PlaceGroup(group+1))yield return order;
+            }while(NextOrder(variants));
+        }
+        return PlaceGroup(0);
+    }
+    static bool NextOrder(ThingDef[] defs){
+        int Compare(int a,int b)=>string.CompareOrdinal(defs[a].defName,defs[b].defName);
+        int last=defs.Length-2;
+        while(last>=0&&Compare(last,last+1)>=0)last--;
+        if(last<0)return false;
+        int next=defs.Length-1;
+        while(Compare(last,next)>=0)next--;
+        (defs[last],defs[next])=(defs[next],defs[last]);
+        Array.Reverse(defs,last+1,defs.Length-1-last);
+        return true;
+    }
+    // Keep the real assembly stack suspended at each asynchronous dependency.
+    // Later rows see the exact installed Parts, including earlier contact corrections.
+    sealed class WarmLayers(OutfitKey key,FitSelection selection,ThingDef[] definitions,Part[] bodies):IClothingWarmPlan59 {
+        internal OutfitKey Key=>key;
+        internal FitSelection Selection {get;private set;}
+        internal ThingDef[] Definitions {get;private set;}
+        public bool HasVerifiedSheet {get;private set;}
+        public bool CanContinueAfterRejection=>true;
+        public bool HadRejectedAssembly {get;private set;}
+        internal void RejectAssembly(){HadRejectedAssembly=true;}
+        internal WorkResult Previous {get;private set;}
+        IEnumerator<FitInput> assembly;
+        Part outer,inner;
+        bool[] mask;
+        bool lining;
+        public bool HasPendingContact=>outer!=null;
         public FitInput Next(WorkResult? previous){
-            if(pending!=null){
-                var prior=selection.Ordered[next-1];
-                var result=AutomaticClothingFit59.InstallPanelFit(pending,prior.SolverSource(key.Shape),previous.Value);
-                if(!result.Pass)throw new InvalidDataException("Unusable lower fit");
-                if(prior.Supports(result.Part))lower.Add((prior.Layer,result.Part));
-                pending=null;
-            }
-            while(next<selection.Ordered.Length){
-                var row=selection.Ordered[next++];
-                var supports=lower.Where(prior=>prior.Layer<row.Layer).Select(prior=>prior.Part).ToArray();
-                if(row.Automatic(key.Shape,supports.Length)){
-                    var covered=row.Covered??AutomaticClothingFit59.Constraints(row.Name).coveredTailRoot;
-                    if(!AutomaticClothingFit59.TryCreatePanelInput(row.Name,key.Shape,selection.Body,supports,row.SolverSource(key.Shape),
-                        covered,key,row.VariantId,out pending))throw new InvalidDataException("Selected source is incompatible");
-                    pending=pending with {Receipt=selection.Receipt(key,row)};
-                    return pending;
-                }
-                var placed=row.Materialized(key.Shape,selection.Body);
-                if(row.Supports(placed))lower.Add((row.Layer,placed));
-            }
+            Previous=previous.GetValueOrDefault();
+            assembly??=Run().GetEnumerator();
+            if(assembly.MoveNext())return assembly.Current;
+            assembly.Dispose();
             return null;
+        }
+        IEnumerable<FitInput> Run(){
+            var ties=TieGroups(selection,key.Shape);
+            bool first=true;
+            foreach(var body in bodies)
+            foreach(var order in WornOrders(definitions,ties)){
+                Definitions=order;
+                Selection=first?selection:new FitSelection(key.Shape,order.Select(d=>d.defName).ToArray(),order,null,body,true);
+                first=false;
+                foreach(var request in Assemble(null,null,null,key.Shape,body,new Outfit(),this))yield return request;
+            }
+        }
+        internal void Stage(Part strap,Part armor,bool[] slots){outer=strap;inner=armor;mask=slots;}
+        internal void StageLining(Part source,Part fitted){outer=source;inner=fitted;mask=null;lining=true;}
+        public WorkState SubscribeContact(Action<WorkResult> finish,out FitSubscription subscription){
+            var placed=outer;var support=inner;var flexible=mask;
+            var disk=ClothingFitCache59.Store;
+            bool settle=lining;
+            var identity=StrapPreparation.InMemoryContactKey(placed,support,flexible);
+            return ClothingWarmMenu59.EnqueueWarmContact((settle?"lining/":"")+identity,()=>{
+                if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,disk);
+                var snapshot=CapeCollarCoverage59.CaptureStrapInput(placed,support,flexible);
+                return token=>CapeCollarCoverage59.ResolveStrap(snapshot,disk,token);
+            },result=>{
+                if(result.Install is CapeCollarCoverage59.StrapSolution {Durable:true} ready)
+                    result=result with {State=ready.DiskHit?WorkState.Disk:WorkState.Solved};
+                if(result.Install is CapeCollarCoverage59.LiningResult {Durable:true} sheet)
+                    result=result with {State=sheet.DiskHit?WorkState.Disk:WorkState.Solved};
+                finish(result);
+            },out subscription);
+        }
+        internal Part InstallContact(){
+            var installed=Previous.Install switch {
+                CapeCollarCoverage59.LiningResult {Durable:true} result when lining=>result.Install(outer,inner),
+                CapeCollarCoverage59.StrapSolution {Durable:true} result when !lining=>CapeCollarCoverage59.InstallStrap(outer,inner,mask,result),
+                _=>throw new IOException("No durable result for the requested contact")
+            };
+            outer=inner=null;mask=null;lining=false;
+            return installed;
+        }
+        internal void VerifySheet(string def,AutomaticClothingFit59.Result fit,Part source,FitReceipt receipt){
+            if(!AutomaticClothingFit59.IsDiskSheet(def))return;
+            var store=ClothingFitCache59.Store;
+            long epoch=store.Epoch;
+            if(store.ReadSheet(fit.CacheKey,epoch,receipt?.Slot,source.basis.Length)!=null){HasVerifiedSheet=true;return;}
+            ClothingFitCache59.WriteSheet(fit,source,epoch,receipt);
+            if(store.ReadSheet(fit.CacheKey,epoch,receipt?.Slot,source.basis.Length)==null)
+                throw new IOException("The fitted sheet has no complete disk record");
+            HasVerifiedSheet=true;
         }
     }
 }
 static partial class AutomaticClothingFit59 {
+    internal static bool IsDiskSheet(string def)=>profiles[def].mode=="drape";
     internal static bool HasRigidPanelProfile(string def,string shape)=>labels.ContainsKey((def,shape));
     internal static int[] PanelGroups(string def,string shape,Part part)=>
         sources.TryGetValue((def,shape),out var source)&&SamePanelLayout(part,source)

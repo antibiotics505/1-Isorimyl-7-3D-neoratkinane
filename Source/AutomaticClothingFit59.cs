@@ -127,7 +127,7 @@ static partial class AutomaticClothingFit59 {
   var source=sourceOverride??sources[(def,shape)];var p=profiles[def];
   bool covered=coveredTailRootOverride??p.coveredTailRoot;
   if(changed!=null&&TryCreatePanelInput(def,shape,body,lower,source,covered,outfit,selectedVariant,out var request))
-   return QueuePanelFit(request with {Receipt=receipt?.Invoke()},source,changed);
+   return QueuePanelFit(request with {Receipt=receipt?.Invoke()},def,source,changed);
   // Region/topology-changing solvers must declare a different payload contract before using disk.
   // Only the original fixed sheet routine below opts in here; its output layout is checked before commit.
   if(p.mode=="panels"&&!SamePanelLayout(source,sources[(def,shape)]))

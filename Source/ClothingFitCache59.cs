@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -14,15 +16,51 @@ static class ClothingFitCache59 {
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,string> fingerprints=new();
  public static string Fingerprint(Part part){
   if(fingerprints.TryGetValue(part,out var hash))return hash;
-  using var stream=new MemoryStream();using var writer=new BinaryWriter(stream,Encoding.UTF8,true);
+  // Buffer small scalar writes. Large packed vector and index spans go straight
+  // into the incremental hash instead of materializing the whole fingerprint wire.
+  using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+  using var stream=new BufferedStream(new HashSink(digest));
+  using var writer=new BinaryWriter(stream,Encoding.UTF8,true);
   writer.Write(part.anchor);writer.Write(part.basis.Length);
-  Vectors(writer,part.basis);Vectors(writer,part.normals);
+  FingerprintVectors(writer,part.basis);FingerprintVectors(writer,part.normals);
   foreach(var uv in part.mesh.uv){writer.Write(uv.x);writer.Write(uv.y);}
   foreach(var uv in part.mesh.uv2){writer.Write(uv.x);writer.Write(uv.y);}
   writer.Write(part.mesh.subMeshCount);
   var indices=new List<int>();
-  for(int s=0;s<part.mesh.subMeshCount;s++){writer.Write(part.materialIds[s]);part.mesh.GetTriangles(indices,s);writer.Write(indices.Count);foreach(int index in indices)writer.Write(index);}
-  writer.Flush();hash=Convert.ToHexString(SHA256.HashData(stream.ToArray()));fingerprints.Add(part,hash);return hash;
+  for(int s=0;s<part.mesh.subMeshCount;s++){writer.Write(part.materialIds[s]);part.mesh.GetTriangles(indices,s);writer.Write(indices.Count);
+   if(BitConverter.IsLittleEndian)writer.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(indices)));
+   else foreach(int index in indices)writer.Write(index);
+  }
+  writer.Flush();hash=Convert.ToHexString(digest.GetHashAndReset());fingerprints.Add(part,hash);return hash;
+ }
+ // BufferedStream forwards large spans to this overload. No TransformBlock
+ // destination or per-thread pooled buffer proportional to vertex count is needed.
+ sealed class HashSink(IncrementalHash digest):Stream {
+  public override bool CanRead=>false;
+  public override bool CanSeek=>false;
+  public override bool CanWrite=>true;
+  public override long Length=>throw new NotSupportedException();
+  public override long Position {get=>throw new NotSupportedException();set=>throw new NotSupportedException();}
+  public override void Flush(){}
+  public override void Write(byte[] buffer,int offset,int count)=>digest.AppendData(buffer,offset,count);
+  public override void Write(ReadOnlySpan<byte> buffer)=>digest.AppendData(buffer);
+  public override int Read(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
+  public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();
+  public override void SetLength(long value)=>throw new NotSupportedException();
+ }
+ // The canonical fingerprint writes three little-endian IEEE floats per vertex.
+ // A compatibility runtime can expose a padded or reordered vector layout.
+ static readonly bool packedXyz=PackedXyz();
+ static bool PackedXyz(){
+  if(!BitConverter.IsLittleEndian||RuntimeHelpers.IsReferenceOrContainsReferences<Vector3>()||
+     Unsafe.SizeOf<Vector3>()!=12)return false;
+  var probe=new[]{new Vector3(1f,2f,3f)};
+  var words=MemoryMarshal.Cast<Vector3,float>(probe.AsSpan());
+  return words[0]==probe[0].x&&words[1]==probe[0].y&&words[2]==probe[0].z;
+ }
+ static void FingerprintVectors(BinaryWriter writer,Vector3[] values){
+  if(packedXyz)writer.Write(MemoryMarshal.AsBytes(values.AsSpan()));
+  else Vectors(writer,values);
  }
  public static string Key(string def,string shape,string profile,Part source,Part body,IReadOnlyList<Part> lower,bool covered){
   string input=string.Join("\n",SolverRevision,typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId,def,shape,profile,Fingerprint(source),Fingerprint(body),string.Join("/",lower.Select(Fingerprint)),covered);
@@ -30,7 +68,7 @@ static class ClothingFitCache59 {
  }
  public static AutomaticClothingFit59.Result ReadSheet(string key,Part source,bool covered,long epoch,ClothingCache.FitSlot slot=null){
   try{
-   byte[] file=Store.ReadSheet(key,epoch,slot);if(file==null)return null;
+   byte[] file=Store.ReadSheet(key,epoch,slot,source.basis.Length);if(file==null)return null;
    if(file.Length<32||!SHA256.HashData(file.AsSpan(32)).AsSpan().SequenceEqual(file.AsSpan(0,32)))throw new InvalidDataException("checksum");
    using var reader=new BinaryReader(new MemoryStream(file,32,file.Length-32,false));
    if(reader.ReadInt32()!=1||reader.ReadString()!=key||reader.ReadInt32()!=source.basis.Length)throw new InvalidDataException("identity/count");
@@ -69,7 +107,7 @@ static class ClothingFitCache59 {
    Vectors(writer,result.Part.basis);Vectors(writer,result.Part.normals);
    writer.Flush();
     return stream.ToArray();
-   },receipt);
+   },receipt,source.basis.Length);
   }catch(Exception e) when(e is IOException or UnauthorizedAccessException or OperationCanceledException){
    Log.Warning("[Clothing59] Could not save local fit; current in-memory fit retained: "+e.Message);
   }

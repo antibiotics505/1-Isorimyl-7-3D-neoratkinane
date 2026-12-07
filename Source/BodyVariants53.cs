@@ -29,9 +29,40 @@ static class BodyVariants53 {
   NeckPose53.Register(part,file,slot);skin=new Material(materials[thin.materialIds[0]]){name="Body53 "+name+" baked skin"};
   skin.SetFloat("_BodyForm53",name=="child"?0:1);skin.mainTexture=masks;skin.SetTexture("_SkinControl",control);Loads++;
  }
- internal static IEnumerable<string> ClothingShapes=>new[]{"Thin","Child","FatChest","HulkChest"}.Where(shape=>ReferenceBody(shape)!=null);
+ internal static IEnumerable<string> ClothingShapes=>new[]{"Thin","Child","FatChest","HulkChest","Baby"}.Where(Has);
  internal static Part ReferenceBody(string shape)=>shape switch{"Thin"=>adultThin,"Child"=>child,"FatChest"=>fat,"HulkChest"=>hulk,_=>null};
- public static Part ForPawn(Pawn pawn){if(!BodyProfile53.Enabled)return null;var state=BodyProfile53.Read(pawn);return state.Ready?(state.Shape=="Baby"?(BabyBody58.Wrapped(pawn)?BabyBody58.NeckPart:BabyBody58.Body):state.Shape=="Child"?child:state.Shape=="HulkChest"?hulk:state.Shape=="FatChest"?fat:state.Shape=="Thin"&&pawn.ageTracker.AgeBiologicalYears>=18&&!BypassThin?adultThin:null):null;}
+ static Part SelectedBody(string shape,bool adult,bool wrapped)=>shape switch{
+  "Baby"=>wrapped?BabyBody58.NeckPart:BabyBody58.Body,"Child"=>child,"HulkChest"=>hulk,"FatChest"=>fat,
+  "Thin" when adult&&!BypassThin=>adultThin,_=>null
+ };
+ public static Part ForPawn(Pawn pawn){
+  if(!BodyProfile53.Enabled)return null;
+  var state=BodyProfile53.Read(pawn);
+  return state.Ready?SelectedBody(state.Shape,pawn.ageTracker.AgeBiologicalYears>=18,state.Shape=="Baby"&&BabyBody58.Wrapped(pawn)):null;
+ }
+ // Use the actual race's life-stage definitions and the same body selector as a live pawn.
+ internal static IEnumerable<(Part Body,DevelopmentalStage Stage)> StandingBodies(string shape,ThingDef race){
+  var ages=race?.race?.lifeStageAges;
+  if(ages==null||!Has(shape))yield break;
+  var seen=new HashSet<(Part,DevelopmentalStage)>();
+  for(int i=0;i<ages.Count;i++){
+   var life=ages[i].def;
+   float end=i+1<ages.Count?ages[i+1].minAge:float.PositiveInfinity;
+   bool child=life.defName=="HumanlikeChild"||life.defName=="HumanlikePreTeenager";
+   bool teen=life.defName=="HumanlikeTeenager",adult=life.defName=="HumanlikeAdult";
+   if(shape=="Baby"?life.defName!="HumanlikeBaby":shape=="Child"?!child:
+      shape=="Thin"?!teen&&!adult:!adult)continue;
+   foreach(bool age18 in new[]{false,true}){
+    if(age18?end<=18:ages[i].minAge>=18)continue;
+    if(adult&&!age18)continue; // BodyProfile53 accepts the adult family at >=18 only.
+    foreach(bool wrapped in shape=="Baby"?new[]{false,true}:new[]{false}){
+     var body=(BodyProfile53.Enabled?SelectedBody(shape,age18,wrapped):null)??HandPoses.BaseBody;
+     var pair=(body,life.developmentalStage);
+     if(body!=null&&seen.Add(pair))yield return pair;
+    }
+   }
+  }
+ }
  public static Part Resolve(Part original,Part variant)=>variant!=null&&ReferenceEquals(original,thin)?variant:original;
  public static Material MaterialFor(Part p,Material fallback){
   var baby=BabyBody58.MaterialFor(p,null);if(baby!=null)return baby;

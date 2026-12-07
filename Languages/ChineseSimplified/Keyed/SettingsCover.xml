@@ -42,4 +42,7 @@
   <R3D_Book_ChangesToUndo>将撤销的更改</R3D_Book_ChangesToUndo>
   <R3D_Book_DefaultCaption>拉特金外观</R3D_Book_DefaultCaption>
   <R3D_Book_MainMenuOnly>仅主菜单可用</R3D_Book_MainMenuOnly>
+  <Ratkin3D_FitCacheWalk>正在检查 {0} 件搭配。本次已查 {1} 组，含已落盘结果 {2} 组，拒绝 {3} 组。</Ratkin3D_FitCacheWalk>
+  <Ratkin3D_FitCacheWalkDone>本次遍历完毕。已查 {0} 组，含已落盘结果 {1} 组，拒绝 {2} 组。</Ratkin3D_FitCacheWalkDone>
+  <Ratkin3D_FitCacheWalkRetry>预热已暂停。当前项未能完成，可重新启动预热以重试。</Ratkin3D_FitCacheWalkRetry>
 </LanguageData>

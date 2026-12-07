@@ -42,4 +42,7 @@
   <R3D_Book_ChangesToUndo>元に戻す変更</R3D_Book_ChangesToUndo>
   <R3D_Book_DefaultCaption>ラットキンの外見</R3D_Book_DefaultCaption>
   <R3D_Book_MainMenuOnly>メインメニューでのみ使用可</R3D_Book_MainMenuOnly>
+  <Ratkin3D_FitCacheWalk>{0} 点の組み合わせを確認中。今回確認 {1} 件、保存済み結果あり {2} 件、却下 {3} 件。</Ratkin3D_FitCacheWalk>
+  <Ratkin3D_FitCacheWalkDone>確認を終了しました。確認 {0} 件、保存済み結果あり {1} 件、却下 {2} 件。</Ratkin3D_FitCacheWalkDone>
+  <Ratkin3D_FitCacheWalkRetry>事前処理を一時停止しました。現在の項目を再試行するには再開してください。</Ratkin3D_FitCacheWalkRetry>
 </LanguageData>

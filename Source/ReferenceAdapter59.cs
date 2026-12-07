@@ -40,33 +40,32 @@ static partial class AutomaticClothingFit59 {
             decisions,outfit,Capture(source),Capture(body),lower.Select(Capture).ToImmutableArray());
         return true;
     }
-    static Result QueuePanelFit(FitInput request,Part source,Action changed) {
+    static Result QueuePanelFit(FitInput request,string def,Part source,Action changed) {
         Owner();
         string key=request.Key;
         if(fittedPanels.TryGetValue(key,out var old))return old;
         var state=ClothingWarmMenu59.EnqueueRuntime(request,onResult=>{
             Owner();
-            if(!Transient(onResult.State))InstallPanelFit(request,source,onResult);
+            if(!Transient(onResult.State))InstallPanelFit(request,def,source,onResult);
             changed();
         });
         return new(){Pending=true,Retry=state!=WorkState.Queued,Pass=false,Reason=state.ToString(),CacheKey=key};
     }
     static bool Transient(WorkState state)=>state is WorkState.Cancelled or WorkState.NoCapacity or WorkState.Unready or WorkState.Deadline;
-    internal static Result InstallPanelFit(FitInput request,Part source,WorkResult onResult){
+    internal static Result InstallPanelFit(FitInput request,string def,Part source,WorkResult onResult){
         Owner();
         string key=request.Key;
         if(fittedPanels.TryGetValue(key,out var old))return old;
         if(fittedPanels.Count>=48)fittedPanels.Remove(fittedPanels.Keys.First());
         Result r;
-        if(onResult.Output is {Passed:true} output && onResult.Install is PanelFitEnvelope59 envelope){
-            var points=output.Positions.Select(PanelFitKernel59.ToGame).ToArray();
-            var normals=output.Normals.Select(PanelFitKernel59.ToGame).ToArray();
+        if(onResult.Output is {Passed:true} && onResult.Install is PanelFitEnvelope59 prepared){
+            var points=prepared.Positions;
+            var normals=prepared.Normals;
             var part=new Part(source,points,normals,"Clothing59_Cached_"+key);
-            r=new(){Pass=true,Part=part,Envelope=envelope.Value,SourceSize=source.mesh.bounds.size,FittedSize=part.mesh.bounds.size,CacheKey=key,Origin=onResult.State.ToString()};
-            var policy=JsonSerializer.Deserialize<PanelFitKernel59.Policy>(request.Decisions);
-            var sourceKey=(policy.Target,request.Outfit.Shape);
+            r=new(){Pass=true,Part=part,Envelope=prepared.Envelope,SourceSize=source.mesh.bounds.size,FittedSize=part.mesh.bounds.size,CacheKey=key,Origin=onResult.State.ToString()};
+            var sourceKey=(def,request.Outfit.Shape);
             if(downed.TryGetValue(sourceKey,out var pose)){
-                var mask=profiles[policy.Target].downedLabels.ToHashSet();
+                var mask=profiles[def].downedLabels.ToHashSet();
                 var copy=(Vector3[])points.Clone();var n=(Vector3[])normals.Clone();
                 for(int i=0;i<copy.Length;i++)if(mask.Contains(labels[sourceKey][i])){copy[i]=pose.basis[i];n[i]=pose.normals[i];}
                 r.Downed=new Part(part,copy,n,part.mesh.name+"_Downed");
@@ -76,10 +75,15 @@ static partial class AutomaticClothingFit59 {
         return r;
     }
 }
-internal sealed record PanelFitEnvelope59(GarmentEnvelope59 Value): IFitInstallData;
+// Numeric arrays become the fitted Part's immutable basis. Its draw buffers are separate.
+internal sealed record PanelFitEnvelope59(GarmentEnvelope59 Envelope,Vector3[] Positions,Vector3[] Normals): IFitInstallData;
 
 internal sealed partial class PanelFitKernel59 : IFitPrepareInstall {
-    public IFitInstallData PrepareInstall(FitInput input,FitOutput output,CancellationToken token)=>
-        new PanelFitEnvelope59(new GarmentEnvelope59(output.Positions.Select(ToGame).ToArray(),
-            input.Source.Indices.ToArray(),false,true,false,token));
+    public IFitInstallData PrepareInstall(FitInput input,FitOutput output,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        var positions=output.Positions.Select(ToGame).ToArray();
+        var envelope=new GarmentEnvelope59(positions,input.Source.Indices.ToArray(),false,true,false,token);
+        token.ThrowIfCancellationRequested();
+        return new PanelFitEnvelope59(envelope,positions,output.Normals.Select(ToGame).ToArray());
+    }
 }

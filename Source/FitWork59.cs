@@ -1,8 +1,10 @@
 #nullable enable
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -85,11 +87,32 @@ public sealed class Geometry {
         using var writer = new BinaryWriter(stream);
         writer.Write(importIdentity); // Source package/asset, anchor and submesh boundaries.
         writer.Write(Positions.Length);
-        foreach (var v in Positions.Concat(Normals)) { writer.Write(v.X); writer.Write(v.Y); writer.Write(v.Z); }
-        writer.Write(Indices.Length);
-        foreach (int index in Indices) writer.Write(index);
-        writer.Flush();
-        Fingerprint = Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0,(int)stream.Length)));
+        if (packedVectors) {
+            writer.Flush();
+            using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            digest.AppendData(stream.GetBuffer().AsSpan(0,(int)stream.Length));
+            digest.AppendData(MemoryMarshal.AsBytes(Positions.AsSpan()));
+            digest.AppendData(MemoryMarshal.AsBytes(Normals.AsSpan()));
+            Span<byte> count=stackalloc byte[sizeof(int)];
+            BinaryPrimitives.WriteInt32LittleEndian(count,Indices.Length);
+            digest.AppendData(count);
+            digest.AppendData(MemoryMarshal.AsBytes(Indices.AsSpan()));
+            Fingerprint=Convert.ToHexString(digest.GetHashAndReset());
+        } else {
+            foreach (var v in Positions.Concat(Normals)) { writer.Write(v.X); writer.Write(v.Y); writer.Write(v.Z); }
+            writer.Write(Indices.Length);
+            foreach (int index in Indices) writer.Write(index);
+            writer.Flush();
+            Fingerprint=Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0,(int)stream.Length)));
+        }
+    }
+    static readonly bool packedVectors=PackedVectors();
+    static bool PackedVectors() {
+        if(!BitConverter.IsLittleEndian || RuntimeHelpers.IsReferenceOrContainsReferences<Vector3>() ||
+           Unsafe.SizeOf<Vector3>()!=3*sizeof(float))return false;
+        Span<Vector3> probe=stackalloc Vector3[]{new(1,2,3)};
+        var fields=MemoryMarshal.Cast<Vector3,float>(probe);
+        return fields[0]==1 && fields[1]==2 && fields[2]==3;
     }
     internal static bool Finite(Vector3 value) =>
         float.IsFinite(value.X)&&float.IsFinite(value.Y)&&float.IsFinite(value.Z);
@@ -132,10 +155,11 @@ public readonly record struct WorkResult(WorkState State, FitOutput? Output, IFi
 public readonly record struct FitSubscription(long ExecutionId,long SubscriptionId);
 public sealed class FitWork {
     sealed record Listener(bool Warm,Action<WorkResult> Receive);
-    sealed class Execution(FitInput input,string key) {
+    sealed class Execution(FitInput? input,string key,Func<CancellationToken,IFitInstallData>? contact) {
         // Handles must remain unique across Bind, even if a previous fit worker is still draining.
         public readonly long Id=Interlocked.Increment(ref nextExecutionId);
-        public readonly FitInput Input=input;
+        public readonly FitInput? Input=input;
+        public readonly Func<CancellationToken,IFitInstallData>? Contact=contact;
         public readonly string Key=key;
         public readonly Dictionary<long,Listener> Listeners=new();
         public long LastListenerId;
@@ -173,6 +197,10 @@ public sealed class FitWork {
         Completed=Successful=0;
         warmUntil=Stopwatch.GetTimestamp()+(long)(Math.Clamp(time.TotalSeconds,0,30)*Stopwatch.Frequency);
     }
+    internal void StartMenuWarm() {
+        StartWarm(TimeSpan.Zero);
+        warmUntil=long.MaxValue;
+    }
     public WorkState Submit(FitInput input,bool warmingJob) => Register(input,warmingJob,null,out _);
     public WorkState Subscribe(FitInput input,Action<WorkResult> completed,out FitSubscription subscription) =>
         Subscribe(input,false,completed,out subscription);
@@ -180,19 +208,30 @@ public sealed class FitWork {
         ArgumentNullException.ThrowIfNull(completed);
         return Register(input,warmingJob,completed,out subscription);
     }
-    WorkState Register(FitInput input,bool warmingJob,Action<WorkResult>? completed,out FitSubscription subscription) {
+    // Ephemeral contact shares the worker, capacity and subscription lifecycle with panel work.
+    internal WorkState SubscribeContact(string identity,Func<Func<CancellationToken,IFitInstallData>?> capture,
+        Action<WorkResult> completed,out FitSubscription subscription,bool warmingJob=false) {
+        ArgumentNullException.ThrowIfNull(capture);
+        ArgumentNullException.ThrowIfNull(completed);
+        return Register(null,warmingJob,completed,out subscription,"contact/"+identity,capture);
+    }
+    WorkState Register(FitInput? input,bool warmingJob,Action<WorkResult>? completed,out FitSubscription subscription,
+        string? contactKey=null,Func<Func<CancellationToken,IFitInstallData>?>? capture=null) {
         OnOwner();
         subscription=default;
         if(warmingJob && (!warming || Stopwatch.GetTimestamp()>=warmUntil)) return WorkState.Deadline;
         if(warmingJob && DrainingPreviousWarm) return WorkState.NoCapacity;
-        var key=input.Key;
+        var key=contactKey??input!.Key;
         var execution=active?.Key==key && activeCancellation?.IsCancellationRequested==false
             ? active : pending.Find(row=>row.Key==key);
         if(execution==null){
             // A cancelled but not yet collected task still uses the worker and one slot.
             int used=pending.Count+(active==null?0:1);
             if(used>=(warmingJob?MaxQueued-1:MaxQueued)) return WorkState.NoCapacity;
-            pending.Add(execution=new Execution(input,key));
+            // Capturing reads host geometry. Only the first admitted subscriber pays that cost.
+            var contact=capture?.Invoke();
+            if(capture!=null&&contact==null)return WorkState.Unready;
+            pending.Add(execution=new Execution(input,key,contact));
         }
         // The existing per-key budget permits 24 runtime listeners independently of a menu wait.
         if(completed!=null && execution.Listeners.Values.Count(listener=>listener.Warm==warmingJob)>=MaxListeners)
@@ -293,7 +332,19 @@ public sealed class FitWork {
         var solver=kernel;
         var input=next.Input;
         var key=next.Key;
-        running=Task.Run(()=>Execute(solver,workStore,input,key,token));
+        var contact=next.Contact;
+        running=Task.Run(()=>contact==null?Execute(solver,workStore,input!,key,token):ExecuteContact(contact,key,token));
+    }
+    static (string,WorkResult) ExecuteContact(Func<CancellationToken,IFitInstallData> solve,string key,CancellationToken token) {
+        try {
+            token.ThrowIfCancellationRequested();
+            var prepared=solve(token);
+            token.ThrowIfCancellationRequested();
+            return (key,new(WorkState.MemoryOnly,null,prepared));
+        } catch(OperationCanceledException){return (key,new(WorkState.Cancelled,null));}
+          catch(Exception error) when(error is not OutOfMemoryException){
+            return (key,new(WorkState.Rejected,null));
+        }
     }
     static (string,WorkResult) Execute(IFitKernel solver, FitStore store,FitInput input,string key,CancellationToken token) {
         try {

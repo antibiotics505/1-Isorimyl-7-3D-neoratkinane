@@ -19,12 +19,17 @@ static class ClothingWearPreparation59 {
   foreach(var toil in original){
    if(!hooked&&toil.defaultCompleteMode==ToilCompleteMode.Delay){
     hooked=true;bool prepared=false;
+    Clothing59.StrapPreparation contact=null;
+    toil.AddFinishAction(()=>contact?.Stop());
     toil.AddPreTickAction(()=>{
      CarryWearHands.ObserveWear(driver);
-     if(prepared)return;prepared=true;
+     if(prepared){contact?.Tick();return;}
+     prepared=true;
      if(driver.job.GetTarget(TargetIndex.A).Thing is not Apparel target)return;
+     bool wear=driver is JobDriver_Wear;
+     if(wear)contact=new Clothing59.StrapPreparation(driver,target);
      int before=AutomaticClothingFit59.Builds;
-     Clothing59.PrepareChange(driver.pawn,target,driver is JobDriver_Wear);
+     Clothing59.PrepareChange(driver.pawn,target,wear,contact,false);
      PreparedJobs++;LastTick=Find.TickManager.TicksGame;LastTicksRemaining=driver.ticksLeftThisToil;LastBuilds=AutomaticClothingFit59.Builds-before;
     });
    }

@@ -1,0 +1,89 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using RatkinFacePlaybackTest.ClothingCache;
+using UnityEngine;
+
+namespace RatkinFacePlaybackTest;
+
+static partial class CapeCollarCoverage59 {
+ // The lining consumes the original cloth and the placed strap. Neither change of
+ // support identity nor a coincident outfit name is a substitute for those numbers.
+ static readonly ConditionalWeakTable<Part,ConditionalWeakTable<Part,LiningInput>> liningInputs=new();
+ static readonly byte[] liningRevision=Encoding.UTF8.GetBytes("ratkin/strap-lining/1\n"+
+    ClothingFitCache59.SolverRevision+"\n"+typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId);
+
+ sealed class LiningInput {
+  internal readonly CapturedStrap Source;
+  internal readonly Vector3[] Fitted;
+  internal readonly GarmentTopology59.Geometry Known;
+  internal readonly Lazy<string> Key;
+  public LiningInput(CapturedStrap source,Vector3[] fitted,GarmentTopology59.Geometry known){
+   Known=known;Source=source;Fitted=fitted;
+   Key=new(()=>{
+    using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    Field(hash,liningRevision);Field(hash,Source.Digest.Value);
+    Field(hash,MemoryMarshal.AsBytes(Fitted.AsSpan()));
+    return Convert.ToHexString(hash.GetHashAndReset());
+   });
+  }
+ }
+ static LiningInput CaptureLining(Part source,Part fitted)=>
+  liningInputs.GetOrCreateValue(source).GetValue(fitted,part=>{
+   GarmentTopology59.TryGetGeometry(source,out var known);
+   var values=capturedStraps.GetValue(source,p=>new CapturedStrap(p,known));
+   return new LiningInput(values,(Vector3[])part.basis.Clone(),known);
+  });
+
+ internal sealed partial class StrapSolution {
+  LiningResult preparedLining;
+  internal void PrepareLining(StrapInput input,FitStore store,CancellationToken token){
+   if(positions!=null)preparedLining=ResolveLining(new LiningInput(input.Outer,positions,input.KnownStrap),store,token);
+  }
+  internal void InstallPreparedLining(Part source,Part raw){
+   if(!ReferenceEquals(source,raw))preparedLining?.Install(source,raw);
+  }
+ }
+ internal static StrapSolution ResolveWearStrap(StrapInput input,FitStore store,CancellationToken token){
+  var raw=ResolveStrap(input,store,token);
+  raw.PrepareLining(input,store,token);
+  token.ThrowIfCancellationRequested();
+  return raw;
+ }
+
+ internal sealed class LiningResult(Vector3[] points,bool hit,bool durable):IFitInstallData {
+  internal bool DiskHit=>hit;
+  internal bool Durable=>durable;
+  internal Part Install(Part source,Part fitted)=>fittedLinings.GetOrCreateValue(source).GetValue(fitted,
+   part=>points==null?part:new Part(part,points,part.normals,part.mesh.name+"_LiningInside"));
+ }
+ static LiningResult LoadLining(LiningInput input,FitStore store,out long epoch){
+  epoch=-1;
+  if(!StrapDiskLayout)return null;
+  var packed=store.ReadContact(input.Key.Value,input.Fitted.Length,out epoch,positionsOnly:true);
+  return packed==null?null:new LiningResult(packed.Length==0?null:MemoryMarshal.Cast<byte,Vector3>(packed.AsSpan()).ToArray(),true,true);
+ }
+ internal static Func<CancellationToken,IFitInstallData> PrepareStrapLining(Part source,Part fitted,FitStore store){
+  var input=CaptureLining(source,fitted);
+  return token=>ResolveLining(input,store,token);
+ }
+ static LiningResult ResolveLining(LiningInput input,FitStore store,CancellationToken token){
+  token.ThrowIfCancellationRequested();
+  var hit=LoadLining(input,store,out long epoch);
+  token.ThrowIfCancellationRequested();
+  if(hit!=null)return hit;
+  var geometry=input.Known??new GarmentTopology59.Geometry(input.Source.Basis,input.Source.Triangles);
+  var points=LiningPositions(input.Source.Basis,input.Source.Normals,input.Fitted,geometry,new Recess(geometry,token),token);
+  token.ThrowIfCancellationRequested();
+  bool durable=epoch>=0&&store.WriteContact(input.Key.Value,epoch,input.Fitted.Length,
+    points==null?Array.Empty<byte>():MemoryMarshal.AsBytes(points.AsSpan()).ToArray(),token,positionsOnly:true);
+  return new LiningResult(points,false,durable);
+ }
+ internal static Part ReadStrapLining(Part source,Part fitted){
+  if(ReferenceEquals(source,fitted)||source.basis.Length!=fitted.basis.Length)return fitted;
+  if(fittedLinings.TryGetValue(source,out var results)&&results.TryGetValue(fitted,out var known))return known;
+  var hit=LoadLining(CaptureLining(source,fitted),ClothingFitCache59.Store,out _);
+  return hit?.Install(source,fitted)??KeepLiningInside(source,fitted);
+ }
+}

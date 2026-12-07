@@ -21,27 +21,48 @@ internal interface IClothingWarmCatalog59 {
 internal interface IClothingWarmPlan59 {
     // Resolve the next exact item with all resolved lower inputs. Null is done.
     FitInput? Next(WorkResult? previous);
+    bool HasVerifiedSheet => false;
+    bool CanContinueAfterRejection => false;
+    bool HadRejectedAssembly => false;
+    bool HasPendingContact => false;
+    WorkState SubscribeContact(Action<WorkResult> finish,out FitSubscription subscription) {
+        subscription=default;
+        return WorkState.Unready;
+    }
 }
 [StaticConstructorOnStartup]
 internal static class ClothingWarmMenu59 {
     static IClothingWarmCatalog59? catalog;
     static FitWork? work;
     static FitStore? store;
-    static Task<IReadOnlyList<OutfitKey>>? recent;
-    static Task<IReadOnlyList<OutfitKey>>? rank;
+    static Task<(long Epoch,WarmBookmark? Cursor)>? readBookmark;
+    static Task saveBookmark=Task.CompletedTask;
+    static WarmOutfitCursor? cursor,verify;
+    static WarmOutfitCursor.Position? verifyLimit;
+    static readonly Guid process=Guid.NewGuid();
+    static bool verifyTurn,checkingPrefix,finishedPass;
+    static WarmOutfitCursor.Position? replay;
+    static FitInput? pendingInput;
+    static long epoch;
+    static bool planHasRecord;
+    static float checkpointAt;
     static Task<int>? clearing;
     static CancellationTokenSource? clearCancellation;
     static IEnumerator<ThingDef>? scan;
     static readonly List<Garment> assets=new();
-    static readonly Queue<OutfitKey> shortlist=new();
     static IClothingWarmPlan59? plan;
     static FitSubscription? waiting;
     static WorkResult? previous;
     static bool warmActive;
-    static float stopAt;
-    static int total, processed, succeeded;
+    static long processed,succeeded,rejected;
     static string notice="";
     static Task<FitStore.ReceiptScan>? receiptRead;
+    static CancellationTokenSource? receiptCancellation;
+    static void StopReceiptScan(){
+        if(receiptRead==null)return;
+        receiptCancellation?.Cancel();
+        checkedWrites=-1;
+    }
     static IReadOnlyList<string>? busyReceiptFiles;
     static Queue<FitReceipt>? check;
     static readonly FitNotice stale=new();
@@ -59,7 +80,9 @@ internal static class ClothingWarmMenu59 {
             var disk=store;
             busyReceiptFiles=null;
             checkedWrites=writes;
-            receiptRead=Task.Run(()=>disk.ScanReceipts(retry));
+            receiptCancellation=new CancellationTokenSource();
+            var token=receiptCancellation.Token;
+            receiptRead=Task.Run(()=>disk.ScanReceipts(retry,token),token);
         }
         if(receiptRead!=null){
             if(!receiptRead.IsCompleted)return;
@@ -73,6 +96,8 @@ internal static class ClothingWarmMenu59 {
             }
             if(busyReceiptFiles!=null||checkedWrites==-1)retryReceiptsAt=Time.realtimeSinceStartup+5f;
             receiptRead=null;
+            receiptCancellation?.Dispose();
+            receiptCancellation=null;
         }
         if(check==null)return;
         if(check.TryDequeue(out var r)){
@@ -120,6 +145,7 @@ internal static class ClothingWarmMenu59 {
     }
     static void EndMenuWork() {
         clearCancellation?.Cancel();
+        StopReceiptScan();
         StopWarm("");
         work?.SuspendAndCancel();
     }
@@ -138,6 +164,19 @@ internal static class ClothingWarmMenu59 {
         if(work==null||catalog?.Ready!=true||clearing!=null) return WorkState.Unready;
         return work.Subscribe(input,finish,out subscription);
     }
+    internal static WorkState EnqueueContact(string key,Func<Func<CancellationToken,IFitInstallData>?> capture,
+        Action<WorkResult> finish,out FitSubscription subscription) {
+        SyncGame();
+        subscription=default;
+        if(work==null||catalog?.Ready!=true||clearing!=null)return WorkState.Unready;
+        return work.SubscribeContact(key,capture,finish,out subscription);
+    }
+    internal static WorkState EnqueueWarmContact(string key,Func<Func<CancellationToken,IFitInstallData>?> capture,
+        Action<WorkResult> finish,out FitSubscription subscription) {
+        subscription=default;
+        if(!warmActive||!AtMenu||work==null||catalog?.Ready!=true||clearing!=null)return WorkState.Unready;
+        return work.SubscribeContact(key,capture,finish,out subscription,warmingJob:true);
+    }
     internal static bool CancelRuntime(FitSubscription subscription)=>work?.Unsubscribe(subscription)==true;
     internal static void RecordWorn(OutfitKey key) {
         store?.Remember(key);
@@ -147,7 +186,7 @@ internal static class ClothingWarmMenu59 {
         if(!AtMenu) return "";
         lastSettingsFrame=Time.frameCount;
         string status=notice;
-        if(warmActive) status=total==0?"Ratkin3D_FitCacheIndex".Translate():"Ratkin3D_FitCacheProgress".Translate(processed,total,succeeded);
+        if(warmActive) status=Progress();
         if(stale.Count==0)return status;
         string warning="Ratkin3D_FitCacheChanged".Translate();
         return status.Length==0?warning:status+"\n"+warning;
@@ -165,7 +204,7 @@ internal static class ClothingWarmMenu59 {
         if(list.ButtonText((warmActive?"Ratkin3D_FitCacheCancel":"Ratkin3D_FitCacheWarm").Translate())) ToggleWarm();
         if(list.ButtonText("Ratkin3D_FitCacheClear".Translate())) RequestClear();
         if(warmActive)
-            list.Label(total==0?"Ratkin3D_FitCacheIndex".Translate():"Ratkin3D_FitCacheProgress".Translate(processed,total,succeeded));
+            list.Label(Progress());
         else if(notice.Length>0) list.Label(notice);
     }
     // Called by both native settings buttons and the isolated scripted replay.
@@ -179,6 +218,7 @@ internal static class ClothingWarmMenu59 {
     internal static void RequestClear() {
         SyncGame();
         if(!AtMenu||clearing!=null)return;
+        StopReceiptScan();
         StopWarm("Ratkin3D_FitCacheClearing".Translate());
         work?.SuspendAndCancel();
         AutomaticClothingFit59.ClearFittedParts();
@@ -198,36 +238,61 @@ internal static class ClothingWarmMenu59 {
         EndMenuWork();
         AutomaticClothingFit59.ClearFittedParts();
     }
+    static string Progress()=>cursor==null?"Ratkin3D_FitCacheIndex".Translate():
+        "Ratkin3D_FitCacheWalk".Translate(cursor.Size,processed,succeeded,rejected);
     static void StartWarm() {
+        StopReceiptScan();
         warmActive=true;
-        stopAt=Time.realtimeSinceStartup+30;
-        total=processed=succeeded=0;
+        processed=succeeded=rejected=0;
         assets.Clear();
         scan=DefDatabase<ThingDef>.AllDefsListForReading.Where(d=>d.IsApparel).GetEnumerator();
         var disk=store!;
-        recent=Task.Run(disk.ReadRecent);
-        work!.StartWarm(TimeSpan.FromSeconds(30));
+        // A rapid pause/reopen must see the last accepted checkpoint.
+        var prior=saveBookmark;
+        readBookmark=Task.Run(async ()=>{try{await prior.ConfigureAwait(false);}catch(Exception e) when(e is IOException or UnauthorizedAccessException or FormatException){}
+            return disk.ReadWarmBookmark();});
+        work!.StartMenuWarm();
+    }
+    static void Checkpoint(bool finished=false) {
+        if(cursor==null)return;
+        var disk=store!;
+        var generation=epoch;
+        var main=checkingPrefix?cursor.Snapshot():replay??cursor.Snapshot();
+        var prefix=checkingPrefix?replay??verify?.Snapshot():verify?.Snapshot();
+        var mark=finished?null:new WarmBookmark(1,generation,cursor.Catalog,main,process,verifyLimit,prefix);
+        var prior=saveBookmark;
+        saveBookmark=Task.Run(async ()=>{
+            try{await prior.ConfigureAwait(false);}catch(Exception e) when(e is IOException or UnauthorizedAccessException or FormatException){}
+            disk.WriteWarmBookmark(generation,mark);
+        });
+        checkpointAt=Time.realtimeSinceStartup+5f;
     }
     static void StopWarm(string message) {
+        if(warmActive)Checkpoint(finished:finishedPass);
         scan?.Dispose();
         scan=null;
         warmActive=false;
-        shortlist.Clear();
-        recent=null;
-        rank=null;
+        readBookmark=null;
+        cursor=null;verify=null;verifyLimit=null;
+        verifyTurn=checkingPrefix=finishedPass=false;
+        replay=null;
         plan=null;
+        pendingInput=null;
         waiting=null;
         previous=null;
         work?.CancelWarm();
         notice=message;
     }
-    static bool Legal(OutfitKey key) {
-        var defs=key.OrderedDefs.Split('\n').Select(n=>DefDatabase<ThingDef>.GetNamedSilentFail(n)).ToArray();
-        var body=catalog!.BodyFor(key.Shape);
-        if(body==null||defs.Any(d=>d==null)) return false;
-        for(int i=0;i<defs.Length;i++)for(int j=i+1;j<defs.Length;j++)
-            if(!ApparelUtility.CanWearTogether(defs[i]!,defs[j]!,body)) return false;
-        return true;
+    static bool Compatible(string shape,string left,string right) {
+        var a=DefDatabase<ThingDef>.GetNamedSilentFail(left);var b=DefDatabase<ThingDef>.GetNamedSilentFail(right);
+        var body=catalog!.BodyFor(shape);
+        return a!=null&&b!=null&&body!=null&&ApparelUtility.CanWearTogether(a,b,body);
+    }
+    static void FinishOutfit(bool accepted) {
+        processed++;
+        if(!accepted||plan?.HadRejectedAssembly==true)rejected++;
+        if(planHasRecord)succeeded++;
+        plan=null;pendingInput=null;previous=null;replay=null;planHasRecord=false;
     }
     static void Tick() {
         SyncGame();
@@ -235,7 +300,7 @@ internal static class ClothingWarmMenu59 {
             if(!clearing.IsCompleted)return;
             var partial=clearing.Exception?.InnerException as PartialClearException;
             if(clearing.IsCompletedSuccessfully || partial!=null){
-                stale.Clear();check=null;receiptRead=null;busyReceiptFiles=null;checkedWrites=-1;retryReceiptsAt=0;
+                stale.Clear();check=null;receiptRead=null;receiptCancellation?.Dispose();receiptCancellation=null;busyReceiptFiles=null;checkedWrites=-1;retryReceiptsAt=0;
                 notice=partial==null?"Ratkin3D_FitCacheCleared".Translate(clearing.Result):
                     "Ratkin3D_FitCacheClearPartial".Translate(partial.Deleted,partial.Remaining);
             }else notice=(clearing.IsCanceled?"Ratkin3D_FitCacheCancelled":"Ratkin3D_FitCacheClearFailed").Translate();
@@ -248,7 +313,7 @@ internal static class ClothingWarmMenu59 {
         if(warmActive && !AtMenu) EndMenuWork();
         work.Pump();
         if(!warmActive)return;
-        if(!AtMenu||Time.realtimeSinceStartup>=stopAt){StopWarm("Ratkin3D_FitCacheCancelled".Translate());return;}
+        if(!AtMenu){StopWarm("Ratkin3D_FitCacheCancelled".Translate());return;}
         if(scan!=null) {
             var slice=System.Diagnostics.Stopwatch.StartNew();
             for(int i=0;i<8;i++) {
@@ -258,46 +323,87 @@ internal static class ClothingWarmMenu59 {
             }
             return;
         }
-        if(recent!=null) {
-            if(!recent.IsCompleted)return;
-            var history=recent.IsCompletedSuccessfully?recent.Result:Array.Empty<OutfitKey>();
-            var snapshot=assets.ToArray();
-            rank=Task.Run(()=>WarmIndex.Rank(snapshot,(_,_,_)=>true,history,budget:96));
-            recent=null;
-            return;
+        if(readBookmark!=null) {
+            if(!readBookmark.IsCompleted)return;
+            if(!readBookmark.IsCompletedSuccessfully){
+                _=readBookmark.Exception;StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;
+            }
+            var read=readBookmark.Result;readBookmark=null;epoch=read.Epoch;
+            WarmOutfitCursor NewCursor()=>new(assets,Compatible,typeof(ClothingWarmMenu59).Module.ModuleVersionId,
+                typeof(ThingDef).Module.ModuleVersionId);
+            cursor=NewCursor();
+            if(read.Cursor is {} mark && mark.Catalog==cursor.Catalog &&
+                cursor.Restore(mark.Position,changedProcess:mark.Process!=process)){
+                // Meshes, XML, visibility or patched native wear rules can change
+                // under identical Def names. Recheck the skipped prefix with today's
+                // actual input keys while still making progress past the saved offset.
+                verifyLimit=mark.Process==process?mark.VerifyLimit:mark.Position;
+                if(verifyLimit!=null){
+                    verify=NewCursor();
+                    if(mark.Process==process&&mark.VerifyNext!=null)verify.Restore(mark.VerifyNext);
+                }
+            }
+            checkpointAt=Time.realtimeSinceStartup+5f;
         }
-        if(rank!=null) {
-            if(!rank.IsCompleted)return;
-            if(!rank.IsCompletedSuccessfully){StopWarm("Ratkin3D_FitCacheIndexFailed".Translate());return;}
-            foreach(var key in rank.Result) shortlist.Enqueue(key);
-            total=Math.Min(shortlist.Count,24);
-            rank=null;
-            return;
+        if(cursor==null)return;
+        if(saveBookmark.IsFaulted){
+            _=saveBookmark.Exception;saveBookmark=Task.CompletedTask;
+            StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;
         }
+        if(saveBookmark.IsCompleted&&Time.realtimeSinceStartup>=checkpointAt)Checkpoint();
         if(waiting!=null||work.DrainingPreviousWarm)return;
         if(plan==null) {
-            if(processed>=total||!shortlist.TryDequeue(out var key)){StopWarm("Ratkin3D_FitCacheFinished".Translate(succeeded,processed));return;}
-            if(!Legal(key)) return; // Native compatibility checked only on owner.
-            plan=catalog.Plan(key);
-            if(plan==null) return; // Unsupported capability consumes scanning time only, not a successful solve slot.
+            if(cursor.Done&&verify==null){
+                finishedPass=true;StopWarm("Ratkin3D_FitCacheWalkDone".Translate(processed,succeeded,rejected));return;
+            }
+            checkingPrefix=verify!=null&&(verifyTurn||cursor.Done);
+            verifyTurn=!verifyTurn;
+            var walker=checkingPrefix?verify!:cursor;
+            var slice=System.Diagnostics.Stopwatch.StartNew();
+            do {
+                if(walker.Step(out var before) is {} key){
+                    if(checkingPrefix&&WarmOutfitCursor.Compare(before!,verifyLimit!)>=0){
+                        verify=null;verifyLimit=null;break;
+                    }
+                    replay=before;planHasRecord=false;
+                    plan=catalog.Plan(key);
+                    if(plan==null)FinishOutfit(true);
+                    break;
+                }
+                if(walker.Done){
+                    if(checkingPrefix){verify=null;verifyLimit=null;}
+                    break;
+                }
+            }while(slice.Elapsed.TotalMilliseconds<1);
+            if(plan==null)return;
         }
-        if(previous is {State:not (WorkState.Disk or WorkState.Solved)}) {
-            processed++;
-            plan=null;
+        if(previous is {State:WorkState.Rejected}){
+            if(plan.HasPendingContact){StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;}
+            if(!plan.CanContinueAfterRejection){FinishOutfit(false);return;}
+        }
+        else if(previous is {State:not (WorkState.Disk or WorkState.Solved)}){
+            StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;
+        }
+        if(pendingInput==null&&(previous!=null||!plan.HasPendingContact)){
+            planHasRecord|=previous?.State is WorkState.Disk or WorkState.Solved;
+            try {pendingInput=plan.Next(previous);}
+            catch(InvalidDataException){FinishOutfit(false);return;}
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException or FormatException){
+                StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;
+            }
+            planHasRecord|=plan.HasVerifiedSheet;
             previous=null;
-            return;
         }
-        FitInput? input;
-        try{input=plan.Next(previous);}catch(InvalidDataException){processed++;plan=null;previous=null;return;}
-        if(input==null){processed++;if(previous!=null)succeeded++;plan=null;previous=null;return;}
+        if(pendingInput==null&&!plan.HasPendingContact){FinishOutfit(true);return;}
         FitSubscription subscription=default;
-        var status=work.Subscribe(input,true,result=>{
+        void Completed(WorkResult result) {
             if(waiting!=subscription)return;
             waiting=null;
             previous=result;
-        },out subscription);
-        if(status==WorkState.Queued){waiting=subscription;previous=null;}
-        else {processed++;plan=null;previous=null;}
+        }
+        var status=pendingInput!=null?work.Subscribe(pendingInput,true,Completed,out subscription):
+            plan.SubscribeContact(Completed,out subscription);
+        if(status==WorkState.Queued){waiting=subscription;pendingInput=null;}
+        else if(status!=WorkState.NoCapacity)StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());
     }
 }
-

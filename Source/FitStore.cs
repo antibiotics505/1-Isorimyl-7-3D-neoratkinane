@@ -14,11 +14,12 @@ public sealed record FitSlot(OutfitKey Outfit,string Target,string Context,int I
     [System.Text.Json.Serialization.JsonIgnore]
     public string Id=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
 }
-public sealed record FitReceipt(FitSlot Slot,string Signature){public OutfitKey[] Recent {get;init;}=[]; public bool SupportedFormat {get;init;}=true;}
+public sealed record FitReceipt(FitSlot Slot,string Signature){public OutfitKey[] Recent {get;init;}=[]; public bool SupportedFormat {get;init;}=true;
+    internal string[] OtherSignatures {get;init;}=[];}
 public sealed class FitNotice {
     readonly HashSet<string> stale=new();
     public int Count=>stale.Count;
-    public void Observe(FitReceipt old,string? current){if(current!=null&&(!old.SupportedFormat||current!=old.Signature))stale.Add(old.Slot.Id);else stale.Remove(old.Slot.Id);}
+    public void Observe(FitReceipt old,string? current){if(current!=null&&(!old.SupportedFormat||current!=old.Signature&&!old.OtherSignatures.Contains(current,StringComparer.Ordinal)))stale.Add(old.Slot.Id);else stale.Remove(old.Slot.Id);}
     public void Clear()=>stale.Clear();
 }
 internal sealed class PartialClearException(int deleted, int remaining, Exception cause)
@@ -26,7 +27,7 @@ internal sealed class PartialClearException(int deleted, int remaining, Exceptio
     public int Deleted {get;}=deleted;
     public int Remaining {get;}=remaining;
 }
-public sealed class FitStore {
+public sealed partial class FitStore {
     const int Version=5, SheetPayloadVersion=15, PerEntry=4*1024*1024, MaxEntries=512;
     readonly string root,epochPath,mutexName;
     readonly long cap;
@@ -35,10 +36,10 @@ public sealed class FitStore {
     readonly List<OutfitKey> encountered=new();
     string History(){lock(historyLock)return JsonSerializer.Serialize(encountered.Take(12));}
     public long OpenAttempts,PublishAttempts,WriteOpens,WrittenBytes,TempCreates,Commits,HistoryCommits,EpochCommits,DirectoryCreates,Failures,Suppressed;
-    public FitStore(string saveDataRoot,long capacity=48*1024*1024) {
+    public FitStore(string saveDataRoot,long capacity=long.MaxValue) {
         root=Path.GetFullPath(Path.Combine(saveDataRoot,"ClothingFitCache59"));
         epochPath=Path.Combine(root,"epoch");
-        cap=Math.Clamp(capacity,0,48*1024*1024);
+        cap=Math.Max(0,capacity);
         mutexName=FitDiskBridge.MutexName(root,"RatkinFit59_");
     }
     public long Epoch=>Locked(CurrentEpoch);
@@ -47,20 +48,69 @@ public sealed class FitStore {
         return File.Exists(epochPath)?long.Parse(File.ReadAllText(epochPath),CultureInfo.InvariantCulture):0;
     }
     static bool KeyValid(string key)=>key.Length==64&&key.All(c=>char.IsAsciiDigit(c)||c>='A'&&c<='F');
-    string Entry(string key,FitSlot? slot=null){
+    string Entry(string key,FitSlot? slot=null,bool legacy=false){
         if(!KeyValid(key))throw new InvalidDataException("Invalid cache key");
-        var path=Path.Combine(root,(slot==null?key:"ref-"+slot.Id)+".fit");
+        string name=slot==null?key:legacy?"ref-"+slot.Id:"ref-"+slot.Id+"-"+key;
+        var path=Path.Combine(root,name+".fit");
         NoLink(path);return path;
     }
-    static bool OwnName(string name)=>KeyValid(name)||name.StartsWith("ref-",StringComparison.Ordinal)&&KeyValid(name.Substring(4));
-    IEnumerable<FileInfo> Entries()=>Directory.Exists(root)?new DirectoryInfo(root).EnumerateFiles("*.fit").Where(f=>
+    static string? ReceiptId(string stem){
+        if(!stem.StartsWith("ref-",StringComparison.Ordinal) || stem.Length is not (68 or 133))return null;
+        var slot=stem.Substring(4,64);
+        if(!KeyValid(slot))return null;
+        return stem.Length==68 || stem[68]=='-' && KeyValid(stem[69..])?slot:null;
+    }
+    static bool OwnName(string name)=>KeyValid(name)||ReceiptId(name)!=null;
+    IEnumerable<FileInfo> Entries(string pattern="*.fit")=>Directory.Exists(root)?new DirectoryInfo(root).EnumerateFiles(pattern).Where(f=>
         OwnName(Path.GetFileNameWithoutExtension(f.Name))&&(f.Attributes&FileAttributes.ReparsePoint)==0):Enumerable.Empty<FileInfo>();
-    static byte[]? Verified(string path)=>FitDiskBridge.Verified(path);
-    static bool ValidDigest(Stream file)=>FitDiskBridge.ValidDigest(file);
+    T? ReadEntry<T>(string key,FitSlot? slot,long limit,Func<byte[]?,T?> decode) where T:class {
+        var value=decode(Verified(Entry(key,slot),limit));
+        return value!=null || slot==null?value:decode(Verified(Entry(key,slot,true),limit));
+    }
+    // Keep the historical allowance for metadata. A larger allocation additionally requires a
+    // matching live vertex budget from the caller; the disk envelope cannot choose that budget.
+    static long MeshLimit(int expected)=>Math.Min(Array.MaxLength,PerEntry+Math.Max(0,(long)expected)*24);
+    static byte[]? Verified(string path,long limit){
+        if(limit<=PerEntry)return FitDiskBridge.Verified(path);
+        NoLink(path);
+        FileStream file;
+        try{file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);}
+        catch(FileNotFoundException){return null;}
+        catch(DirectoryNotFoundException){return null;}
+        using(file){
+            if(file.Length<32 || file.Length>limit)return null;
+            var bytes=new byte[(int)file.Length];
+            file.ReadExactly(bytes);
+            return SHA256.HashData(bytes.AsSpan(32)).AsSpan().SequenceEqual(bytes.AsSpan(0,32))?bytes:null;
+        }
+    }
+    static bool ValidDigest(Stream file,CancellationToken token){
+        if(file.Length<=PerEntry)return FitDiskBridge.ValidDigest(file);
+        if(file.Length>Array.MaxLength)return false;
+        Span<byte> digest=stackalloc byte[32];
+        file.ReadExactly(digest);
+        using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(64*1024);
+        try{
+            int n;
+            while((n=file.Read(buffer,0,buffer.Length))!=0){
+                token.ThrowIfCancellationRequested();
+                sha.AppendData(buffer,0,n);
+            }
+            return sha.GetHashAndReset().AsSpan().SequenceEqual(digest);
+        }finally{System.Buffers.ArrayPool<byte>.Shared.Return(buffer);}
+    }
+    static string HeaderString(BinaryReader reader,int limit){
+        int count=reader.Read7BitEncodedInt();
+        if(count<0||count>limit)throw new InvalidDataException("Invalid fit receipt");
+        var bytes=reader.ReadBytes(count);
+        if(bytes.Length!=count)throw new EndOfStreamException();
+        return Encoding.UTF8.GetString(bytes);
+    }
     static BinaryReader Reader(byte[] file)=>new(new MemoryStream(file,32,file.Length-32,false));
     static bool StorageError(Exception e)=>e is IOException or UnauthorizedAccessException or FormatException or System.Security.SecurityException;
     public FitOutput? Read(string key,int expected,long epoch,FitSlot? slot=null)=>Locked(()=>
-        CurrentEpoch()==epoch?Decode(Verified(Entry(key,slot)),key,expected,epoch):null);
+        CurrentEpoch()==epoch?ReadEntry(key,slot,MeshLimit(expected),file=>Decode(file,key,expected,epoch)):null);
     static FitOutput? Decode(byte[]? file,string key,int expected,long epoch){
         if(file==null)return null;
         try{
@@ -75,36 +125,60 @@ public sealed class FitStore {
     internal readonly record struct ReceiptScan(IReadOnlyList<FitReceipt> Found, IReadOnlyList<string>? BusyFiles);
     public IReadOnlyList<FitReceipt> ReadReceipts()=>ScanReceipts(null).Found;
 
-    internal ReceiptScan ScanReceipts(IReadOnlyList<string>? retryFiles)=>Locked(()=>{
-        var found=new List<FitReceipt>();
+    internal ReceiptScan ScanReceipts(IReadOnlyList<string>? retryFiles,CancellationToken token=default){
+        long epoch=Epoch;
+        // Files are published by atomic replacement. Read them with delete sharing and keep the
+        // writer mutex available even while a large library's receipts are being inspected.
+        var groups=new Dictionary<string,(FitReceipt Latest,DateTime Modified,HashSet<string> Supported,List<OutfitKey> Recent)>();
         List<string>? busy=null;
-        long epoch=CurrentEpoch();
-        var entries=retryFiles==null
-            ? Entries().Where(f=>f.Name.StartsWith("ref-",StringComparison.Ordinal)).Take(MaxEntries)
-            : retryFiles.Select(name=>new FileInfo(Path.Combine(root,name)));
+        var entries=retryFiles==null?Entries("ref-*.fit"):
+            retryFiles.Select(n=>ReceiptId(Path.GetFileNameWithoutExtension(n))).Where(id=>id!=null).Distinct()
+                .SelectMany(id=>Entries("ref-"+id+"*.fit"));
         foreach(var entry in entries){
+            token.ThrowIfCancellationRequested();
             try{
-                if(retryFiles!=null && (!entry.Exists || (entry.Attributes&FileAttributes.ReparsePoint)!=0))continue;
-                if(entry.Length<100||entry.Length>PerEntry)continue;
-                using var file=File.OpenRead(entry.FullName);
-                if(!ValidDigest(file))continue;
+                if(entry.Length<100||entry.Length>Array.MaxLength)continue;
+                string name=Path.GetFileNameWithoutExtension(entry.Name);
+                using var file=new FileStream(entry.FullName,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
+                if(!ValidDigest(file,token))continue;
                 file.Position=32;
                 using var r=new BinaryReader(file);
-                // The stamped slot header stays readable across payload revisions. Decode still requires the current payload version.
                 int format=r.ReadInt32();if(format<=0||r.ReadInt64()!=epoch)continue;
-                r.ReadString();r.ReadInt32();
-                var slot=JsonSerializer.Deserialize<FitSlot>(r.ReadString());var sig=r.ReadString();var history=r.ReadString();
-                if(slot!=null&&slot.Id==entry.Name.Substring(4,64)&&ValidOutfit(slot.Outfit)&&KeyValid(sig))found.Add(new(slot,sig){SupportedFormat=format==Version||format==SheetPayloadVersion,Recent=(JsonSerializer.Deserialize<OutfitKey[]>(history)??[]).Where(ValidOutfit).Take(12).ToArray()});
+                var key=HeaderString(r,64);r.ReadInt32();
+                if(name.Length==133 && key!=name[69..])continue;
+                var slot=JsonSerializer.Deserialize<FitSlot>(HeaderString(r,64*1024));var sig=HeaderString(r,64);var history=HeaderString(r,PerEntry);
+                if(slot==null||slot.Id!=ReceiptId(name)||!ValidOutfit(slot.Outfit)||!KeyValid(sig))continue;
+                var receipt=new FitReceipt(slot,sig){SupportedFormat=format==Version||format==SheetPayloadVersion};
+                var recent=(JsonSerializer.Deserialize<OutfitKey[]>(history)??[]).Where(ValidOutfit).Take(12);
+                string id=slot.Id;
+                if(!groups.TryGetValue(id,out var group))group=(receipt,entry.LastWriteTimeUtc,new(),new());
+                if(receipt.SupportedFormat)group.Supported.Add(sig);
+                if(entry.LastWriteTimeUtc>group.Modified ||
+                    entry.LastWriteTimeUtc==group.Modified && string.CompareOrdinal(receipt.Signature,group.Latest.Signature)>0){
+                    group.Latest=receipt;
+                    group.Modified=entry.LastWriteTimeUtc;
+                }
+                foreach(var outfit in recent)
+                    if(group.Recent.Count<64 && !group.Recent.Contains(outfit))group.Recent.Add(outfit);
+                groups[id]=group;
             }catch(IOException e) when(e.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021)){
-                // Windows sharing/lock violations can clear without a new cache commit.
                 (busy??=new()).Add(entry.Name);
-            }catch(Exception e) when(StorageError(e)||e is JsonException or ArgumentException){}
+            }catch(Exception e) when(StorageError(e)||e is JsonException or ArgumentException or InvalidDataException){}
         }
+        if(Epoch!=epoch)return new ReceiptScan([],null);
+        var found=groups.Values.Select(group=>{
+            // Rollback can make an older exact variant current again. Any verified supported
+            // signature in this slot counts, even when a more recent variant is stale.
+            string newest=group.Latest.Signature;
+            string preferred=group.Supported.Contains(newest)?newest:group.Supported.FirstOrDefault()??newest;
+            return new FitReceipt(group.Latest.Slot,preferred){SupportedFormat=group.Supported.Count!=0,
+                OtherSignatures=group.Supported.Where(sig=>sig!=preferred).ToArray(),Recent=group.Recent.ToArray()};
+        }).ToArray();
         return new ReceiptScan(found,busy);
-    });
+    }
     public bool Write(string key,FitOutput result,int expected,long epoch,CancellationToken token,FitReceipt? receipt=null){
-        if(expected<=0||24L*expected+128>PerEntry||!result.ValidFor(expected))return false;
-        return Commit(key,receipt?.Slot,epoch,token,file=>Decode(file,key,expected,epoch)!=null,()=>{
+        if(expected<=0||24L*expected+128>Array.MaxLength||!result.ValidFor(expected))return false;
+        return Commit(key,receipt?.Slot,epoch,token,MeshLimit(expected),file=>Decode(file,key,expected,epoch)!=null,()=>{
             using var stream=new MemoryStream();using var w=new BinaryWriter(stream);
             w.Write(Version);w.Write(epoch);w.Write(key);w.Write(expected);
             w.Write(receipt==null?"":JsonSerializer.Serialize(receipt.Slot));w.Write(receipt?.Signature??"");w.Write(History());
@@ -118,13 +192,19 @@ public sealed class FitStore {
             using var r=Reader(file);
             if(r.ReadInt32()!=SheetPayloadVersion||r.ReadInt64()!=epoch||r.ReadString()!=key)return null;
             r.ReadInt32();r.ReadString();r.ReadString();r.ReadString();
-            var data=r.ReadBytes((int)(r.BaseStream.Length-r.BaseStream.Position));
-            return SHA256.HashData(data).Concat(data).ToArray();
+            var body=file.AsSpan(32+(int)r.BaseStream.Position);
+            var data=new byte[32+body.Length];
+            SHA256.HashData(body,data.AsSpan(0,32));
+            body.CopyTo(data.AsSpan(32));return data;
         }catch(Exception e) when(StorageError(e)||e is ArgumentException){return null;}
     }
-    public byte[]? ReadSheet(string key,long epoch,FitSlot? slot=null)=>Locked(()=>CurrentEpoch()==epoch?Unwrap(Verified(Entry(key,slot)),key,epoch):null);
-    public bool WriteSheet(string key,long epoch,Func<byte[],bool> valid,Func<byte[]> encode,FitReceipt? receipt=null){
-        return Commit(key,receipt?.Slot,epoch,CancellationToken.None,file=>{
+    public byte[]? ReadSheet(string key,long epoch,FitSlot? slot=null)=>ReadSheet(key,epoch,slot,0);
+    public byte[]? ReadSheet(string key,long epoch,FitSlot? slot,int expected)=>
+        Locked(()=>CurrentEpoch()==epoch?ReadEntry(key,slot,MeshLimit(expected),file=>Unwrap(file,key,epoch)):null);
+    public bool WriteSheet(string key,long epoch,Func<byte[],bool> valid,Func<byte[]> encode,FitReceipt? receipt=null)=>
+        WriteSheet(key,epoch,valid,encode,receipt,0);
+    public bool WriteSheet(string key,long epoch,Func<byte[],bool> valid,Func<byte[]> encode,FitReceipt? receipt,int expected){
+        return Commit(key,receipt?.Slot,epoch,CancellationToken.None,MeshLimit(expected),file=>{
             var raw=Unwrap(file,key,epoch);
             return raw!=null&&valid(raw);
         },()=>{
@@ -135,20 +215,23 @@ public sealed class FitStore {
             w.Flush();return stream.ToArray();
         });
     }
-    bool Commit(string key,FitSlot? slot,long epoch,CancellationToken token,Func<byte[]?,bool> valid,Func<byte[]> encode){
+    bool Commit(string key,FitSlot? slot,long epoch,CancellationToken token,long limit,Func<byte[]?,bool> valid,Func<byte[]> encode){
         try{
             return Locked(()=>{
                 token.ThrowIfCancellationRequested();
                 if(CurrentEpoch()!=epoch)throw new OperationCanceledException("Fit cache was cleared");
                 var path=Entry(key,slot);
-                if(valid(Verified(path)))return true;
+                if(valid(Verified(path,limit)) || slot!=null && valid(Verified(Entry(key,slot,true),limit)))return true;
                 if(Paused())return false;
-                var entries=Entries().Take(MaxEntries+1).ToArray();
-                var target=new FileInfo(path);
-                long replacedBytes=target.Exists?target.Length:0;
                 var data=encode();
-                if(data.Length+32>PerEntry||entries.Length>MaxEntries||entries.Length==MaxEntries&&!target.Exists||
-                    entries.Sum(f=>f.Length) - replacedBytes + data.Length+32>cap){Backoff();return false;}
+                if(data.LongLength+32>limit){Backoff();return false;}
+                if(cap!=long.MaxValue){
+                    var entries=Entries().Take(MaxEntries+1).ToArray();
+                    var target=new FileInfo(path);
+                    long replaced=target.Exists?target.Length:0;
+                    if(entries.Length>MaxEntries || entries.Length==MaxEntries&&!target.Exists ||
+                        entries.Sum(f=>f.Length)-replaced+data.Length+32>cap){Backoff();return false;}
+                }
                 Atomic(path,file=>FitDiskBridge.Seal(file,data),token);
                 Commits++;
                 return true;
@@ -166,12 +249,22 @@ public sealed class FitStore {
     public int Clear()=>Clear(CancellationToken.None);
     internal int Clear(CancellationToken token)=>Locked(()=>{
         token.ThrowIfCancellationRequested();
-        long next=checked(CurrentEpoch()+1);
+        // Explicit clear must work after loss/corruption of the marker. Incrementing a missing
+        // marker from 0 to 1 can revive an outstanding writer from a former generation 1.
+        long previous;
+        try{previous=ReadContactEpoch();}
+        catch(Exception error) when(error is FormatException or OverflowException or InvalidDataException){previous=-1;}
+        Span<byte> nonce=stackalloc byte[8];
+        long next;
+        do{
+            RandomNumberGenerator.Fill(nonce);
+            next=(BitConverter.ToInt64(nonce)&long.MaxValue) | (1L<<62);
+        }while(next==previous);
         Atomic(epochPath,f=>f.Write(Encoding.UTF8.GetBytes(next.ToString(CultureInfo.InvariantCulture))),token);
         EpochCommits++;Interlocked.Exchange(ref pauseUntil,0);int count=0;
         int remaining=0;
         Exception? firstFailure=null;
-        foreach(var file in Entries()){
+        foreach(var file in Entries().Concat(ExtraClearEntries())){
             try { File.Delete(file.FullName); count++; }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Security.SecurityException){
                 remaining++;

@@ -76,8 +76,8 @@ static partial class Clothing59 {
    // not reserve its slots or leave the next valid garment invisible.
    available=selection.Worn.Where(a=>!missing.ContainsKey(a)).ToList();
    rejectedSlots=SharedApparel.ResolveSlots(p,available);
-   var shown=missing.Count==0&&rejectedSlots.Count==0?original.ToList():ApparelVisibility59.Resolve(
-    available.Where(a=>!rejectedSlots.ContainsKey(a)).ToList()).Visible;
+   var survivors=SlotSurvivors(available,rejectedSlots);
+   var shown=missing.Count==0&&rejectedSlots.Count==0?original.ToList():ApparelVisibility59.Resolve(survivors).Visible;
    // A healthy retained layer still draws alongside the missing garment’s carton.
    state.Box=!state.UseCartonForMissing||!CartonReady(shape)||selection.BedOnly?null:
     original.Where(a=>missing.TryGetValue(a,out var reason)&&MissingModel(reason)&&Major(a,p)).OrderBy(Order).LastOrDefault();
@@ -86,7 +86,7 @@ static partial class Clothing59 {
    bool retry=false;
    foreach(var a in shown)if(!state.Replacements.ContainsKey(a)&&MissingReason(p,a,shape) is { } reason){missing[a]=reason;retry=true;}
    if(retry)continue;
-   Build(p,shown,p.apparel.WornApparel,shape,baseBody,state);
+   Build(p,shown,rejectedSlots.Count==0?p.apparel.WornApparel:survivors,shape,baseBody,state);
    if(state.WaitingForFit){state.Shown=shown;break;}
    if(state.FailedItem!=null){missing[state.FailedItem]="fit-rejected";continue;}
    if(state.Items.FirstOrDefault(i=>i.Part==null) is { } empty){missing[empty.Apparel]="missing-selected-mesh";continue;}
