@@ -10,7 +10,6 @@ public sealed record SettingRow(string Id, string Label, ControlKind Kind,
     Action Invoke = null, Func<string> Status = null, Func<string> CommandLabel = null,
     Func<SettingsDraft,int> Selection = null, int[] Icons = null, float DisplayScale = 1, Func<SettingsDraft,float,PhotoShot> DraftPreview = null, Func<int> CommandIcon = null) {
     internal string UnavailableLabel {get;init;}
-    internal float StepFrom(float value,int direction)=>(float)Math.Clamp((double)value+direction*Step,Min,Max);
     internal string EditNumber(float value){
         try{
             decimal scale=(decimal)DisplayScale,shown=(decimal)value*scale;
@@ -45,27 +44,60 @@ public sealed record SettingRow(string Id, string Label, ControlKind Kind,
 }
 public sealed record SettingChapter(string Label, params SettingRow[] Entries);
 public sealed class SettingsDraft {
-    readonly Dictionary<string,(float saved,float edit)> values = new();
+    readonly record struct Value(float Saved,float Edit,float Origin,long Steps) {
+        internal Value(float value):this(value,value,value,0){}
+        internal Value From(float value)=>new(Saved,value,value,0);
+
+        internal Value Stepped(SettingRow row,int direction){
+            long count=Steps+direction;
+            if(count==0)return From(Origin);
+            // Match text entry's decimal grid. Compare the starting value with
+            // the room left for the offset before adding them: tiny old values
+            // can disappear in a sum rounded at 1, even in double precision.
+            try {
+                decimal stride=(decimal)row.Step, lo=(decimal)row.Min, hi=(decimal)row.Max;
+                if ((float)stride==row.Step && (float)lo==row.Min && (float)hi==row.Max) {
+                    decimal offset=count*stride, lower=lo-offset, upper=hi-offset;
+                    decimal start=(decimal)Origin;
+                    if ((float)start==Origin) {
+                        if (start<lower) return From(row.Min);
+                        if (start>upper) return From(row.Max);
+                        return this with { Edit=(float)(start+offset), Steps=count };
+                    }
+                    if (Origin<(double)lower) return From(row.Min);
+                    if (Origin>(double)upper) return From(row.Max);
+                    return this with { Edit=(float)(Origin+(double)offset), Steps=count };
+                }
+            } catch (OverflowException) { }
+            double target=Origin+count*(double)row.Step;
+            if (target<row.Min || target>row.Max) return From((float)Math.Clamp(target,row.Min,row.Max));
+            return this with { Edit=(float)target, Steps=count };
+        }
+    }
+    readonly Dictionary<string,Value> values = new();
     readonly SettingRow[] stored;
     readonly Action save;
     internal int Pending { get; private set; }
     internal int Revision {get;private set;}
     internal IReadOnlyList<SettingRow> Stored => stored;
-    internal float Saved(string id)=>values[id].saved;
+    internal float Saved(string id)=>values[id].Saved;
     internal SettingsDraft(IEnumerable<SettingChapter> chapters, Action save) {
         this.save = save;
         var rows = chapters.SelectMany(x => x.Entries).ToArray();
         if (rows.Select(x=>x.Id).Distinct().Count()!=rows.Length)
             throw new ArgumentException("Duplicate entry in this book");
         stored = rows.Where(x=>x.Store!=null).ToArray();
-        foreach (var row in stored) { float value=row.Read(); values.Add(row.Id,(value,value)); }
+        foreach (var row in stored) { float value=row.Read(); values.Add(row.Id,new(value)); }
     }
-    public float Get(string id) => values[id].edit;
-    public void Set(string id,float value) {
+    public float Get(string id)=>values[id].Edit;
+    public void Set(string id,float value)=>Edit(id,values[id].From(value));
+    internal void Step(SettingRow row,int direction)=>Edit(row.Id,values[row.Id].Stepped(row,direction));
+    void Edit(string id,Value next) {
         var previous=values[id];
-        if(previous.edit==value) return;
-        Pending += (value!=previous.saved?1:0)-(previous.edit!=previous.saved?1:0);
-        values[id]=(previous.saved,value);Revision++;
+        values[id]=next;
+        if(previous.Edit==next.Edit)return;
+        Pending += (next.Edit!=next.Saved?1:0)-(previous.Edit!=previous.Saved?1:0);
+        Revision++;
     }
     internal bool FinishNumberEdit(SettingRow row,string initial,string input,bool commit){
         if(!commit || input==initial || !(row.Available?.Invoke()??true) || !row.TryNumber(input,out var value) || Get(row.Id)==value)return false;
@@ -74,7 +106,7 @@ public sealed class SettingsDraft {
     internal void Undo() {
         if(Pending==0)return;
         Revision++;
-        foreach(var row in stored) { var v=values[row.Id].saved; values[row.Id]=(v,v); }
+        foreach(var row in stored) { var v=values[row.Id].Saved; values[row.Id]=new(v); }
         Pending=0;
     }
     internal bool Apply(out bool restart) {
@@ -84,9 +116,9 @@ public sealed class SettingsDraft {
         try {
             foreach(var row in stored) {
                 var v=values[row.Id];
-                if(v.edit==v.saved)continue;
+                if(v.Edit==v.Saved)continue;
                 previous.Push((row, row.Read()));
-                row.Store(v.edit);
+                row.Store(v.Edit);
                 restart |= row.Restart;
             }
             save();
@@ -102,7 +134,7 @@ public sealed class SettingsDraft {
             if(errors!=null)throw new AggregateException(errors);
             throw;
         }
-        foreach(var row in stored) { var v=row.Read(); values[row.Id]=(v,v); }
+        foreach(var row in stored) { var v=row.Read(); values[row.Id]=new(v); }
         Pending=0;Revision++;
         return true;
     }

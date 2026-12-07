@@ -769,9 +769,9 @@ public sealed class BookView : IDisposable {
             break;
         case ControlKind.Step:
             if(float.IsNaN(lastValue)||v!=lastValue){lastValue=v;valueText=(v*row.DisplayScale).ToString("0.##")+row.Suffix;}
-            if(Button(new Rect(r.x,r.y,36,r.height),7100,2,null,false,v>row.Min)){draft.Set(row.Id,row.StepFrom(v,-1));stepping=row;stepDirection=-1;stepBegan=now;}
+            if(Button(new Rect(r.x,r.y,36,r.height),7100,2,null,false,v>row.Min)){draft.Step(row,-1);stepping=row;stepDirection=-1;stepBegan=now;}
             NumberField(new Rect(r.x+37,r.y,55,r.height),row,v);
-            if(Button(new Rect(r.x+94,r.y,36,r.height),7101,3,null,false,v<row.Max)){draft.Set(row.Id,row.StepFrom(v,1));stepping=row;stepDirection=1;stepBegan=now;}
+            if(Button(new Rect(r.x+94,r.y,36,r.height),7101,3,null,false,v<row.Max)){draft.Step(row,1);stepping=row;stepDirection=1;stepBegan=now;}
             break;
         default:
             int count=row.Choices?.Length??2;float width=Math.Min(112,(r.width-5*(count-1))/count);
