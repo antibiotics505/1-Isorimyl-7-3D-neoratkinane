@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>1-Isorimyl-7-(3D)-neoratkinane</name>
+  <author>Local development</author>
+  <packageId>rimmod.ratkinface.playbacktest</packageId>
+  <supportedVersions>
+    <li>1.7</li>
+  </supportedVersions>
+  <modDependencies>
+    <li>
+      <packageId>local.qa.sharedfigureruntime</packageId>
+      <displayName>Stereoisomer</displayName>
+      <downloadUrl>https://github.com/antibiotics505/Stereoisomer</downloadUrl>
+    </li>
+    <li>
+      <packageId>peren.isorim17</packageId>
+      <displayName>IsoRim Waylith</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/3819577715</steamWorkshopUrl>
+    </li>
+    <li>
+      <packageId>brrainz.harmony</packageId>
+      <displayName>Harmony</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/2009463077</steamWorkshopUrl>
+    </li>
+    <li>
+      <packageId>ludeon.rimworld.biotech</packageId>
+      <displayName>Biotech</displayName>
+    </li>
+    <li>
+      <packageId>erdelf.humanoidalienraces</packageId>
+      <displayName>Humanoid Alien Races</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/839005762</steamWorkshopUrl>
+    </li>
+    <li>
+      <packageId>solaris.ratkinracemod</packageId>
+      <displayName>NewRatkinPlus</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/1578693166</steamWorkshopUrl>
+    </li>
+    <li>
+      <packageId>nals.facialanimation</packageId>
+      <displayName>[NL] Facial Animation</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/1635901197</steamWorkshopUrl>
+    </li>
+    <li>
+      <packageId>fxz.ratkin.facialanimation</packageId>
+      <displayName>Hyacinth’s Ratkin Facial Animation</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/2852881266</steamWorkshopUrl>
+    </li>
+    <li>
+      <packageId>funamusea.RatkinBodyRetextured</packageId>
+      <displayName>[FNM] Ratkin Body Retextured</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/3342081106</steamWorkshopUrl>
+    </li>
+  </modDependencies>
+  <loadAfter>
+    <li>ludeon.rimworld</li>
+    <li>local.qa.sharedfigureruntime</li>
+    <li>peren.isorim17</li>
+    <li>brrainz.harmony</li>
+    <li>ludeon.rimworld.biotech</li>
+    <li>erdelf.humanoidalienraces</li>
+    <li>solaris.ratkinracemod</li>
+    <li>nals.facialanimation</li>
+    <li>fxz.ratkin.facialanimation</li>
+    <li>funamusea.RatkinBodyRetextured</li>
+    <li>dtrndg.haranimate</li>
+    <li>dtrndg.rkbodypartanimate</li>
+    <li>peren.isorimprojectz</li>
+  </loadAfter>
+  <description>简体中文
+为 Ratkin 提供三维身体、表情、服饰、武器与手部动作。适配 RimWorld 1.7，已在 IsoRim API 82 上测试。在模组选项中可调整武器、日常动作和果冻眼。
+
+English
+Adds 3D bodies, expressions, apparel, weapons and hand poses for Ratkin. Built for RimWorld 1.7 and tested with IsoRim API 82. Weapon, daily activity and jelly eye options are available in Mod settings.
+
+日本語
+Ratkin に3Dの身体、表情、衣服、武器、手の動きを追加します。RimWorld 1.7に対応し、IsoRim API 82でテストしています。MOD設定で武器、日常動作、ゼリーアイを調整できます。
+
+한국어
+래트킨에게 3D 몸체, 표정, 의류, 무기와 손동작을 추가합니다. 림월드 1.7용이며 IsoRim API 82에서 테스트했습니다. 모드 설정에서 무기, 일상 동작, 젤리 눈을 조정할 수 있습니다.</description>
+</ModMetaData>
