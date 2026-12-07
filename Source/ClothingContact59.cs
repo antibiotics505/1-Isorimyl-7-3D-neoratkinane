@@ -2593,10 +2593,10 @@ static partial class CapeCollarCoverage59 {
   var materials=StrapMaterialKey(flexible);
   string key=retainFreeEdges?"edge:"+materials:materials;
   if(!variants.TryGetValue(key,out var result)){
-   if(!retainFreeEdges){
+   if(!retainFreeEdges&&StrapDiskLayout){
     // Even a first draw without a Wear subscriber must be able to use a menu record.
-    var input=CaptureStrapInput(strap,support,flexible);
-    var hit=ReadStrap(input,ClothingFitCache59.Store,default,out _,out _,useResident:true);
+    string exact=OwnerStrapKey(strap,support,flexible);
+    var hit=ReadStrapRecord(exact,strap.basis.Length,ClothingFitCache59.Store,out _,useResident:true);
     if(hit!=null)return hit.Install(strap,support,flexible);
    }
    variants[key]=result=FitStrapSurfaces(strap,new[]{support},flexible,retainFreeEdges);

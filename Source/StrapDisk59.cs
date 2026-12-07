@@ -13,6 +13,46 @@ static partial class CapeCollarCoverage59 {
  // Capture at that same boundary. Each lazy digest closes over detached numbers only.
  static readonly ConditionalWeakTable<Part,CapturedStrap> capturedStraps=new();
  static readonly ConditionalWeakTable<Part,CapturedSupport> capturedSupports=new();
+ // Only completed digests are shared between owner and worker. A draw never joins
+ // a Lazy evaluation that another subscriber started.
+ sealed class ContactDigests {
+  byte[] outer,inner;
+  public byte[] Read(bool isOuter)=>isOuter?Volatile.Read(ref outer):Volatile.Read(ref inner);
+  public byte[] Publish(bool isOuter,byte[] digest)=>isOuter?
+   Interlocked.CompareExchange(ref outer,digest,null)??digest:Interlocked.CompareExchange(ref inner,digest,null)??digest;
+ }
+ static readonly ConditionalWeakTable<Part,ContactDigests> contactDigests=new();
+
+ // The wire has one flat native index field, followed (outer only) by a separate
+ // length-delimited field for each authored material slot. These are distinct inputs.
+ static byte[] SurfaceDigest(Vector3[] basis,Vector3[] normals,int[] native,int[][] ranges,int[][] topology){
+  using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+  Field(hash,MemoryMarshal.AsBytes(basis.AsSpan()));
+  if(normals!=null)Field(hash,MemoryMarshal.AsBytes(normals.AsSpan()));
+  if(native!=null)Field(hash,MemoryMarshal.AsBytes(native.AsSpan()));
+  else{
+   int bytes=0;foreach(var range in ranges)bytes=checked(bytes+checked(range.Length*sizeof(int)));
+   FieldLength(hash,bytes);
+   foreach(var range in ranges)hash.AppendData(MemoryMarshal.AsBytes(range.AsSpan()));
+  }
+  if(topology!=null)foreach(var slot in topology)Field(hash,MemoryMarshal.AsBytes(slot.AsSpan()));
+  return hash.GetHashAndReset();
+ }
+ internal static byte[] OwnerSurfaceDigest(Part part,bool isOuter){
+  var holder=contactDigests.GetOrCreateValue(part);
+  if(holder.Read(isOuter) is {} done)return done;
+  if(isOuter&&capturedStraps.TryGetValue(part,out var outer))
+   return holder.Publish(true,SurfaceDigest(outer.Basis,outer.Normals,outer.Triangles,null,outer.Topology));
+  if(!isOuter&&capturedSupports.TryGetValue(part,out var inner))
+   return holder.Publish(false,SurfaceDigest(inner.Basis,null,inner.Triangles,null,null));
+  int[] native=null;int[][] ranges=null;
+  if(GarmentTopology59.TryGetGeometry(part,out var known))native=known.Triangles;
+  else {
+   ranges=new int[part.mesh.subMeshCount][];
+   for(int i=0;i<ranges.Length;i++)ranges[i]=part.mesh.GetIndices(i);
+  }
+  return holder.Publish(isOuter,SurfaceDigest(part.basis,isOuter?part.normals:null,native,ranges,isOuter?part.Topology:null));
+ }
  internal sealed class CapturedStrap {
   internal readonly Vector3[] Basis,Normals;
   internal readonly int[] Triangles;
@@ -23,14 +63,8 @@ static partial class CapeCollarCoverage59 {
    Normals=(Vector3[])part.normals.Clone();
    Triangles=known?.Triangles??GarmentTopology59.ReadTriangles(part);
    Topology=part.Topology.Select(slot=>(int[])slot.Clone()).ToArray();
-   Digest=new(()=>{
-    using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-    Field(hash,MemoryMarshal.AsBytes(Basis.AsSpan()));
-    Field(hash,MemoryMarshal.AsBytes(Normals.AsSpan()));
-    Field(hash,MemoryMarshal.AsBytes(Triangles.AsSpan()));
-    foreach(var slot in Topology)Field(hash,MemoryMarshal.AsBytes(slot.AsSpan()));
-    return hash.GetHashAndReset();
-   });
+   var holder=contactDigests.GetOrCreateValue(part);
+   Digest=new(()=>holder.Read(true)??holder.Publish(true,SurfaceDigest(Basis,Normals,Triangles,null,Topology)));
   }
  }
  internal sealed class CapturedSupport {
@@ -40,34 +74,37 @@ static partial class CapeCollarCoverage59 {
   internal CapturedSupport(Part part,GarmentTopology59.Geometry known){
    Basis=(Vector3[])part.basis.Clone();
    Triangles=known?.Triangles??GarmentTopology59.ReadTriangles(part);
-   Digest=new(()=>{
-    using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-    Field(hash,MemoryMarshal.AsBytes(Basis.AsSpan()));
-    Field(hash,MemoryMarshal.AsBytes(Triangles.AsSpan()));
-    return hash.GetHashAndReset();
-   });
+   var holder=contactDigests.GetOrCreateValue(part);
+   Digest=new(()=>holder.Read(false)??holder.Publish(false,SurfaceDigest(Basis,null,Triangles,null,null)));
   }
  }
- static void Field(IncrementalHash hash,ReadOnlySpan<byte> bytes){
+ static void FieldLength(IncrementalHash hash,int count){
   Span<byte> length=stackalloc byte[4];
-  BinaryPrimitives.WriteInt32LittleEndian(length,bytes.Length);
-  hash.AppendData(length);hash.AppendData(bytes);
+  BinaryPrimitives.WriteInt32LittleEndian(length,count);
+  hash.AppendData(length);
+ }
+ static void Field(IncrementalHash hash,ReadOnlySpan<byte> bytes){
+  FieldLength(hash,bytes.Length);hash.AppendData(bytes);
  }
  // Advance when welding, Recess.Touch, SolveStrapPositions or MovedNormals changes.
  static readonly byte[] strapRevision=Encoding.UTF8.GetBytes("ratkin/strap-over-single-support/1\n"+
   ClothingFitCache59.SolverRevision+"\n"+typeof(IsoRim.Api).Assembly.ManifestModule.ModuleVersionId);
- internal static string StrapDiskKey(StrapInput input){
+ internal static string StrapDiskKey(StrapInput input)=>
+  StrapDiskKey(input.Outer.Digest.Value,input.Inner.Digest.Value,input.Bounds,input.Flexible);
+ internal static string OwnerStrapKey(Part outer,Part inner,bool[] flexible)=>
+  StrapDiskKey(OwnerSurfaceDigest(outer,true),OwnerSurfaceDigest(inner,false),outer.mesh.bounds,flexible);
+ static string StrapDiskKey(byte[] outer,byte[] inner,Bounds actualBounds,bool[] flexible){
   using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
   Field(hash,strapRevision);
-  Field(hash,input.Outer.Digest.Value);
-  Field(hash,input.Inner.Digest.Value);
+  Field(hash,outer);
+  Field(hash,inner);
   Span<byte> bounds=stackalloc byte[8];
-  BinaryPrimitives.WriteSingleLittleEndian(bounds,input.Bounds.min.y);
-  BinaryPrimitives.WriteSingleLittleEndian(bounds.Slice(4),input.Bounds.size.y);
+  BinaryPrimitives.WriteSingleLittleEndian(bounds,actualBounds.min.y);
+  BinaryPrimitives.WriteSingleLittleEndian(bounds.Slice(4),actualBounds.size.y);
   Field(hash,bounds);
   // A null mask means all cloth. An empty or populated mask is a distinct contract.
-  hash.AppendData(input.Flexible==null?new byte[]{0}:new byte[]{1});
-  if(input.Flexible!=null)Field(hash,MemoryMarshal.AsBytes(input.Flexible.AsSpan()));
+  hash.AppendData(flexible==null?new byte[]{0}:new byte[]{1});
+  if(flexible!=null)Field(hash,MemoryMarshal.AsBytes(flexible.AsSpan()));
   return Convert.ToHexString(hash.GetHashAndReset());
  }
  internal sealed partial class StrapSolution {
@@ -98,9 +135,13 @@ static partial class CapeCollarCoverage59 {
   key=null;epoch=-1;
   if(!StrapDiskLayout)return null;
   key=StrapDiskKey(input);
-  var bytes=useResident?store.ReadRuntimeContact(key,input.Basis.Length,out epoch):store.ReadContact(key,input.Basis.Length,out epoch);
+  var found=ReadStrapRecord(key,input.Basis.Length,store,out epoch,useResident);
   token.ThrowIfCancellationRequested();
-  return bytes==null?null:new StrapSolution(input.Basis.Length,bytes);
+  return found;
+ }
+ static StrapSolution ReadStrapRecord(string key,int count,FitStore store,out long epoch,bool useResident){
+  var bytes=useResident?store.ReadRuntimeContact(key,count,out epoch):store.ReadContact(key,count,out epoch);
+  return bytes==null?null:new StrapSolution(count,bytes);
  }
  internal static StrapSolution ResolveStrap(StrapInput input,FitStore store,CancellationToken token,OutfitKey? menuOutfit=null,bool useResident=false){
   var result=ReadStrap(input,store,token,out var key,out long epoch,useResident);

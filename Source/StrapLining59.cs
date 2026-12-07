@@ -21,13 +21,14 @@ static partial class CapeCollarCoverage59 {
   internal readonly Lazy<string> Key;
   public LiningInput(CapturedStrap source,Vector3[] fitted,GarmentTopology59.Geometry known){
    Known=known;Source=source;Fitted=fitted;
-   Key=new(()=>{
-    using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-    Field(hash,liningRevision);Field(hash,Source.Digest.Value);
-    Field(hash,MemoryMarshal.AsBytes(Fitted.AsSpan()));
-    return Convert.ToHexString(hash.GetHashAndReset());
-   });
+   Key=new(()=>LiningKey(Source.Digest.Value,Fitted));
   }
+ }
+ static string LiningKey(byte[] outerDigest,Vector3[] fitted){
+  using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+  Field(hash,liningRevision);Field(hash,outerDigest);
+  Field(hash,MemoryMarshal.AsBytes(fitted.AsSpan()));
+  return Convert.ToHexString(hash.GetHashAndReset());
  }
  static LiningInput CaptureLining(Part source,Part fitted)=>
   liningInputs.GetOrCreateValue(source).GetValue(fitted,part=>{
@@ -61,8 +62,11 @@ static partial class CapeCollarCoverage59 {
  static LiningResult LoadLining(LiningInput input,FitStore store,out long epoch,bool useResident=false){
   epoch=-1;
   if(!StrapDiskLayout)return null;
-  var packed=useResident?store.ReadRuntimeContact(input.Key.Value,input.Fitted.Length,out epoch,positionsOnly:true):
-   store.ReadContact(input.Key.Value,input.Fitted.Length,out epoch,positionsOnly:true);
+  return ReadLiningRecord(input.Key.Value,input.Fitted.Length,store,out epoch,useResident);
+ }
+ static LiningResult ReadLiningRecord(string key,int count,FitStore store,out long epoch,bool useResident){
+  var packed=useResident?store.ReadRuntimeContact(key,count,out epoch,positionsOnly:true):
+   store.ReadContact(key,count,out epoch,positionsOnly:true);
   return packed==null?null:new LiningResult(packed.Length==0?null:MemoryMarshal.Cast<byte,Vector3>(packed.AsSpan()).ToArray(),true,true);
  }
  internal static Func<CancellationToken,IFitInstallData> PrepareStrapLining(Part source,Part fitted,FitStore store,OutfitKey? menuOutfit=null,bool useResident=false){
@@ -92,7 +96,9 @@ static partial class CapeCollarCoverage59 {
  }
  internal static Part ReadStrapLining(Part source,Part fitted){
   if(TryGetLining(source,fitted,out var known))return known;
-  var hit=LoadLining(CaptureLining(source,fitted),ClothingFitCache59.Store,out _,useResident:true);
+  if(!StrapDiskLayout)return KeepLiningInside(source,fitted);
+  string key=LiningKey(OwnerSurfaceDigest(source,true),fitted.basis);
+  var hit=ReadLiningRecord(key,fitted.basis.Length,ClothingFitCache59.Store,out _,useResident:true);
   return hit?.Install(source,fitted)??KeepLiningInside(source,fitted);
  }
 }
