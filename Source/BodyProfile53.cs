@@ -64,6 +64,7 @@ static class BodyProfile53 {
   var candidate=DefDatabase<ThingDef>.GetNamedSilentFail("Ratkin");
   return candidate?.modContentPack?.PackageId?.Equals("solaris.ratkinracemod",StringComparison.OrdinalIgnoreCase)==true?candidate:null;
  }
+ internal static ThingDef ClothingRace=>race??(!Requested?FigureRace():null);
  public static bool IsRace(ThingDef d)=>Requested?race!=null&&ReferenceEquals(d,race):d?.defName=="Ratkin";
  static void GenesChanged(Pawn_GeneTracker __instance)=>Invalidate(__instance?.pawn);
  sealed class GraphicsDirtyCall(Pawn pawn, GraphicsDirtyCall parent){
@@ -107,6 +108,7 @@ static class BodyProfile53 {
   if(UnityData.IsInMainThread&&Scribe.mode==LoadSaveMode.Inactive)return Read(p).Ready;
   return cache.TryGetValue(p,out var entry)&&!entry.Dirty&&entry.Value?.Ready==true;
  }
+ internal static string LifeFamily(LifeStageDef life)=>life?.defName switch {"HumanlikeBaby"=>"Baby","HumanlikeChild" or "HumanlikePreTeenager"=>"Child","HumanlikeTeenager"=>"Teenager","HumanlikeAdult"=>"Adult",_=>"Unknown"};
  public static Selection Read(Pawn p){
   Reads++;
   var e=cache.GetValue(p,static _=>new Entry());
@@ -119,19 +121,17 @@ static class BodyProfile53 {
   if(target&&p.genes!=null)foreach(var g in p.genes.GenesListForReading){GeneVisits++;if(!g.Active)continue;names.Add(g.def.defName);if(scaleGene==null&&scaleDefs.TryGetValue(g.def,out float s)){scale=s;scaleGene=g.def.defName;scaleKnown=knownScales.Contains(g.def);tendency=Appearance54.Driver(g.def);}}
   bool knownXeno=xeno==null||xeno==XenotypeDefOf.Baseliner||xenos.Contains(xeno);
   if(target){
-   family=life?.defName switch {"HumanlikeBaby"=>"Baby","HumanlikeChild" or "HumanlikePreTeenager"=>"Child","HumanlikeTeenager"=>"Teenager","HumanlikeAdult"=>"Adult",_=>"Unknown"};
+   family=LifeFamily(life);
    shape=family switch {
     "Baby"=>"Baby", "Child"=>"Child", "Unknown"=>"Unknown",
     _ when !adult=>"Thin",
-    _ when body==BodyTypeDefOf.Fat=>"FatChest", _ when body==BodyTypeDefOf.Hulk=>"HulkChest",
-    _ when body==BodyTypeDefOf.Thin||body==BodyTypeDefOf.Female||body==BodyTypeDefOf.Male=>"Thin",
-    _=>"Unknown"
+    _=>BodyVariants53.NativeForm(body)??"Unknown"
    };
    if(adult&&p.gender is (Gender.Female or Gender.Male)&&knownXeno&&scaleKnown)shape=Appearance54.Resolve(p,shape,scaleGene,tendency);
    reason=!knownXeno?"unregistered-xenotype":!scaleKnown?"unregistered-scale-gene":shape=="Thin"?"ready-current-thin":BodyVariants53.Has(shape)?"ready-body53-variant":"asset-not-yet-made";
   }
   bool supported82=p.gender is (Gender.Female or Gender.Male)&&
-   (family is ("Baby" or "Child")||family=="Teenager"&&shape=="Thin"||family=="Adult"&&adult&&shape is ("Thin" or "FatChest" or "HulkChest"));
+   BodyVariants53.Admits(shape,family,adult);
   bool ready=target&&knownXeno&&scaleKnown&&supported82&&BodyVariants53.Has(shape);
   if(target && !supported82) reason="unsupported-body-family";
   e.Race=p.def;e.Body=body;e.Life=life;e.Gender=p.gender;e.Xeno=xeno;e.Adult=adult;

@@ -289,6 +289,13 @@ static class FaceLive47 {
   var a=art[(left?"Iris_Module_L":"Iris_Module_R",s.irisStyle)].art;var eye=s.source.channels[3];var gaze=eye.offset+(left?eye.left:eye.right);var uv=V(a.uv)+V(a.gazeX)*Mathf.Clamp(gaze.x/.02f,-1,1)+V(a.gazeZ)*Mathf.Clamp((gaze.z+s.postureGaze)/.02f,-1,1)+V(a.alarm)*(s.lidShape=="ratdown"?1:0);
   var block=left?s.left:s.right;block.SetVector("_UvST",uv);if(JellyEyes47.Requested){var delta=JellyEyes47.CatchlightOffset(s,left);bool motionGlint=EyeAssetContract47.TryHighlight(s.irisStyle,out var rect)&&active;block.SetFloat("_ArtKind",motionGlint?4:3);block.SetVector("_ArtPixels",new(delta.x,delta.y,fit.Phase,2));if(motionGlint)block.SetVector("_Expression",rect);}var c=left?eye.resolvedColor:eye.resolvedColor2;if(c.a==0)c=Color.white;block.SetVector("_HairTone",new(c.r,c.g,c.b,1));
  }
+ internal static IEnumerable<Part> FinalNeutralHeads(Part[] original){
+  foreach(var authored in original.Where(part=>part.module.Owner.slot=="head")){
+   yield return authored;
+   foreach(var row in poses)
+    if(row.Key.Item1==authored.mesh.name&&row.Key.Item3=="normal")yield return row.Value;
+  }
+ }
  internal static Part ResolveHeadBinding(Part authored,State state){
   // A change in eyelid pose must not replace the head used for static hat and hair fitting.
   return state?.lidStyle!=null&&poses.TryGetValue((authored.mesh.name,state.lidStyle,"normal"),out var neutral)

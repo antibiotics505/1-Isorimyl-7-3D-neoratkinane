@@ -7,7 +7,7 @@ namespace RatkinFacePlaybackTest;
 // The fitted standing mesh already carries the actual body, underlayer and
 // equipment placement. The crown follows the head, the long hem rests on
 // the outfit. Contact queries use the existing cached triangle envelopes.
-sealed class VeilContact59 {
+sealed partial class VeilContact59 {
  readonly Part basis,neutral;
  readonly GarmentEnvelope59[] supports;
  readonly float[] supportTops;
@@ -70,6 +70,7 @@ sealed class VeilContact59 {
   readonly Part standing,body;
   readonly List<Part> lower;
   readonly Part[] attachments;
+  readonly VeilContact59 prepared;
   FitKey key;
   VeilContact59 fit;
   public Part Display;
@@ -80,13 +81,19 @@ sealed class VeilContact59 {
   public Motion(Part standing,Part body,List<Part> lower,Part[] attachments){
    this.standing=standing;this.body=body;this.lower=lower;this.attachments=attachments;
   }
+  internal Motion(VeilContact59 restored){prepared=restored;}
+  internal RestRecord CaptureRest(Func<Part,int> index)=>RestRecord.Freeze(new VeilContact59(standing,
+    lower.Prepend(body).ToArray(),attachments),index);
   public Part Draw(Matrix4x4 head,float pitch){
    Seen=Time.frameCount;
    if(fit==null){
+    if(prepared!=null)fit=prepared;
+    else {
     key=new(standing,body,string.Join(",",lower.Select(part=>part.mesh.GetInstanceID())),
      string.Join(",",attachments.Select(part=>part.mesh.GetInstanceID()).Order()));
     if(!fits.TryGetValue(key,out fit)){
      fit=new VeilContact59(standing,lower.Prepend(body).ToArray(),attachments);fits.Add(key,fit);
+    }
     }
     fit.users++;active.Add(this);
    }
@@ -96,7 +103,7 @@ sealed class VeilContact59 {
    if(fit==null)return;
    if(Display!=null){ElasticMotion52.ForgetMesh(Display.mesh);UnityEngine.Object.Destroy(Display.mesh);Display=null;}
    Guide=Direction=null;
-   if(--fit.users==0){
+   if(--fit.users==0&&prepared==null){
     if(fit.neutral!=fit.basis){ElasticMotion52.ForgetMesh(fit.neutral.mesh);UnityEngine.Object.Destroy(fit.neutral.mesh);}
     fits.Remove(key);
    }

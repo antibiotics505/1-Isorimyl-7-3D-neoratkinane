@@ -119,6 +119,11 @@ static class EarAssetCatalog {
   return mesh!=null && material!=null;
  }
  public static bool HasFit(Pawn p)=>Find(p)!=null;
+ internal static IEnumerable<Matrix4x4> FinalHairBindings(string hair){
+  yield return Matrix4x4.identity;
+  if(!Requested||!Ready)yield break;
+  foreach(var asset in assets.Values)if(CompatibleFit(asset,hair) is {} fit)yield return Matrix4x4.identity*fit.Hair;
+ }
  public static Matrix4x4 HairMatrix(Pawn p,Matrix4x4 m){var f=Find(p);return f==null?m:m*f.Hair;}
  public static void DrawSide(Pawn p,int side,EarSides shown,Matrix4x4 matrix,Material outline,MaterialPropertyBlock hair,bool drawOutline){
   var required=side==0?EarSides.Left:EarSides.Right;if((shown&required)==0)return;

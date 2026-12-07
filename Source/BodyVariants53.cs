@@ -12,13 +12,43 @@ static class BodyVariants53 {
  public static int ThinDraws {get;private set;}
  public static int ChildDraws {get;private set;}
  public static bool HasAdultThin=>adultThin!=null;
- public static bool Has(string shape)=>shape=="Baby"&&BabyBody58.Ready||shape=="Child"&&child!=null||shape=="Thin"||shape=="HulkChest"&&hulk!=null||shape=="FatChest"&&fat!=null;
+ // The runtime selector and title-menu catalog share the same registered forms.
+ // Thin can also use the native base body if its adult mesh is unavailable.
+ [Flags] enum Stages { Baby=1, Child=2, Teen=4, Adult=8 }
+ sealed record Form(Stages Stages,Func<Part> Reference,Func<bool,bool,Part> Select,bool Wrapped=false,bool BaseFallback=false){
+  internal bool Available=>BaseFallback||Select(true,false)!=null;
+ }
+ static readonly Dictionary<string,Form> forms=new(StringComparer.Ordinal){
+  ["Thin"]=new(Stages.Teen|Stages.Adult,()=>adultThin,(adult,_)=>adult&&!BypassThin?adultThin:null,BaseFallback:true)
+ };
+ static readonly Dictionary<RimWorld.BodyTypeDef,string> nativeForms=new();
+ static void RegisterFixed(string shape,Part part,Stages stages){
+  forms[shape]=new(stages,()=>part,(_,_)=>part);
+ }
+ // Only a body already registered for this live figure can expand menu coverage.
+ // Resolving the same BodyTypeDef in the renderer makes the new row naturally reachable.
+ internal static void RegisterAdultForm(RimWorld.BodyTypeDef native,string shape,Part loaded){
+  if(native==null||string.IsNullOrEmpty(shape))throw new ArgumentException("A registered native body is required");
+  RegisterFixed(shape,loaded,Stages.Adult);nativeForms[native]=shape;
+ }
+ internal static string NativeForm(RimWorld.BodyTypeDef native)=>native==null?null:nativeForms.GetValueOrDefault(native);
+ internal static bool Admits(string shape,string family,bool age18){
+  if(shape==null||!forms.TryGetValue(shape,out var form))return false;
+  var stage=family switch {"Baby"=>Stages.Baby,"Child"=>Stages.Child,"Teenager"=>Stages.Teen,"Adult" when age18=>Stages.Adult,_=>(Stages)0};
+  return (form.Stages&stage)!=0;
+ }
+ public static bool Has(string shape)=>shape!=null&&forms.TryGetValue(shape,out var form)&&form.Available;
  public static void Init(Part[] all,Material[] materials){
   if(!BodyProfile53.Requested)return;
   int i=Array.FindIndex(PlaybackMod.Data.meshes,m=>m.name=="Body_FINAL_UNCHANGED");thin=all[i];
   NeckPose53.Register(thin,Path.Combine(PlaybackMod.Pack.RootDir,"BodyAssets48/body-abdomen-v9.bin"),0);
   Load("hulk",1,materials,out hulk,out hulkSkin);Load("fat",2,materials,out fat,out fatSkin);Load("thin",3,materials,out adultThin,out thinSkin);Load("child",4,materials,out child,out childSkin);
+  RegisterAdultForm(RimWorld.BodyTypeDefOf.Hulk,"HulkChest",hulk);
+  RegisterAdultForm(RimWorld.BodyTypeDefOf.Fat,"FatChest",fat);
+  nativeForms[RimWorld.BodyTypeDefOf.Thin]=nativeForms[RimWorld.BodyTypeDefOf.Female]=nativeForms[RimWorld.BodyTypeDefOf.Male]="Thin";
+  RegisterFixed("Child",child,Stages.Child);
   BabyBody58.Init(thin,materials[thin.materialIds[0]]);
+  forms["Baby"]=new(Stages.Baby,()=>null,(_,wrapped)=>BabyBody58.Ready?(wrapped?BabyBody58.NeckPart:BabyBody58.Body):null,Wrapped:true);
  }
  static void Load(string name,int slot,Material[] materials,out Part part,out Material skin){
   part=null;skin=null;string file=Path.Combine(PlaybackMod.Pack.RootDir,"BodyAssets53/body-"+name+".bin");if(!File.Exists(file))return;
@@ -29,12 +59,9 @@ static class BodyVariants53 {
   NeckPose53.Register(part,file,slot);skin=new Material(materials[thin.materialIds[0]]){name="Body53 "+name+" baked skin"};
   skin.SetFloat("_BodyForm53",name=="child"?0:1);skin.mainTexture=masks;skin.SetTexture("_SkinControl",control);Loads++;
  }
- internal static IEnumerable<string> ClothingShapes=>new[]{"Thin","Child","FatChest","HulkChest","Baby"}.Where(Has);
- internal static Part ReferenceBody(string shape)=>shape switch{"Thin"=>adultThin,"Child"=>child,"FatChest"=>fat,"HulkChest"=>hulk,_=>null};
- static Part SelectedBody(string shape,bool adult,bool wrapped)=>shape switch{
-  "Baby"=>wrapped?BabyBody58.NeckPart:BabyBody58.Body,"Child"=>child,"HulkChest"=>hulk,"FatChest"=>fat,
-  "Thin" when adult&&!BypassThin=>adultThin,_=>null
- };
+ internal static IEnumerable<string> ClothingShapes=>forms.Where(pair=>pair.Value.Available).Select(pair=>pair.Key);
+ internal static Part ReferenceBody(string shape)=>shape!=null&&forms.TryGetValue(shape,out var form)?form.Reference():null;
+ static Part SelectedBody(string shape,bool adult,bool wrapped)=>shape!=null&&forms.TryGetValue(shape,out var form)?form.Select(adult,wrapped):null;
  public static Part ForPawn(Pawn pawn){
   if(!BodyProfile53.Enabled)return null;
   var state=BodyProfile53.Read(pawn);
@@ -48,14 +75,10 @@ static class BodyVariants53 {
   for(int i=0;i<ages.Count;i++){
    var life=ages[i].def;
    float end=i+1<ages.Count?ages[i+1].minAge:float.PositiveInfinity;
-   bool child=life.defName=="HumanlikeChild"||life.defName=="HumanlikePreTeenager";
-   bool teen=life.defName=="HumanlikeTeenager",adult=life.defName=="HumanlikeAdult";
-   if(shape=="Baby"?life.defName!="HumanlikeBaby":shape=="Child"?!child:
-      shape=="Thin"?!teen&&!adult:!adult)continue;
+   string family=BodyProfile53.LifeFamily(life);
    foreach(bool age18 in new[]{false,true}){
-    if(age18?end<=18:ages[i].minAge>=18)continue;
-    if(adult&&!age18)continue; // BodyProfile53 accepts the adult family at >=18 only.
-    foreach(bool wrapped in shape=="Baby"?new[]{false,true}:new[]{false}){
+    if((age18?end<=18:ages[i].minAge>=18)||!Admits(shape,family,age18))continue;
+    foreach(bool wrapped in forms[shape].Wrapped?new[]{false,true}:new[]{false}){
      var body=(BodyProfile53.Enabled?SelectedBody(shape,age18,wrapped):null)??HandPoses.BaseBody;
      var pair=(body,life.developmentalStage);
      if(body!=null&&seen.Add(pair))yield return pair;

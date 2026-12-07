@@ -6,12 +6,13 @@ namespace RatkinFacePlaybackTest;
 
 static partial class Clothing59 {
     internal sealed class WarmCatalog:IClothingWarmCatalog59 {
-        internal static ThingDef Race=>DefDatabase<ThingDef>.GetNamedSilentFail("Ratkin");
+        internal static ThingDef Race=>BodyProfile53.ClothingRace;
         public bool Ready=>PlaybackMod.Ready&&BodyProfile53.IsRace(Race);
+        public bool SlotsAllow(ThingDef item,ThingDef other)=>SharedApparel.CanShareSlots(Race,item,other);
         public BodyDef BodyFor(string shape)=>BodyVariants53.Has(shape)?Race?.race?.body:null;
         readonly Dictionary<BodyPartGroupDef,int> regions=new();
         public IEnumerable<Garment> DescribeLoaded(ThingDef def) {
-            if(!assets.TryGetValue(def.defName,out var asset)||def.apparel==null||!AlienRace.RaceRestrictionSettings.CanWear(def,Race))yield break;
+            if(!assets.TryGetValue(def.defName,out var asset)||def.apparel==null||!SlotsAllow(def,null)||!AlienRace.RaceRestrictionSettings.CanWear(def,Race))yield break;
             ulong zones=0;
             foreach(var group in def.apparel.bodyPartGroups){
                 if(!regions.TryGetValue(group,out var region))regions[group]=region=regions.Count;
@@ -31,11 +32,11 @@ static partial class Clothing59 {
                     new(PanelFitKernel59.ToNumber(b.min),PanelFitKernel59.ToNumber(b.max)),part.Topology.Sum(t=>t.Length/3));
             }
         }
-        static FitSelection SelectionFor(OutfitKey key,Part body){
+        static FitSelection SelectionFor(OutfitKey key,Part body,bool bindFinal=false){
             var visible=ApparelVisibility59.VisibleIds(key.OrderedDefs.Split('\n'));
             var defs=visible.Select(DefDatabase<ThingDef>.GetNamedSilentFail).ToArray();
             if(defs.Any(d=>d?.apparel==null)||visible.Any(n=>!assets.ContainsKey(n)))return null;
-            return new FitSelection(key.Shape,visible,defs,null,body,true);
+            return new FitSelection(key.Shape,visible,defs,null,body,true,bindFinal);
         }
         public string Signature(FitSlot slot){
             if(slot.Context!="standing")return null;
@@ -52,12 +53,11 @@ static partial class Clothing59 {
                 .Where(row=>all.All(def=>def.apparel.developmentalStageFilter.HasFlag(row.Stage)))
                 .Select(row=>row.Body).Distinct().ToArray();
             if(bodies.Length==0)return null;
-            var selection=SelectionFor(key,bodies[0]);
+            var selection=SelectionFor(key,bodies[0],bindFinal:true);
             if(selection==null)return null;
             var definitions=selection.Rows.Select(row=>DefDatabase<ThingDef>.GetNamedSilentFail(row.Name)).ToArray();
-            if(!selection.Rows.Any(row=>AutomaticClothingFit59.Has(row.Name,key.Shape))&&
-                !(definitions.Length>=2&&definitions.Any(IsWornAttachment)))return null;
-            return new WarmLayers(key,selection,definitions,bodies);
+            if(definitions.Length==0)return null;
+            return new WarmLayers(key,definitions,bodies);
         }
     }
     sealed record FitRow(int Index,string Name,Asset Asset,FitBasis Choice,Part Part,double Layer,bool SupportForCover=false) {
@@ -181,7 +181,7 @@ static partial class Clothing59 {
             int canonicalIndex=Array.FindIndex(visible,name=>name==target.Name&&occurrence--==0);
             return new(new(outfit,target.Name,"standing",canonicalIndex),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.ToArray())));
         }
-        public FitSelection(string shape,string[] styles,ThingDef[] original,bool[] replaced,Part baseBody,bool useWornBodies){
+        public FitSelection(string shape,string[] styles,ThingDef[] original,bool[] replaced,Part baseBody,bool useWornBodies,bool bindFinal=false){
             Body=baseBody;
             Rows=new FitRow[styles.Length];
             for(int i=0;i<Rows.Length;i++){
@@ -189,16 +189,18 @@ static partial class Clothing59 {
                 var source=asset.Fits.GetValueOrDefault(shape);
                 Rows[i]=new(i,styles[i],asset,null,source,FittingLayer(asset,original[i],source));
             }
-            Ordered=Rows.OrderBy(row=>row.Layer)
-                .ThenBy(row=>(row.Part??row.Asset.BaseModel??row.SolverSource(shape)) is { } source?
-                    ClothingFitCache59.Fingerprint(source):"",StringComparer.Ordinal).ToArray();
+            string InitialSort(FitRow row)=>(row.Part??row.Asset.BaseModel??row.SolverSource(shape)) is {} source?
+                ClothingFitCache59.Fingerprint(source):"";
+            Ordered=bindFinal?Rows:Rows.OrderBy(row=>row.Layer).ThenBy(InitialSort,StringComparer.Ordinal).ToArray();
             if(useWornBodies&&baseBody?.mesh.name.StartsWith("Body53_")==true){
-                BodyAsset=Ordered.Where(row=>replaced?[row.Index]!=true&&row.Asset.WornBodies.ContainsKey(shape))
-                    .OrderByDescending(row=>row.Layer)
-                    .ThenBy(row=>ClothingFitCache59.Fingerprint(row.Asset.WornBodies[shape]),StringComparer.Ordinal)
-                    .FirstOrDefault()?.Asset;
+                var candidates=Ordered.Where(row=>replaced?[row.Index]!=true&&row.Asset.WornBodies.ContainsKey(shape));
+                // Equivalent to the stable ordinary ranking without materializing unrelated fits.
+                var ranked=candidates.OrderByDescending(row=>row.Layer)
+                    .ThenBy(row=>ClothingFitCache59.Fingerprint(row.Asset.WornBodies[shape]),StringComparer.Ordinal);
+                BodyAsset=(bindFinal?ranked.ThenBy(InitialSort,StringComparer.Ordinal):ranked).FirstOrDefault()?.Asset;
                 Body=BodyAsset?.WornBodies[shape]??baseBody;
             }
+            if(bindFinal)return;
             // Rigid panels participate in initial material fitting when a
             // yielding covering slot intersects them, even if they sit
             // directly on the body with no lower garment as support.
@@ -245,19 +247,6 @@ static partial class Clothing59 {
             .Where(group=>group.Select(row=>row.Name).Distinct(StringComparer.Ordinal).Skip(1).Any())
             .Select(group=>group.Select(row=>row.Index).ToArray()).ToArray();
     }
-    static IEnumerable<ThingDef[]> WornOrders(ThingDef[] sorted,int[][] groups){
-        var ordered=(ThingDef[])sorted.Clone();
-        IEnumerable<ThingDef[]> PlaceGroup(int group){
-            if(group==groups.Length){yield return (ThingDef[])ordered.Clone();yield break;}
-            var indices=groups[group];
-            var variants=indices.Select(i=>sorted[i]).OrderBy(d=>d.defName,StringComparer.Ordinal).ToArray();
-            do{
-                for(int i=0;i<indices.Length;i++)ordered[indices[i]]=variants[i];
-                foreach(var order in PlaceGroup(group+1))yield return order;
-            }while(NextOrder(variants));
-        }
-        return PlaceGroup(0);
-    }
     static bool NextOrder(ThingDef[] defs){
         int Compare(int a,int b)=>string.CompareOrdinal(defs[a].defName,defs[b].defName);
         int last=defs.Length-2;
@@ -271,12 +260,15 @@ static partial class Clothing59 {
     }
     // Keep the real assembly stack suspended at each asynchronous dependency.
     // Later rows see the exact installed Parts, including earlier contact corrections.
-    sealed class WarmLayers(OutfitKey key,FitSelection selection,ThingDef[] definitions,Part[] bodies):IClothingWarmPlan59 {
+    sealed class WarmLayers(OutfitKey key,ThingDef[] definitions,Part[] bodies):IClothingWarmPlan59 {
         internal OutfitKey Key=>key;
         internal FitSelection Selection {get;private set;}
         internal ThingDef[] Definitions {get;private set;}
+        internal FinalHairStyle59 HairStyle {get;private set;}
+        internal FitSelection Select(Part body,bool bindFinal)=>new(key.Shape,Definitions.Select(d=>d.defName).ToArray(),Definitions,null,body,true,bindFinal);
         public bool HasVerifiedSheet {get;private set;}
         public bool CanContinueAfterRejection=>true;
+        public bool YieldedToMenu {get;private set;}
         public bool HadRejectedAssembly {get;private set;}
         internal void RejectAssembly(){HadRejectedAssembly=true;}
         internal WorkResult Previous {get;private set;}
@@ -284,7 +276,7 @@ static partial class Clothing59 {
         Part outer,inner,bodyOutput;
         bool[] mask;
         bool lining;
-        public bool HasPendingContact=>outer!=null;
+        public bool HasPendingContact=>finalKey!=null||hairWorker!=null||outer!=null;
         public FitInput Next(WorkResult? previous){
             Previous=previous.GetValueOrDefault();
             assembly??=Run().GetEnumerator();
@@ -293,15 +285,87 @@ static partial class Clothing59 {
             return null;
         }
         IEnumerable<FitInput> Run(){
-            var ties=TieGroups(selection,key.Shape);
-            bool first=true;
-            foreach(var body in bodies)
-            foreach(var order in WornOrders(definitions,ties)){
-                Definitions=order;
-                Selection=first?selection:new FitSelection(key.Shape,order.Select(d=>d.defName).ToArray(),order,null,body,true);
-                first=false;
-                foreach(var request in Assemble(null,null,null,key.Shape,body,new Outfit(),this))yield return request;
+            // The last draw crops and regional contacts walk native row order. Even two different
+            // layers can affect one another here. Enumerate each distinct visible sequence lazily.
+            foreach(var body in bodies){
+                var order=definitions.OrderBy(d=>d.defName,StringComparer.Ordinal).ToArray();
+                do{
+                    Definitions=order;currentBody=body.mesh.name;
+                    bool hairDependent=order.Any(d=>HeadwearRuntime59.NeedsHairForFinal(d.defName));
+                    var styles=hairDependent?HeadwearRuntime59.RegisteredFinalHairStyles():
+                        Enumerable.Repeat<FinalHairStyle59>(null,1);
+                    bool seen=false;
+                    foreach(var hair in styles){
+                        seen=true;HairStyle=hair;variantVisited=false;
+                        Selection=Select(body,bindFinal:true);
+                        foreach(var request in Assemble(null,null,null,key.Shape,body,new Outfit(),this))yield return request;
+                        if(!variantVisited)HadRejectedAssembly=true;
+                        foreach(var step in OwnerFrame())yield return step;
+                    }
+                    if(!seen){
+                        RequireLiveHead();
+                        foreach(var step in OwnerFrame())yield return step;
+                    }
+                }while(NextOrder(order));
             }
+        }
+        internal IEnumerable<FitInput> OwnerFrame(){
+            YieldedToMenu=true;
+            yield return null;
+            YieldedToMenu=false;
+        }
+        string finalKey,currentBody;
+        FinalGeometry finalOutput;
+        public bool AcceptsTransient(WorkResult result)=>result.State==WorkState.MemoryOnly&&
+            (finalKey!=null&&finalOutput==null&&result.Install is FinalReadResult ||
+             hairWorker!=null&&(result.Install is HairWarmResult {Durable:false,DiskHit:true} or HairPlacementReady));
+        public bool AllFinalRecords=>!HadRejectedAssembly&&!RequiresLiveHead&&variantVisited;
+        public bool RequiresLiveHead {get;private set;}
+        bool variantVisited;
+        long finalGeneration;
+        internal long FinalDiskEpoch {get;private set;}=-1;
+        internal void RequireLiveHead(){RequiresLiveHead=true;variantVisited=true;}
+        internal bool DrawReady {get;private set;}
+        internal IEnumerable<FitInput> VerifyDrawReady(FinalGeometry graph,string shape,Part body,string outfitAddress){
+            DrawReady=!graph.NeedsHeadPlacementOrHair;
+            if(graph.NeedsHeadPlacementOrHair){
+                var coverage=new HairWarmCoverage();
+                foreach(var work in graph.WarmShellHair(this,Selection,shape,body,outfitAddress,coverage))yield return work;
+                DrawReady=coverage.Complete;
+                if(!DrawReady)RequiresLiveHead=true;
+            }
+            variantVisited=true;
+        }
+        internal void StageFinal(string address,FinalGeometry output){finalKey=address;finalOutput=output;}
+        internal FinalGeometry FinishFinalRead(){
+            if(Previous.Install is not FinalReadResult read)throw new IOException("No final outfit read result");
+            finalKey=null;
+            finalGeneration=read.Generation;FinalDiskEpoch=read.DiskEpoch;
+            if(finalGeneration!=ClothingFitCache59.Store.ContactGeneration)throw new IOException("Outfit cache cleared during verification");
+            return read.Geometry;
+        }
+        internal void FinishFinalWrite(){
+            if(Previous.Install is not FinalWriteResult {Durable:true})throw new IOException("No durable final outfit");
+            finalKey=null;finalOutput=null;
+        }
+        string hairAddress;
+        Func<CancellationToken,IFitInstallData> hairWorker;
+        internal void StageHair(string address,Func<CancellationToken,IFitInstallData> work){
+            hairAddress=address;hairWorker=work;
+        }
+        internal void FinishHairPlacement(){
+            if(Previous.Install is not HairPlacementReady ready||ready.Generation!=finalGeneration||
+               ClothingFitCache59.Store.ContactGeneration!=finalGeneration)throw new IOException("No current neutral head placement");
+            hairAddress=null;hairWorker=null;
+        }
+        internal bool HairPresent(){
+            if(Previous.Install is not HairWarmResult saved||saved.Generation!=finalGeneration||
+               ClothingFitCache59.Store.ContactGeneration!=finalGeneration)throw new IOException("Head/hair cache changed during verification");
+            hairAddress=null;hairWorker=null;
+            return saved.Durable;
+        }
+        internal void FinishHair(){
+            if(!HairPresent())throw new IOException("No current durable head/hair fit");
         }
         internal void StageBody(Part garment,Part skin,bool[] slots,Part fitted){
             outer=garment;inner=skin;mask=slots;bodyOutput=fitted;
@@ -314,6 +378,29 @@ static partial class Clothing59 {
         internal void Stage(Part strap,Part armor,bool[] slots){outer=strap;inner=armor;mask=slots;}
         internal void StageLining(Part source,Part fitted){outer=source;inner=fitted;mask=null;lining=true;}
         public WorkState SubscribeContact(Action<WorkResult> finish,out FitSubscription subscription){
+            if(hairWorker!=null){
+                return ClothingWarmMenu59.EnqueueWarmContact("outfit-hair/"+hairAddress,
+                    ()=>finalGeneration==ClothingFitCache59.Store.ContactGeneration?hairWorker:null,result=>{
+                        if(result.Install is HairWarmResult {Durable:true} saved)
+                            result=result with {State=saved.DiskHit?WorkState.Disk:WorkState.Solved};
+                        finish(result);
+                    },out subscription);
+            }
+            if(finalKey!=null){
+                string address=finalKey;var graph=finalOutput;
+                var ordered=Definitions.Select(d=>d.defName).ToArray();
+                string broad=OutfitHint(null,null,ordered),exact=OutfitHint(key.Shape,currentBody,ordered,HairStyle?.Id);
+                return ClothingWarmMenu59.EnqueueWarmContact((graph==null?"outfit-probe/":"outfit-write/")+address,
+                    ()=>{
+                        if(graph!=null&&finalGeneration!=ClothingFitCache59.Store.ContactGeneration)return null;
+                        return PrepareMenuFinal(address,graph,broad,exact,FinalDiskEpoch);
+                    },result=>{
+                        if(result.Install is FinalReadResult {Geometry:not null} || result.Install is FinalWriteResult {Durable:true,DiskHit:true})
+                            result=result with {State=WorkState.Disk};
+                        else if(result.Install is FinalWriteResult {Durable:true})result=result with {State=WorkState.Solved};
+                        finish(result);
+                    },out subscription);
+            }
             var placed=outer;var support=inner;var flexible=mask;var bodyFit=bodyOutput;
             var disk=ClothingFitCache59.Store;
             bool settle=lining;

@@ -25,7 +25,7 @@ static class ClothingWearPreparation59 {
   foreach(var toil in original){
    if(!hooked&&toil.defaultCompleteMode==ToilCompleteMode.Delay){
     hooked=true;bool prepared=false;
-    toil.AddFinishAction(()=>contact?.Stop());
+    toil.AddFinishAction(()=>contact?.EndDelay());
     toil.AddPreTickAction(()=>{
      CarryWearHands.ObserveWear(driver);
      if(prepared)return;

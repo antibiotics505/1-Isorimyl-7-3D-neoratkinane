@@ -42,7 +42,7 @@
   <R3D_Book_ChangesToUndo>Changes to undo</R3D_Book_ChangesToUndo>
   <R3D_Book_DefaultCaption>Ratkin appearance</R3D_Book_DefaultCaption>
   <R3D_Book_MainMenuOnly>Main menu only</R3D_Book_MainMenuOnly>
-  <Ratkin3D_FitCacheWalk>Checking outfits with {0} items. Checked this session: {1}, persisted: {2}, rejected: {3}.</Ratkin3D_FitCacheWalk>
-  <Ratkin3D_FitCacheWalkDone>Finished this pass. Checked: {0}, with persisted work: {1}, rejected: {2}.</Ratkin3D_FitCacheWalkDone>
+  <Ratkin3D_FitCacheWalk>Checking outfits with {0} items. Checked this session {1}, fully prepared {2}, rejected {3}, requiring live head fitting {4}.</Ratkin3D_FitCacheWalk>
+  <Ratkin3D_FitCacheWalkDone>Finished this pass. Checked {0}, fully prepared {1}, rejected {2}, requiring live head fitting {3}.</Ratkin3D_FitCacheWalkDone>
   <Ratkin3D_FitCacheWalkRetry>Prewarming paused. The cache could not finish this item. Start again to retry.</Ratkin3D_FitCacheWalkRetry>
 </LanguageData>

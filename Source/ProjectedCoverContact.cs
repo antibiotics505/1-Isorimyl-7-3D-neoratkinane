@@ -17,7 +17,18 @@ static partial class CapeCollarCoverage59 {
   var shell=recesses.GetValue(solid,p=>new Recess(p));
   var center=support.mesh.bounds.center;
   var bounds=solid.mesh.bounds;
-  float reach=Math.Min(.016f,.07f*Math.Min(bounds.size.x,bounds.size.z));
+  return ResolveProjectedCoverContacts(original,g,body,shell,center,bounds.size,sweeps);
+ }
+ internal static Vector3[] FinalHairProjection(Vector3[] original,int[] faces,Vector3[] solid,int[] solidFaces,
+   Vector3[] head,int[] headFaces,Vector3 center,Vector3 size,CancellationToken token){
+  var g=new GarmentTopology59.Geometry(original,faces);
+  var body=new Recess(new GarmentTopology59.Geometry(head,headFaces),token);
+  var shell=new Recess(new GarmentTopology59.Geometry(solid,solidFaces),token);
+  return ResolveProjectedCoverContacts(original,g,body,shell,center,size,1);
+ }
+ static Vector3[] ResolveProjectedCoverContacts(Vector3[] original,GarmentTopology59.Geometry g,Recess body,Recess shell,
+    Vector3 center,Vector3 size,int sweeps){
+  float reach=Math.Min(.016f,.07f*Math.Min(size.x,size.z));
   if(reach<=.0001f)return original;
   const float gap=.00055f;
   const int views=24;

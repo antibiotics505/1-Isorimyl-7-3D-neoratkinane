@@ -230,6 +230,7 @@ public partial class PlaybackMod:Mod {
   mouthSilhouette.SetFloat("_MouthPatch",1);
   frames=ZipFile.OpenRead(Path.Combine(path,Catalog.framesFile));if(frames.Entries.Count!=Data.frames)throw new Exception("Incomplete animation cache");
   ApplyFrame(0);FaceLive47.Init(parts,materials);
+  FinalHeadPlacements59.LoadHeads(FaceLive47.FinalNeutralHeads(parts));
   var h=new Harmony("rimmod.ratkinface.playbacktest");VomitEmote.Install(h);InnerApparelPopup.Install(h);SocialEmotes.Install(h);NativeChatReplacement.Install(h);RatkinEmotes.InstallAtlasReload(h);EmoteComposite.Install(h);UnsupportedParts.Install(h);if(Preferences?.Emotes==true)RatkinEmotes.Prepare();BodyProfile53.Init(h);RigidClothingFit59.Provider=figureRace;Clothing59.Init(h);DyeInitialize59.Install(h);Ready=true;
   if(Clothing59.Enabled)Clothing59.RegisterSharedApparel(figureRace);
   if(ReviewSession)Api.AddFigureHook(DrawOwnedFigure);

@@ -148,7 +148,7 @@ public sealed partial class FitStore {
     IEnumerable<FileInfo> ExtraClearEntries() {
         if(!Directory.Exists(root))yield break;
         var directory=new DirectoryInfo(root);
-        foreach(var file in directory.EnumerateFiles("*.strap").Concat(directory.EnumerateFiles("*.lining"))){
+        foreach(var file in directory.EnumerateFiles("*.strap").Concat(directory.EnumerateFiles("*.lining")).Concat(directory.EnumerateFiles("*.outfit"))){
             if(KeyValid(Path.GetFileNameWithoutExtension(file.Name)) && (file.Attributes&FileAttributes.ReparsePoint)==0)
                 yield return file;
         }

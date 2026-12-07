@@ -42,7 +42,7 @@
   <R3D_Book_ChangesToUndo>되돌릴 변경 사항</R3D_Book_ChangesToUndo>
   <R3D_Book_DefaultCaption>랫킨 외형</R3D_Book_DefaultCaption>
   <R3D_Book_MainMenuOnly>메인 메뉴에서만 사용 가능</R3D_Book_MainMenuOnly>
-  <Ratkin3D_FitCacheWalk>{0}벌 조합 확인 중. 이번 확인 {1}건, 저장된 결과 포함 {2}건, 거부 {3}건.</Ratkin3D_FitCacheWalk>
-  <Ratkin3D_FitCacheWalkDone>이번 확인이 끝났습니다. 확인 {0}건, 저장된 결과 포함 {1}건, 거부 {2}건.</Ratkin3D_FitCacheWalkDone>
+  <Ratkin3D_FitCacheWalk>{0}벌 조합을 확인 중입니다. 이번에 확인한 조합 {1}개, 전체 준비 완료 {2}개, 거부 {3}개, 착용자의 머리에 맞춰야 하는 조합 {4}개.</Ratkin3D_FitCacheWalk>
+  <Ratkin3D_FitCacheWalkDone>이번 확인을 마쳤습니다. 확인한 조합 {0}개, 전체 준비 완료 {1}개, 거부 {2}개, 착용자의 머리에 맞춰야 하는 조합 {3}개.</Ratkin3D_FitCacheWalkDone>
   <Ratkin3D_FitCacheWalkRetry>현재 항목을 완료하지 못해 사전 처리를 일시 중지했습니다. 다시 시작하면 재시도합니다.</Ratkin3D_FitCacheWalkRetry>
 </LanguageData>

@@ -22,6 +22,8 @@ static partial class Clothing59 {
   readonly Map map=driver.pawn.Map;
   IEnumerator<FitInput> assembly;
   FitInput panel;
+  string finalKey,hairKey;
+  Func<CancellationToken,IFitInstallData> hairRead;
   Part outer,inner;
   bool[] mask;
   bool lining,body,stopped;
@@ -29,7 +31,8 @@ static partial class Clothing59 {
   FitSubscription subscription;
   WorkResult missingBody;
   internal WorkResult Previous {get;private set;}
-  bool CurrentWear=>!stopped&&!driver.ended&&ReferenceEquals(Current.Game,game)&&
+  bool CurrentWear=>!stopped&&NativeCurrent;
+  internal bool NativeCurrent=>!driver.ended&&ReferenceEquals(Current.Game,game)&&
    ReferenceEquals(driver.pawn.Map,map)&&ReferenceEquals(driver.pawn.jobs?.curDriver,driver)&&
    ReferenceEquals(driver.job.GetTarget(TargetIndex.A).Thing,target);
 
@@ -38,13 +41,21 @@ static partial class Clothing59 {
    eligibleFrame=Time.frameCount+1;
    pending.Enqueue(this);
   }
+  internal void EndDelay(){
+   EndFinalPreparation(driver.pawn,this,driver.ticksLeftThisToil<=0||ReferenceEquals(target.Wearer,driver.pawn));
+   StopProducer();
+  }
   internal void Stop(){
+   EndFinalPreparation(driver.pawn,this,false);
+   StopProducer();
+  }
+  void StopProducer(){
    if(stopped)return;
    stopped=true;
    if(subscription!=default)ClothingWarmMenu59.CancelRuntime(subscription);
    subscription=default;
    assembly?.Dispose();assembly=null;
-   panel=null;outer=inner=null;mask=null;missingBody=Previous=default;
+   panel=null;outer=inner=null;mask=null;finalKey=hairKey=null;hairRead=null;missingBody=Previous=default;
   }
 
   // All Wear jobs share a round-robin allowance. A single native capture or
@@ -52,6 +63,7 @@ static partial class Clothing59 {
   internal static void PumpFrame(){
    if(lastFrame==Time.frameCount)return;
    lastFrame=Time.frameCount;
+   SweepFinalPreparations();
    long start=System.Diagnostics.Stopwatch.GetTimestamp();
    int idle=0;
    while(pending.Count>0&&idle<pending.Count){
@@ -71,12 +83,12 @@ static partial class Clothing59 {
   }
 
   void Advance(){
-   if(panel==null&&(outer==null||Previous.Install!=null)){
-    if(!assembly.MoveNext()){Stop();return;}
+   if(panel==null&&(outer==null&&finalKey==null&&hairRead==null||Previous.Install!=null)){
+    if(!assembly.MoveNext()){StopProducer();return;}
     panel=assembly.Current;
     Previous=default;
    }
-   if(panel==null&&outer==null)return;
+   if(panel==null&&outer==null&&finalKey==null&&hairRead==null){eligibleFrame=Time.frameCount+1;return;}
    var placed=outer;var support=inner;var flexible=mask;bool settle=lining;bool readBody=body;
    var store=ClothingFitCache59.Store;
    bool solveBody=readBody&&missingBody.Install is CapeCollarCoverage59.BodyReadResult {NeedsSolve:true} miss&&
@@ -101,6 +113,14 @@ static partial class Clothing59 {
    }
    WorkState status;
    if(panel!=null)status=ClothingWarmMenu59.EnqueueRuntime(panel,Complete,out subscription);
+   else if(hairRead!=null){
+    var reader=hairRead;
+    status=ClothingWarmMenu59.EnqueueContact("final-hair-read/"+hairKey,()=>reader,Complete,out subscription);
+   }
+   else if(finalKey!=null){
+    string address=finalKey;
+    status=ClothingWarmMenu59.EnqueueContact("outfit-read/"+address,()=>PrepareFinalRead(address),Complete,out subscription);
+   }
    else{
     string key=(readBody?CapeCollarCoverage59.BodyWorkKey(placed,support,flexible):null)
      ??InMemoryContactKey(placed,support,flexible);
@@ -116,6 +136,17 @@ static partial class Clothing59 {
    if(status!=WorkState.Queued)eligibleFrame=Time.frameCount+2;
   }
 
+  internal void StageShellHair(string key,Func<CancellationToken,IFitInstallData> read){
+   hairKey=key;hairRead=read;
+  }
+  internal void FinishShellHair(){
+   hairKey=null;hairRead=null;
+  }
+  internal void StageFinal(string address)=>finalKey=address;
+  internal IFitInstallData FinishFinal(){
+   finalKey=null;
+   return Previous.Install is FinalReadResult read&&read.Generation==ClothingFitCache59.Store.ContactGeneration?read:null;
+  }
   internal void StageBody(Part garment,Part skin,bool[] slots){outer=garment;inner=skin;mask=slots;body=true;missingBody=default;}
   internal Part InstallBody(){
    var result=CapeCollarCoverage59.InstallBodyRead(outer,inner,mask,(CapeCollarCoverage59.BodyReadResult)Previous.Install);

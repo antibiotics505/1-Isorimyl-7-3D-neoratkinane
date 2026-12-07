@@ -8,9 +8,9 @@ namespace RatkinFacePlaybackTest;
 
 // Cached head/hair and visible-outfit contact fit; no per-frame cloth solver.
 // Bare source meshes remain immutable; removing/hiding the hat selects them.
-static class HeadwearRuntime59 {
+static partial class HeadwearRuntime59 {
  sealed class Drape {public string meshSHA256{get;set;}public float capHeight{get;set;}public float[][] positions{get;set;}public int[] edges{get;set;}public int[] triangles{get;set;}public int[] renderMap{get;set;}}
- sealed class Asset {public HeadwearFit59 Fit;public Drape Drape;public N[] Rest;public Vector3? PinOffset;public Dictionary<string,Matrix4x4[]> Ears=new();}
+ sealed class Asset {public string RuleDigest;public HeadwearFit59 Fit;public Drape Drape;public N[] Rest;public Vector3? PinOffset;public Dictionary<string,Matrix4x4[]> Ears=new();}
  static readonly Dictionary<string,Asset> assets=new();
  static readonly Dictionary<(Asset,Mesh),Mesh> hairs=new();
  static readonly Dictionary<Mesh,float[]> bandOffsets=new();
@@ -18,7 +18,9 @@ static class HeadwearRuntime59 {
  static readonly Dictionary<(Asset,Part),Part> pins=new();
  sealed record Wearing(Part Standing,Part Downed,bool Pass);
  static readonly Dictionary<string,Wearing> outfits=new();
+ internal static string FinalRule(string def)=>assets.GetValueOrDefault(def)?.RuleDigest??"";
  public static bool Has(string def)=>assets.ContainsKey(def);
+ internal static bool NeedsHairForFinal(string def)=>assets.TryGetValue(def,out var asset)&&!asset.Fit.rigidHelmet&&!asset.PinOffset.HasValue;
  internal static bool HasBodyDrape(string def,string shape)=>
   assets.TryGetValue(def,out var asset)&&asset.Drape!=null&&!asset.Fit.rigidHelmet&&AutomaticClothingFit59.Has(def,shape);
  static Pawn activePawn;static Asset active;static Part activeShell, activeHead; static ulong activeShellSlots;
@@ -75,7 +77,7 @@ static class HeadwearRuntime59 {
   string sha=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root,fit.meshFile))));
   var drape=fit.drapeFile==null?null:JsonSerializer.Deserialize<Drape>(File.ReadAllText(Path.Combine(root,fit.drapeFile)));
   if(!sha.Equals(fit.meshSHA256,StringComparison.OrdinalIgnoreCase)||drape!=null&&(!sha.Equals(drape.meshSHA256,StringComparison.OrdinalIgnoreCase)||drape.positions.Any(v=>v.Length!=3||v.Any(x=>!float.IsFinite(x)))||drape.renderMap.Any(i=>i<0||i>=drape.positions.Length)||drape.triangles.Length%3!=0||drape.edges.Length%2!=0))throw new Exception("Stale headwear mesh/drape "+def);
-  var a=new Asset{Fit=fit,Drape=drape,Rest=drape?.positions.Select(v=>new N(v[0],v[1],v[2])).ToArray()};
+  var a=new Asset{RuleDigest=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {fit,drape}))),Fit=fit,Drape=drape,Rest=drape?.positions.Select(v=>new N(v[0],v[1],v[2])).ToArray()};
   if(fit.scalpPin!=null){
    if(fit.adaptBand||fit.rigidHelmet||fit.hairRim!=null||fit.crownRadius>0||
       fit.maxHiddenMove!=0||drape!=null||fit.earPoses.Count!=0)
@@ -93,12 +95,21 @@ static class HeadwearRuntime59 {
  public static bool SupportsStyle(Pawn p,string def)=>!assets.TryGetValue(def,out var a)||
   ((a.Fit.rigidHelmet&&a.Fit.hairRim==null)||HairAssetCatalog.Selected(p)!=null)&&EarAssetCatalog.Requested&&(a.Ears.Count==0||a.Ears.ContainsKey(EarSourceVisibility.ExpectedVariant(p)));
  public static bool Supported(Pawn p,List<RimWorld.Apparel> worn)=>worn.All(a=>SupportsItem(p,a));
+ internal static bool CanSelectShell(ThingDef def)=>def.apparel.layers.Contains(RimWorld.ApparelLayerDefOf.Overhead)||
+  def.apparel.bodyPartGroups.Any(group=>group==RimWorld.BodyPartGroupDefOf.UpperHead||group==RimWorld.BodyPartGroupDefOf.FullHead);
+ internal static bool LegacyRigid(string def)=>assets.TryGetValue(def,out var a)&&a.Fit.rigidHelmet;
+ // Classification for all live heads/hair, including a visible non-bald wearer. The role of the
+ // selected shell in HeadSurface/Hair is independent of its part being in a complete garment record.
+ internal static bool MayNeedHairDrawFit(string def,Part shell){
+  assets.TryGetValue(def,out var profile);
+  if(shell!=null)return profile?.Fit.rigidHelmet!=true||profile.Fit.hairRim!=null;
+  return profile!=null&&!profile.Fit.rigidHelmet&&!profile.PinOffset.HasValue&&profile.Fit.crownRadius<=0;
+ }
  public static void Begin(FigureFrame f){
-  activePawn=f.Pawn;active=null;activeShell=null;activeHead=null;activeShellSlots=0;activePlacement=Matrix4x4.identity;
+  activePawn=f.Pawn;activeSoftHair=null;active=null;activeShell=null;activeHead=null;activeShellSlots=0;activePlacement=Matrix4x4.identity;
   if(f.HeadHidden)return;
   foreach(var item in Clothing59.RenderedApparel(f.Pawn)
-   .Where(item=>item.def.apparel.layers.Contains(RimWorld.ApparelLayerDefOf.Overhead)||
-    item.def.apparel.bodyPartGroups.Any(group=>group==RimWorld.BodyPartGroupDefOf.UpperHead||group==RimWorld.BodyPartGroupDefOf.FullHead))
+   .Where(item=>CanSelectShell(item.def))
    .OrderByDescending(item=>item.def.apparel.layers.Max(layer=>layer.drawOrder)).ThenBy(item=>item.thingIDNumber)){
    assets.TryGetValue(Clothing59.RenderedStyle(f.Pawn,item),out var profile);
    var shell=Clothing59.WornHeadwearPart(f.Pawn,item,profile?.Fit.rigidHelmet==true,out ulong slots);
@@ -106,14 +117,20 @@ static class HeadwearRuntime59 {
    if(shell==null&&profile==null)continue;
    // A shell and its settings come from one equipped item. Face accessories
    // cannot supply a shell merely because their frames use opaque metal.
-   active=profile;activeShell=shell;activeShellSlots=slots;
+   activeSoftHair=Clothing59.SoftHairFor(f.Pawn,item);active=profile;activeShell=shell;activeShellSlots=slots;
    break;
   }
  }
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,Dictionary<(Part Head,ulong Slots),Matrix4x4>> placements=new();
  static Matrix4x4 activePlacement=Matrix4x4.identity;
+ internal static Matrix4x4 PlacementMatrix(RigidHeadwearPlacement59.Fit fit)=>
+  Matrix4x4.Translate(new Vector3(fit.Offset.X,fit.Offset.Y,fit.Offset.Z))*Matrix4x4.Scale(new Vector3(fit.Scale,fit.Scale,fit.Scale));
+ internal static void InstallFinalPlacement(Part shell,ulong mask,Part head,RigidHeadwearPlacement59.Fit fit)=>
+  placements.GetOrCreateValue(shell).TryAdd((head,mask),PlacementMatrix(fit));
  internal static void HeadSurface(Pawn pawn,Part head){
-  if(activePawn!=pawn||activeShell==null)return;
+  if(activePawn!=pawn)return;
+  FinalShellHair59.ObserveHead(pawn,head);
+  if(activeShell==null)return;
   activeHead=head;
   if(activeShell.anchor!="head")return;
   var variants=placements.GetOrCreateValue(activeShell);
@@ -121,8 +138,7 @@ static class HeadwearRuntime59 {
   if(!variants.TryGetValue(key,out activePlacement)){
    var fit=RigidHeadwearPlacement59.Resolve(HeadPoints(activeShell),ShellFaces(activeShell,activeShellSlots),
     HeadPoints(head),head.Topology.SelectMany(indices=>indices).ToArray());
-   activePlacement=Matrix4x4.Translate(new Vector3(fit.Offset.X,fit.Offset.Y,fit.Offset.Z))*
-    Matrix4x4.Scale(new Vector3(fit.Scale,fit.Scale,fit.Scale));
+   activePlacement=PlacementMatrix(fit);
    variants.Add(key,activePlacement);
   }
  }
@@ -141,75 +157,60 @@ static class HeadwearRuntime59 {
   if(fit.adaptBand)return fit.bandHeight*.46f-.025f;
   return float.PositiveInfinity;
  }
- static Mesh FitHair(Asset a,Mesh source){
+ static Mesh FitHair(Asset a,Mesh source,bool cache=true){
   if(a.PinOffset.HasValue||a.Fit.crownRadius>0)return source;
-  if(hairs.TryGetValue((a,source),out var mesh))return mesh;
+  if(cache&&hairs.TryGetValue((a,source),out var previous))return previous;
   var vertices=source.vertices;
   var buried=a.Fit.hairRim==null?null:new bool[vertices.Length];
   var points=a.Fit.adaptBand?vertices.Select(v=>new N(v.x,v.y,v.z)).ToArray():null;
   var core=points==null?null:a.Fit.BandCore(points,source.GetIndices(0));var bandIds=core?.ToHashSet();
   var offsets=core==null?null:a.Fit.BandOffsets(points,core);
   for(int i=0;i<vertices.Length;i++){if(bandIds!=null&&!bandIds.Contains(i))continue;var v=vertices[i];var p=new N(v.x,v.y,v.z);var q=buried==null?a.Fit.Fit(p,offsets):a.Fit.HelmetHair(p,out buried[i]);vertices[i]=new(q.X,q.Y,q.Z);}
-  mesh=new Mesh{name=source.name+" wearing "+a.Fit.defName,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
+  var mesh=new Mesh{name=source.name+" wearing "+a.Fit.defName,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
   mesh.vertices=vertices;mesh.normals=source.normals;mesh.uv=source.uv;mesh.tangents=source.tangents;mesh.subMeshCount=source.subMeshCount;
   var indices=new List<int>();for(int i=0;i<source.subMeshCount;i++){source.GetTriangles(indices,i);
    if(buried!=null){int write=0;for(int k=0;k<indices.Count;k+=3){int x=indices[k],y=indices[k+1],z=indices[k+2];if(buried[x]&&buried[y]&&buried[z])continue;indices[write++]=x;indices[write++]=y;indices[write++]=z;}indices.RemoveRange(write,indices.Count-write);}
    mesh.SetTriangles(indices.ToArray(),i);}
-  mesh.RecalculateBounds();if(offsets!=null)bandOffsets.Add(mesh,offsets);hairs.Add((a,source),mesh);HairBuilds++;return mesh;
+  mesh.RecalculateBounds();if(offsets!=null)bandOffsets.Add(mesh,offsets);if(cache)hairs.Add((a,source),mesh);HairBuilds++;return mesh;
  }
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Part,Dictionary<(Mesh,Matrix4x4,Part,ulong),Mesh>> shellHair=new();
 
  public static Mesh Hair(Pawn pawn,Mesh source){
   if(activePawn!=pawn||!KeepHair)return source;
-  if(activeShell==null&&active?.Fit.rigidHelmet!=true)return active==null?source:FitHair(active,source);
+  if(activeShell==null&&active?.Fit.rigidHelmet!=true)
+   return activeSoftHair?.ForSource(source)??(active==null?source:FitHair(active,source));
   var shell=activeShell;var head=activeHead;
   if(shell==null||head==null)return source;
   var binding=EarAssetCatalog.Requested?EarAssetCatalog.HairMatrix(pawn,Matrix4x4.identity):Matrix4x4.identity;
   var slotsOfShell=activeShellSlots;var key=(source,binding,head,slotsOfShell);
   var variants=shellHair.GetOrCreateValue(shell);
   if(variants.TryGetValue(key,out var cached))return cached;
-  N[] Numerics(Vector3[] points)=>points.Select(v=>new N(v.x,v.y,v.z)).ToArray();
-  var shellTriangles=ShellFaces(shell,slotsOfShell);
-  var geometry=new HeadwearMeshContact59(Numerics(shell.basis.Select(activePlacement.MultiplyPoint3x4).ToArray()),shellTriangles,
-    Numerics(head.basis),head.Topology.SelectMany(t=>t).ToArray());
-  var original=Numerics(source.vertices.Select(binding.MultiplyPoint3x4).ToArray());
-  var slots=Enumerable.Range(0,source.subMeshCount).Select(source.GetIndices).ToArray();
-  var triangles=slots.SelectMany(t=>t).ToArray();
-  var fitted=geometry.Fit(original,triangles,out var concealedRear);
-  var committed=fitted.Select(p=>new Vector3(p.X,p.Y,p.Z)).ToArray();
-  // Use the opaque faces and mounted transform submitted by the renderer.
-  var cover=new Part(shell,shell.basis.Select(activePlacement.MultiplyPoint3x4).ToArray(),
-   shell.normals,shell.mesh.name+"_SolidContact",shell.mesh.uv,shell.mesh.uv2,
-   shell.Topology.Select((slot,i)=>(slotsOfShell&(1UL<<i))!=0?slot:Array.Empty<int>()).ToArray());
-  Vector3[] resolved;
-  try{resolved=CapeCollarCoverage59.ResolveProjectedCoverContacts(committed,triangles,cover,head);}
-  finally{UnityEngine.Object.Destroy(cover.mesh);}
-    bool omitRear=concealedRear.Any(value=>value);
-  if(ReferenceEquals(resolved,committed)&&fitted.SequenceEqual(original)&&!omitRear)return variants[key]=source;
-  var inverse=binding.inverse;
-  var mesh=new Mesh{name=source.name+" headwear contact",indexFormat=source.indexFormat};
-  mesh.vertices=resolved.Select(inverse.MultiplyPoint3x4).ToArray();
-  mesh.normals=source.normals;mesh.uv=source.uv;mesh.tangents=source.tangents;
-  mesh.subMeshCount=slots.Length;
-  for(int i=0;i<slots.Length;i++){
-   if(!omitRear){mesh.SetTriangles(slots[i],i);continue;}
-   var indices=slots[i];var visible=new List<int>(indices.Length);
-   for(int j=0;j<indices.Length;j+=3){
-    int x=indices[j],y=indices[j+1],z=indices[j+2];
-    if(concealedRear[x]&&concealedRear[y]&&concealedRear[z])continue;
-    visible.Add(x);visible.Add(y);visible.Add(z);
-   }
-   mesh.SetTriangles(visible,i);
+  if(FinalShellHair59.TryRead(shell,slotsOfShell,source,head,binding,activePlacement,out var saved,out var original,out var address,out var route)){
+   var installed=saved.Install(source,original);if(!ReferenceEquals(installed,source))HairBuilds++;
+   FinalShellHair59.Mark(pawn,route,address,slotsOfShell,shell,head,source,installed);
+   return variants[key]=installed;
   }
-  mesh.RecalculateBounds();variants[key]=mesh;HairBuilds++;return mesh;
+  var mounted=shell.basis.Select(activePlacement.MultiplyPoint3x4).ToArray();
+  var slots=Enumerable.Range(0,source.subMeshCount).Select(source.GetIndices).ToArray();
+  Vector3[] Project(Vector3[] committed,int[] triangles){
+   var cover=new Part(shell,mounted,shell.normals,shell.mesh.name+"_SolidContact",shell.mesh.uv,shell.mesh.uv2,
+    shell.Topology.Select((slot,i)=>(slotsOfShell&(1UL<<i))!=0?slot:Array.Empty<int>()).ToArray());
+   try{return CapeCollarCoverage59.ResolveProjectedCoverContacts(committed,triangles,cover,head);}
+   finally{UnityEngine.Object.Destroy(cover.mesh);}
+  }
+  var fit=ShellHairGeometry59.Solve(mounted,ShellFaces(shell,slotsOfShell),head.basis,head.Topology.SelectMany(t=>t).ToArray(),
+   source.vertices,slots,binding,Project);
+  var mesh=fit.Install(source);if(!ReferenceEquals(mesh,source))HairBuilds++;
+  FinalShellHair59.Mark(pawn,"native-solve",address,slotsOfShell,shell,head,source,mesh);
+  return variants[key]=mesh;
  }
- static Part FitHat(Asset a,Mesh hair,Part source){
-   if(hats.TryGetValue((a,hair,source),out var old))return old;
+ static Part FitHat(Asset a,Mesh hair,Part source,bool cache=true){
+   if(cache&&hats.TryGetValue((a,hair,source),out var old))return old;
    if(a.Fit.crownRadius>0){
     float lift=a.Fit.CrownLift(hair.vertices.Select(v=>new N(v.x,v.y,v.z)).ToArray());
     var vertices=source.basis.Select(v=>v+new Vector3(0,lift,0)).ToArray();
     var part=new Part(source,vertices,source.normals,source.mesh.name+"_"+hair.name+"_Crown");
-    hats.Add((a,hair,source),part);GarmentBuilds++;return part;
+    if(cache)hats.Add((a,hair,source),part);GarmentBuilds++;return part;
    }
    if(a.Fit.adaptBand){
     var vertices=source.basis.Select(v=>a.Fit.BandPoint(new N(v.x,v.y,v.z),bandOffsets[hair])).Select(v=>new Vector3(v.X,v.Y,v.Z)).ToArray();
@@ -226,7 +227,7 @@ static class HeadwearRuntime59 {
     }
     var bandNormals=(Vector3[])source.normals.Clone();
     for(int i=0;i<bandNormals.Length;i++)if(summed[i].LengthSquared()>1e-20f){var n=N.Normalize(summed[i]);bandNormals[i]=new(n.X,n.Y,n.Z);}
-    var part=new Part(source,vertices,bandNormals,source.mesh.name+"_"+hair.name+"_Band");hats.Add((a,hair,source),part);GarmentBuilds++;return part;
+    var part=new Part(source,vertices,bandNormals,source.mesh.name+"_"+hair.name+"_Band");if(cache)hats.Add((a,hair,source),part);GarmentBuilds++;return part;
    }
    if(a.Drape==null)return source;
    var hairIndices=Enumerable.Range(0,hair.subMeshCount).Select(i=>hair.GetIndices(i)).ToArray();
@@ -240,7 +241,7 @@ static class HeadwearRuntime59 {
    var normals=new N[fitted.Length];var t=a.Drape.triangles;for(int i=0;i<t.Length;i+=3){var n=N.Cross(fitted[t[i+1]]-fitted[t[i]],fitted[t[i+2]]-fitted[t[i]]);normals[t[i]]+=n;normals[t[i+1]]+=n;normals[t[i+2]]+=n;}
    var output=new Vector3[source.basis.Length];var outputNormals=(Vector3[])source.normals.Clone();
    for(int i=0;i<output.Length;i++){int node=a.Drape.renderMap[i];var q=fitted[node];output[i]=new(q.X,q.Y,q.Z);if(a.Rest[node].Y<a.Drape.capHeight&&normals[node].LengthSquared()>1e-12f){var n=N.Normalize(normals[node]);outputNormals[i]=new(n.X,n.Y,n.Z);}}
-   var result=new Part(source,output,outputNormals,source.mesh.name+"_"+hair.name+"_HairDrape");hats.Add((a,hair,source),result);GarmentBuilds++;return result;
+   var result=new Part(source,output,outputNormals,source.mesh.name+"_"+hair.name+"_HairDrape");if(cache)hats.Add((a,hair,source),result);GarmentBuilds++;return result;
  }
  public static bool TryFit(Pawn pawn,string def,Part source,Part body,Part[] visible,out Part standing,out Part downed){
   standing=source;downed=null;if(!assets.TryGetValue(def,out var a)||a.Fit.rigidHelmet)return true;
@@ -251,8 +252,23 @@ static class HeadwearRuntime59 {
    }
    return true;
   }
-  var hair=FitHair(a,HairAssetCatalog.SourceMesh(pawn));var hat=FitHat(a,hair,source);standing=hat;
-  string shape=BodyProfile53.Read(pawn).Shape;if(!AutomaticClothingFit59.Has(def,shape))return true;
+  var style=SelectedFinalHair(pawn);
+  return TryFitForFinal(style,BodyProfile53.Read(pawn).Shape,def,source,body,visible,out standing,out downed,out _);
+ }
+ internal static bool TryFitForFinal(FinalHairStyle59 style,string shape,string def,Part source,Part body,Part[] visible,out Part standing,out Part downed,out FinalSoftHair59 fittedHair){
+  standing=source;downed=null;fittedHair=null;
+  if(style==null||!assets.TryGetValue(def,out var a)||a.Fit.rigidHelmet||a.PinOffset.HasValue)return false;
+  var byStyle=softFits.GetOrCreateValue(source);
+  if(!byStyle.TryGetValue((a,style.Source),out var result)){
+   // The drape may move its hair vertices after FitHair. Give each source hat its own
+   // fitted hair so another shape cannot mutate a result already bound to a wearer.
+   bool drapes=a.Drape!=null&&!a.Fit.adaptBand&&a.Fit.crownRadius<=0;
+   var hair=FitHair(a,style.Source,cache:!drapes);
+   var garment=FitHat(a,hair,source,cache:!drapes);
+   result=(garment,FinalSoftHair59.Live(style,hair));byStyle.Add((a,style.Source),result);
+  }
+  var hat=result.Hat;standing=hat;fittedHair=result.Hair;
+  if(!AutomaticClothingFit59.Has(def,shape))return true;
   string key=hat.mesh.GetInstanceID()+":"+body.mesh.GetInstanceID()+":"+string.Join(",",visible.Select(p=>p.mesh.GetInstanceID()));
   if(!outfits.TryGetValue(key,out var state)){
    var up=AutomaticClothingFit59.Fit(def,shape,body,visible,hat,false);
@@ -260,14 +276,14 @@ static class HeadwearRuntime59 {
    // shape and let the existing head matrix carry it rigidly in either posture.
    if(HasBodyDrape(def,shape)){
     state=new Wearing(up.Part,up.Part,up.Pass);
-    Log.Message("[Headwear59 body] "+def+"/"+pawn.story.hairDef.defName+" standing="+up.Pass+" downed=standing-shape reasons="+up.Reason);
+    Log.Message("[Headwear59 body] "+def+"/"+style.Id+" standing="+up.Pass+" downed=standing-shape reasons="+up.Reason);
    }else{
    var neck=new Vector3(0,1.744f*.46f,.014f);
    var inverse=(Matrix4x4.Translate(neck)*Matrix4x4.Rotate(Quaternion.AngleAxis(PlaybackMod.DownedHeadTuck,Vector3.right))*Matrix4x4.Translate(-neck)).inverse;
    Part Local(Part part)=>new Part(part,part.basis.Select(v=>inverse.MultiplyPoint3x4(v)).ToArray(),part.normals.Select(v=>inverse.MultiplyVector(v)).ToArray(),part.mesh.name+"_HeadwearDownedSupport");
    var down=AutomaticClothingFit59.Fit(def,shape,Local(body),visible.Select(Local).ToArray(),hat,false);
    state=new Wearing(up.Part,down.Part,up.Pass&&down.Pass);
-   Log.Message("[Headwear59 body] "+def+"/"+pawn.story.hairDef.defName+" standing="+up.Pass+" downed="+down.Pass+" reasons="+up.Reason+"/"+down.Reason);
+   Log.Message("[Headwear59 body] "+def+"/"+style.Id+" standing="+up.Pass+" downed="+down.Pass+" reasons="+up.Reason+"/"+down.Reason);
    }
    outfits.Add(key,state);
   }

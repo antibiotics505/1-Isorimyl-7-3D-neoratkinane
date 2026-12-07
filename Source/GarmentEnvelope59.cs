@@ -3,8 +3,8 @@ namespace RatkinFacePlaybackTest;
 
 // Build once per immutable garment fit. Runtime queries are four table reads,
 // independent of garment triangle count. Multiple worn pieces use the union.
-sealed class GarmentEnvelope59 {
- const int H=64,A=64;readonly float[] radius=new float[H*A];readonly float[] innerRadius,surfaceRadius;readonly float low,high,step;
+sealed partial class GarmentEnvelope59 {
+ const int H=64,A=64;readonly float[] radius;readonly float[] innerRadius,surfaceRadius;readonly float low,high,step;
  readonly bool inferTailCover;
  public readonly float UnderHemExit;public readonly bool RearRootBarrier;
  public static int Builds;public static double BuildMilliseconds;
@@ -26,6 +26,7 @@ sealed class GarmentEnvelope59 {
  }
 
  GarmentEnvelope59(Vector3[] v,int[] tri,bool? coveredTailRoot,bool rearRootBarrier,bool fitSurface,CancellationToken cancel,bool[] solidFaces){
+  radius=new float[H*A];
   long start=System.Diagnostics.Stopwatch.GetTimestamp();
   low=v.Min(p=>p.y);high=v.Max(p=>p.y);step=(high-low)/(H-1);
   RearRootBarrier=rearRootBarrier;

@@ -7,7 +7,7 @@ namespace RatkinFacePlaybackTest;
 // Runtime mapping is read-only with respect to Pawn.story. Tests set fixtures separately.
 [StaticConstructorOnStartup]
 static class HairAssetCatalog {
- sealed class Entry {public string hairDef{get;set;}public string mesh{get;set;}public string textures{get;set;}public string authoredTextures{get;set;}public bool hairRoughnessFromControl{get;set;}public string sourceSha256{get;set;}public string placementRevision{get;set;}public string meshSHA256{get;set;}public float[] accessoryColor{get;set;}public volatile Mesh loaded;public volatile string loadError;public int reportedSession=-1;public Material[] materials,authoredMaterials;}
+ sealed class Entry {public string hairDef{get;set;}public string mesh{get;set;}public string textures{get;set;}public string authoredTextures{get;set;}public bool hairRoughnessFromControl{get;set;}public string sourceSha256{get;set;}public string placementRevision{get;set;}public string meshSHA256{get;set;}public float[] accessoryColor{get;set;}public volatile FinalHairStyle59 finalStyle;public volatile Mesh loaded;public volatile string loadError;public int reportedSession=-1;public Material[] materials,authoredMaterials;}
  static readonly Dictionary<string,Entry> entries=new(StringComparer.Ordinal);
  static readonly MaterialPropertyBlock hair=new(),clothOutline=new();
  public static readonly Dictionary<int,string> DrawnHairByPawn=new();
@@ -18,6 +18,7 @@ static class HairAssetCatalog {
  public static void SetAuthoredComparison(bool enabled){authoredComparison=enabled;}
  public static void SetDebug(int mode){if(mode==debugMode)return;debugMode=mode;foreach(var e in entries.Values){if(e.materials!=null)foreach(var m in e.materials)m.SetFloat("_DebugMode",mode);if(e.authoredMaterials!=null)foreach(var m in e.authoredMaterials)m.SetFloat("_DebugMode",mode);}}
  public static string[] HairDefs=>entries.Keys.ToArray();
+ internal static IEnumerable<string> RegisteredStyles=>entries.Keys;
  public static bool Has(string def)=>def!=null&&entries.ContainsKey(def);
  public static string SourceHash(string def)=>def!=null&&entries.TryGetValue(def,out var e)?e.sourceSha256:null;
  public static string MeshHash(string def)=>def!=null&&entries.TryGetValue(def,out var e)?e.meshSHA256:null;
@@ -48,7 +49,10 @@ static class HairAssetCatalog {
  }
  static void Load(Entry e){
   if(e.loaded!=null)return;
-  using var br=new BinaryReader(File.OpenRead(Path.Combine(PlaybackMod.Pack.RootDir,"HairAssets",e.mesh)));
+  using var file=File.OpenRead(Path.Combine(PlaybackMod.Pack.RootDir,"HairAssets",e.mesh));
+  using var digest=System.Security.Cryptography.SHA256.Create();
+  using var checking=new System.Security.Cryptography.CryptoStream(file,digest,System.Security.Cryptography.CryptoStreamMode.Read);
+  using var br=new BinaryReader(checking);
   if(br.ReadInt32()!=0x524B4831)throw new Exception("Invalid hair mesh "+e.hairDef);
   int n=br.ReadInt32(),subs=br.ReadInt32();if(n<1||n>500000||subs!=2)throw new Exception("Unexpected hair counts");
   Vector3[] Read3(){var a=new Vector3[n];for(int i=0;i<n;i++)a[i]=new(br.ReadSingle(),br.ReadSingle(),br.ReadSingle());return a;}
@@ -56,8 +60,14 @@ static class HairAssetCatalog {
   var tan=new Vector4[n];for(int i=0;i<n;i++)tan[i]=new(br.ReadSingle(),br.ReadSingle(),br.ReadSingle(),br.ReadSingle());
   var mesh=new Mesh{name=e.hairDef,indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
   mesh.vertices=v;mesh.normals=normal;mesh.uv=uv;mesh.tangents=tan;mesh.subMeshCount=subs;
-  for(int s=0;s<subs;s++){int count=br.ReadInt32();if(count<0||count>360000||count%3!=0)throw new Exception("Invalid hair indices");var a=new int[count];for(int i=0;i<count;i++){a[i]=br.ReadInt32();if(a[i]<0||a[i]>=n)throw new Exception("Invalid hair index");}for(int i=0;i<count;i+=3)(a[i+1],a[i+2])=(a[i+2],a[i+1]);mesh.SetTriangles(a,s);}
-  if(br.BaseStream.Position!=br.BaseStream.Length)throw new Exception("Trailing hair data");mesh.RecalculateBounds();
+  var fitSlots=new int[subs][];
+  for(int s=0;s<subs;s++){int count=br.ReadInt32();if(count<0||count>360000||count%3!=0)throw new Exception("Invalid hair indices");var a=new int[count];for(int i=0;i<count;i++){a[i]=br.ReadInt32();if(a[i]<0||a[i]>=n)throw new Exception("Invalid hair index");}for(int i=0;i<count;i+=3)(a[i+1],a[i+2])=(a[i+2],a[i+1]);mesh.SetTriangles(a,s);fitSlots[s]=a;}
+  if(checking.ReadByte()!=-1)throw new Exception("Trailing hair data");
+  string verified=Convert.ToHexString(digest.Hash);
+  if(e.meshSHA256!=null&&!StringComparer.OrdinalIgnoreCase.Equals(e.meshSHA256,verified)){
+   UnityEngine.Object.Destroy(mesh);throw new InvalidDataException("Hair geometry changed since registration");
+  }
+  mesh.RecalculateBounds();FinalShellHair59.RegisterHair(mesh,v,fitSlots,normal,uv,tan);e.finalStyle=new(e.hairDef,verified,mesh);
   e.loaded=mesh;Log.Message($"[RatkinHairCatalog] LOADED {e.hairDef}; vertices={n}; source={e.sourceSha256}");
  }
  // Headwear fitting can request geometry from ParallelPreRender. ContentFinder
@@ -88,11 +98,9 @@ static class HairAssetCatalog {
  }
  internal static bool Empty(Pawn p)=>p.story?.hairDef==null||p.story.hairDef==HairDefOf.Bald;
  internal static string Selected(Pawn p)=>Selected(p,true);
- static string Selected(Pawn p,bool allowReplacement){
-  if(!Ready||Empty(p))return null;
-  var requested=p.story.hairDef.defName;
+ internal static FinalHairStyle59 FinalStyle(string id)=>id!=null&&Valid(id)?entries[id].finalStyle:null;
+ static bool Valid(string id){
   int session=AssetCompatibility.Session;
-  bool Valid(string id){
    if(!entries.TryGetValue(id,out var entry))return false;
    if(entry.loaded!=null)return true;
    var error=entry.loadError;
@@ -107,7 +115,10 @@ static class HairAssetCatalog {
    }
    AssetCompatibility.ObserveCachedFault("hair asset",id,error,session,ref entry.reportedSession);
    return false;
-  }
+ }
+ static string Selected(Pawn p,bool allowReplacement){
+  if(!Ready||Empty(p))return null;
+  var requested=p.story.hairDef.defName;
   if(Valid(requested))return requested;
   if(!allowReplacement)return null;
   return AssetCompatibility.Pick(p.thingIDNumber,"hair",requested,"head",entries.Keys,Valid);
@@ -116,6 +127,11 @@ static class HairAssetCatalog {
  internal static bool BookHair(Pawn pawn,out Mesh mesh,out Material[] palette){
   mesh=null;palette=null;var id=Selected(pawn,false);if(id==null)return false;
   var e=entries[id];palette=LoadMaterials(e);mesh=e.loaded;return mesh!=null;
+ }
+ internal static Mesh LoadedFinalSource(Pawn pawn)=>pawn.story?.hairDef?.defName is {} id&&entries.TryGetValue(id,out var entry)?entry.loaded:null;
+ internal static Mesh FinalSourceMesh(string id){
+  if(!entries.TryGetValue(id,out var entry))return null;
+  lock(entry){Load(entry);return entry.loaded;}
  }
  public static Mesh SourceMesh(Pawn pawn)=>Selected(pawn) is {} id?entries[id].loaded:null;
  public static bool Draw(Pawn pawn,Matrix4x4 matrix,Material outline,MaterialPropertyBlock hairOutline,bool showOutline)=>

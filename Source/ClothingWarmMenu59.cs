@@ -16,12 +16,17 @@ internal interface IClothingWarmCatalog59 {
     string? Signature(FitSlot slot);
     IEnumerable<Garment> DescribeLoaded(ThingDef def);
     BodyDef? BodyFor(string shape);
+    bool SlotsAllow(ThingDef item,ThingDef? other)=>true;
     IClothingWarmPlan59? Plan(OutfitKey fullOutfit);
 }
 internal interface IClothingWarmPlan59 {
     // Resolve the next exact item with all resolved lower inputs. Null is done.
     FitInput? Next(WorkResult? previous);
     bool HasVerifiedSheet => false;
+    bool AcceptsTransient(WorkResult result)=>false;
+    bool YieldedToMenu => false;
+    bool AllFinalRecords => true;
+    bool RequiresLiveHead => false;
     bool CanContinueAfterRejection => false;
     bool HadRejectedAssembly => false;
     bool HasPendingContact => false;
@@ -54,7 +59,7 @@ internal static class ClothingWarmMenu59 {
     static FitSubscription? waiting;
     static WorkResult? previous;
     static bool warmActive;
-    static long processed,succeeded,rejected;
+    static long processed,succeeded,rejected,liveHead;
     static string notice="";
     static Task<FitStore.ReceiptScan>? receiptRead;
     static CancellationTokenSource? receiptCancellation;
@@ -154,6 +159,7 @@ internal static class ClothingWarmMenu59 {
         catalog=liveCatalog;
         store=ClothingFitCache59.Store;
         work=new FitWork(store,sharedKernel);
+        Clothing59.BindFinalReadAhead(store);
         store.StartContactReadAhead();
     }
     // Return a cheap status to the render owner. Do not use old temporary geometry
@@ -242,11 +248,11 @@ internal static class ClothingWarmMenu59 {
         AutomaticClothingFit59.ClearFittedParts();
     }
     static string Progress()=>cursor==null?"Ratkin3D_FitCacheIndex".Translate():
-        "Ratkin3D_FitCacheWalk".Translate(cursor.Size,processed,succeeded,rejected);
+        "Ratkin3D_FitCacheWalk".Translate(cursor.Size,processed,succeeded,rejected,liveHead);
     static void StartWarm() {
         StopReceiptScan();
         warmActive=true;
-        processed=succeeded=rejected=0;
+        processed=succeeded=rejected=liveHead=0;
         assets.Clear();
         scan=DefDatabase<ThingDef>.AllDefsListForReading.Where(d=>d.IsApparel).GetEnumerator();
         var disk=store!;
@@ -289,12 +295,13 @@ internal static class ClothingWarmMenu59 {
     static bool Compatible(string shape,string left,string right) {
         var a=DefDatabase<ThingDef>.GetNamedSilentFail(left);var b=DefDatabase<ThingDef>.GetNamedSilentFail(right);
         var body=catalog!.BodyFor(shape);
-        return a!=null&&b!=null&&body!=null&&ApparelUtility.CanWearTogether(a,b,body);
+        return a!=null&&b!=null&&body!=null&&catalog.SlotsAllow(a,b)&&ApparelUtility.CanWearTogether(a,b,body);
     }
     static void FinishOutfit(bool accepted) {
         processed++;
         if(!accepted||plan?.HadRejectedAssembly==true)rejected++;
-        if(planHasRecord)succeeded++;
+        else if(plan?.RequiresLiveHead==true)liveHead++;
+        else if(planHasRecord&&plan?.AllFinalRecords==true)succeeded++;
         plan=null;pendingInput=null;previous=null;replay=null;planHasRecord=false;
     }
     static void Tick() {
@@ -359,7 +366,7 @@ internal static class ClothingWarmMenu59 {
         if(waiting!=null||work.DrainingPreviousWarm)return;
         if(plan==null) {
             if(cursor.Done&&verify==null){
-                finishedPass=true;StopWarm("Ratkin3D_FitCacheWalkDone".Translate(processed,succeeded,rejected));return;
+                finishedPass=true;StopWarm("Ratkin3D_FitCacheWalkDone".Translate(processed,succeeded,rejected,liveHead));return;
             }
             checkingPrefix=verify!=null&&(verifyTurn||cursor.Done);
             verifyTurn=!verifyTurn;
@@ -386,7 +393,8 @@ internal static class ClothingWarmMenu59 {
             if(plan.HasPendingContact){StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;}
             if(!plan.CanContinueAfterRejection){FinishOutfit(false);return;}
         }
-        else if(previous is {State:not (WorkState.Disk or WorkState.Solved)}){
+        else if(previous is {State:not (WorkState.Disk or WorkState.Solved)}&&
+                !plan.AcceptsTransient(previous.Value)){
             StopWarm("Ratkin3D_FitCacheWalkRetry".Translate());return;
         }
         if(pendingInput==null&&(previous!=null||!plan.HasPendingContact)){
@@ -399,7 +407,10 @@ internal static class ClothingWarmMenu59 {
             planHasRecord|=plan.HasVerifiedSheet;
             previous=null;
         }
-        if(pendingInput==null&&!plan.HasPendingContact){FinishOutfit(true);return;}
+        if(pendingInput==null&&!plan.HasPendingContact){
+            if(!plan.YieldedToMenu)FinishOutfit(true);
+            return;
+        }
         FitSubscription subscription=default;
         void Completed(WorkResult result) {
             if(waiting!=subscription)return;

@@ -54,7 +54,7 @@ static partial class Clothing59 {
   });
  }
 
- static double CrownLayer(Item item)=>item.Apparel.def.apparel.layers.Where(NativeHeadLayer).Max(layer=>layer.drawOrder);
+ static double CrownLayer(Item item)=>item.Definition.apparel.layers.Where(NativeHeadLayer).Max(layer=>layer.drawOrder);
 
  static void FitCrownContacts(Outfit outfit,Item[] items,Part body,Part baseBody,List<Part> lowerParts,GarmentEnvelope59[] envelopes){
   foreach(var item in items){
@@ -64,7 +64,7 @@ static partial class Clothing59 {
    var supports=Enumerable.Range(0,items.Length).Where(i=>{
     var lower=items[i];
     return lower.Part?.anchor=="body"&&lower.Asset.Mount==null&&lower.FitLayer<crownLayer&&
-     !outfit.Replacements.ContainsKey(lower.Apparel)&&crown.mesh.bounds.Intersects(lower.Part.mesh.bounds);
+     !(lower.Apparel!=null&&outfit.Replacements.ContainsKey(lower.Apparel))&&crown.mesh.bounds.Intersects(lower.Part.mesh.bounds);
    }).ToArray();
    if(supports.Length==0)continue;
    var cloth=item.SurfaceDefinitions?.Select(surface=>OpaqueCloth(surface.material)&&surface.opacity==1).ToArray();
@@ -93,7 +93,7 @@ static partial class Clothing59 {
   foreach(var cover in items){
    var crown=cover.CrownRegion;
    if(crown==null||ReferenceEquals(cover,below)||below.FitLayer>=CrownLayer(cover)||
-      outfit.Replacements.ContainsKey(cover.Apparel)||!visible.mesh.bounds.Intersects(crown.mesh.bounds))continue;
+      (cover.Apparel!=null&&outfit.Replacements.ContainsKey(cover.Apparel))||!visible.mesh.bounds.Intersects(crown.mesh.bounds))continue;
    var opaque=cover.SurfaceDefinitions?.Select(surface=>surface.opacity==1&&
     (OpaqueCloth(surface.material)||surface.material=="metal")).ToArray();
    if(!(opaque?.Any(value=>value)??cover.Asset.YieldingCloth))continue;

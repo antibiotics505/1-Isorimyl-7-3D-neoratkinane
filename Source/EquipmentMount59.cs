@@ -78,6 +78,7 @@ static partial class Clothing59 {
    stowedPose=Matrix4x4.TRS(ReadVector(data.stowedPosition),Quaternion.Euler(ReadVector(data.stowedRotation)),Vector3.one);
    left=ReadGrip(data.left);right=ReadGrip(data.right);
    heldSlots=data.heldSlots;stowedSlots=data.stowedSlots;
+   StowedSlotIdentity=JsonSerializer.Serialize(stowedSlots);
    if(data.ideologyEmblem!=null){
     if(data.ideologyEmblem!=Path.GetFileName(data.ideologyEmblem))throw new InvalidDataException("Invalid equipment emblem path");
     var part=new Part(Path.Combine(Path.GetDirectoryName(path),data.ideologyEmblem),new MeshInfo{name="Equipment ideology print",anchor="body"});
@@ -87,6 +88,7 @@ static partial class Clothing59 {
     emblemMaterial.SetVector("_UvST",new Vector4(0,0,1,1));emblemProperties=new MaterialPropertyBlock();
    }
   }
+  internal string StowedSlotIdentity {get;}
   public Matrix4x4 StowedPose=>stowedPose;
   public Vector3[] StowedVertices(Part part)=>part.Topology.Where((_,slot)=>ShowsSlot(false,slot))
    .SelectMany(indices=>indices).Distinct().Select(index=>part.basis[index]).ToArray();

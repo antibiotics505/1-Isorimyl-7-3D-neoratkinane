@@ -29,7 +29,7 @@ static partial class Clothing59 {
 static partial class AutomaticClothingFit59 {
  sealed record PolicySeed(string Def,string Shape,Profile Profile,int[] Labels);
  sealed record InputSeed(Part Part,PolicySeed Policy=null);
- sealed record PreparedInput(Geometry Geometry,string Fingerprint,string BasePolicy);
+ sealed record PreparedInput(Geometry Geometry,string Fingerprint,string BasePolicy,string FinalTopology=null);
  // No Part, Mesh, component or native handle crosses this boundary.
  sealed class NumericSeed {
   public string Anchor;
@@ -45,7 +45,7 @@ static partial class AutomaticClothingFit59 {
    using var writer=new ClothingFitCache59.PartFingerprint(Anchor,Basis,Normals,Uv,Detail,Native.Length);
    for(int i=0;i<Native.Length;i++)writer.AddSlot(Materials[i],Native[i]);
    string hash=writer.Finish();
-   return new(MakeGeometry(Basis,Normals,Topology,hash),hash,policy);
+   return new(MakeGeometry(Basis,Normals,Topology,hash),hash,policy,Clothing59.FinalTopologyDigest(Topology));
   }
  }
  sealed class OwnerSeed(InputSeed seed){
@@ -88,6 +88,7 @@ static partial class AutomaticClothingFit59 {
    return Task.Run(numbers.Prepare);
   }
   internal void Publish(PreparedInput result){
+   if(result.FinalTopology!=null)Clothing59.PrimeFinalTopology(Input.Part,result.FinalTopology);
    var p=Input.Policy;
    if(p!=null&&ReferenceEquals(profiles.GetValueOrDefault(p.Def),p.Profile)&&
       ReferenceEquals(labels.GetValueOrDefault((p.Def,p.Shape)),p.Labels))
