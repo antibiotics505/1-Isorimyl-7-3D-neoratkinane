@@ -2,20 +2,21 @@
   "channel": "uat",
   "gameVersion": "1.7",
   "scope": "source-review-snapshot",
-  "pairReceiptSha256": "868516809E999B24D7E0A56E6FABCAB1EAA9C578227B35BDAFD5FBB9D85DF0D6",
+  "pairReceiptSha256": "1AA574BCCD65B65CAD7DCE3CD0DADF9E3ABF9550A14699EAEB213BD6EB3AE007",
   "packages": {
     "ratkin": {
-      "manifestSha256": "C4D0AFBF50E9D458E85C9EB03F8F112A3CC2885E0C8F14EEBF1D0E448A87CCF5",
-      "dllSha256": "41A00C81D2B1A4147DE42C57F4A529BE2E6EFF2122CA4EA622BE3D9B1F1FD377"
+      "manifestSha256": "B1165691AB2B4947B5EC63BD0553872D7D9570768566DE037E824EA2F02E3E77",
+      "dllSha256": "6F35A2B632E5D590B7AF389B887C983858D554702A9E50EBF03818E58144ACA7"
     },
     "stereoisomer": {
       "manifestSha256": "9D4FD992CB3C3460E52EF7D3AA4C516B6B878AFFBE64710E092ADC9B9CBD3977",
-      "dllSha256": "FF6CF8DCFAFA01ADEAC319B7DCAB9EC99667A37529DECA8A53C9C7FD39398D24"
+      "dllSha256": "FF6CF8DCFAFA01ADEAC319B7DCAB9EC99667A37529DECA8A53C9C7FD39398D24",
+      "sourceCommit": "00096011a00ba23bb57d876812c9c96cce39c1aa"
     }
   },
   "includes": "Project runtime source for this package and shared contract definitions where applicable.",
   "excludes": "Game assemblies, mod assets, private build inputs, installable artifacts and QA fixtures.",
   "reproduciblePackageFromThisCheckout": false,
   "productionRelease": false,
-  "validation": "Seven integrated Windows runtime checks passed; independent visual acceptance pending."
+  "validation": "Exact Windows dual-Iso pair verified ordinary pickup and drop, plus immediate release on paused cancellation on the first draw. This narrow update does not resolve long-save timing or authorize production release."
 }
