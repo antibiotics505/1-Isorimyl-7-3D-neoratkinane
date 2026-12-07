@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using IsoRim;
 using UnityEngine;
 using Verse;
@@ -19,6 +20,9 @@ static class ElasticMotion52 {
  static readonly int toRootId=Shader.PropertyToID("_ElasticToRoot52"),fromRootId=Shader.PropertyToID("_ElasticFromRoot52");
  static readonly Dictionary<(Mesh,bool),Vector4> partKinds=new();
  static bool child57;static Matrix4x4 bodyInverse;static Vector4 value;static Pawn current;
+ // Consecutive material slots and outlines often submit the identical transform.
+ static bool hasDrawTransform;
+ static Matrix4x4 lastMatrix,lastToRoot,lastFromRoot;
  public static int Draws;public static double UpdateMs;public static long UpdateBytes;public static float RenderedYaw;
  public static float PoseHeight,PoseLeanX,PoseLeanZ;
  public static ElasticSignal52 Signal(Pawn p)=>states.GetOrCreateValue(p).Signal;
@@ -27,9 +31,12 @@ static class ElasticMotion52 {
  // not squash timing. One integration per animation system, never per clip.
  public static void SubmitPose(Pawn p,Vector3 localOffset,bool grounded){var s=states.GetOrCreateValue(p);s.Pose=localOffset;s.Grounded=grounded;s.PoseTime=BodyPartMotion.Clock;}
  public static void Begin(FigureFrame f){
-  current=f.Pawn;child57=ChildBody57.IsChild(f.Pawn);RenderedYaw=f.Yaw;value=Vector4.zero;if(!Enabled||Suppressed||BabyBody58.IsBaby(f.Pawn))return;
+  current=f.Pawn;child57=ChildBody57.IsChild(f.Pawn);RenderedYaw=f.Yaw;value=Vector4.zero;
+  if(!Enabled||Suppressed||BabyBody58.IsBaby(f.Pawn)){hasDrawTransform=false;return;}
   long stamp=System.Diagnostics.Stopwatch.GetTimestamp(),bytes=GC.GetAllocatedBytesForCurrentThread();
-  var root=BodyProfile53.Root(f);bodyInverse=(child57?ChildBody57.ElasticSpace:Matrix4x4.identity)*root.inverse;var s=states.GetOrCreateValue(f.Pawn);float clock=BodyPartMotion.Clock;
+  var root=BodyProfile53.Root(f);bodyInverse=(child57?ChildBody57.ElasticSpace:Matrix4x4.identity)*root.inverse;
+  hasDrawTransform=false;
+  var s=states.GetOrCreateValue(f.Pawn);float clock=BodyPartMotion.Clock;
   var position=f.Pawn.DrawPos;bool submitted=MathF.Abs(s.PoseTime-clock)<.01f;
   // API33 FigureHooks.Raise: drawn Y = physical Y / HeightSquash.
   // Undo that projection BEFORE measuring the body's up vector and origin.
@@ -73,20 +80,31 @@ static class ElasticMotion52 {
  public static Vector4 Current=>value;
  internal static void ForgetMesh(Mesh mesh){partKinds.Remove((mesh,false));partKinds.Remove((mesh,true));}
  internal static bool UsesBodyWarp(Mesh mesh)=>FigureElasticPose52.Mode(mesh.name)==0;
+ static bool SameMatrix(ref Matrix4x4 a,ref Matrix4x4 b){
+  var lhs=MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref a,1));
+  var rhs=MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref b,1));
+  return lhs.SequenceEqual(rhs);
+ }
  public static void Draw(Mesh mesh,Matrix4x4 matrix,Material mat,int layer,Camera camera=null,int submesh=0,MaterialPropertyBlock properties=null){
   if(!Enabled||Bypass||current!=null&&BabyBody58.IsBaby(current)){var zeroBlock=properties??empty;zeroBlock.SetVector("_Elastic52",FaceSelfShadowOwners.Pack(Vector4.zero));Graphics.DrawMesh(mesh,matrix,mat,layer,camera,submesh,zeroBlock);return;}
   var block=properties??empty;
-  var pre=bodyInverse*matrix;
+  // Compare every input bit, including subpixel motion and signed zero.
+  if(!hasDrawTransform||!SameMatrix(ref matrix,ref lastMatrix)){
+   var toRoot=bodyInverse*matrix;
+   var inverse=toRoot.inverse;
+   lastMatrix=matrix;lastToRoot=toRoot;lastFromRoot=inverse;
+   hasDrawTransform=true;
+  }
+  var pre=lastToRoot;var fromRoot=lastFromRoot;
   if(!partKinds.TryGetValue((mesh,child57),out var kind)){
    var bounds=mesh.bounds;
    kind=FigureElasticPose52.PartKind(pre,FigureElasticPose52.Mode(mesh.name),bounds.min.y,bounds.size.y,child57);
    partKinds.Add((mesh,child57),kind);
-   if(GenCommandLine.CommandLineArgPassed("ratkinelasticdiagnostic52"))Log.Message($"[Elastic52 matrix] {mesh.name}: {pre}; inverse {pre.inverse}");
+   if(GenCommandLine.CommandLineArgPassed("ratkinelasticdiagnostic52"))Log.Message($"[Elastic52 matrix] {mesh.name}: {pre}; inverse {fromRoot}");
   }
-  var pose=new FigureElasticPose52(pre,kind);
   block.SetVector("_Elastic52",FaceSelfShadowOwners.Pack(value));
-  block.SetMatrix(toRootId,pose.ToRoot);block.SetMatrix(fromRootId,pose.FromRoot);
-  block.SetVector("_ElasticPart52",pose.Kind);
+  block.SetMatrix(toRootId,pre);block.SetMatrix(fromRootId,fromRoot);
+  block.SetVector("_ElasticPart52",kind);
   Graphics.DrawMesh(mesh,matrix,mat,layer,camera,submesh,block);Draws++;
  }
 }
