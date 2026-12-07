@@ -25,7 +25,14 @@ static class EarSourceVisibility {
   return variant;
  }
  static string SourceDef(Nodes n,bool left)=>"Things/Ratkin/BodyAddon/"+(n.Variant=="Round"?"RK_Texture_Ear":"DummyEar")+(left?"Left":"Right");
- static string SourceGraphic(Nodes n,bool left)=>n.Variant=="Round"?SourceDef(n,left):"Things/Ratkin/BodyAddon/OARK_"+n.Variant+"RatkinEar"+(left?"Left":"Right");
+ static AlienPartGenerator.BodyAddon Match(IEnumerable<AlienPartGenerator.BodyAddon> defs,Nodes n,bool left){
+  string label=left?"left ear":"right ear";
+  if(n.Variant=="Round")return HarAnatomicalAddon.FindUnique(defs,"Ear",label,null,"OAGene_");
+  var semantic=HarAnatomicalAddon.FindUnique(defs,"Ear",label,"OAGene_"+n.Variant+"RatkinEar");
+  // Existing OA DummyEar declarations may switch their extended graphic by gene
+  // rather than declare a separate anatomical addon for each variant.
+  return semantic??(defs.Where(d=>d.path==SourceDef(n,left)).Distinct().Take(2).ToArray() is { Length: 1 } legacy?legacy[0]:null);
+ }
  public static object Diagnose(Pawn p){
   var tree=p.Drawer.renderer.renderTree;var found=new List<object>();
   void Visit(PawnRenderNode n){if(n==null)return;if(n is AlienPawnRenderNode_BodyAddon a)found.Add(new{a.props.addon.path,graphic=a.PrimaryGraphic?.path,staticVisible=a.props.addon.CanDrawAddonStatic(p),dynamicVisible=a.props.addon.CanDrawAddon(p)});if(n.children!=null)foreach(var c in n.children)Visit(c);}
@@ -47,9 +54,9 @@ static class EarSourceVisibility {
   if(node is AlienPawnRenderNode_BodyAddon addonNode){
    // Missing body parts deliberately have no graphic. Bind identity to the
    // source addon definition, then let CanDrawNow decide the current visibility.
-   string texture=addonNode.props.addon.path;
-   if(texture==SourceDef(result,true)){result.Left=path.ToArray();result.LeftDef=addonNode.props.addon;if(addonNode.PrimaryGraphic!=null&&addonNode.PrimaryGraphic.path!=SourceGraphic(result,true))result.SourceMismatch=true;}
-   if(texture==SourceDef(result,false)){result.Right=path.ToArray();result.RightDef=addonNode.props.addon;if(addonNode.PrimaryGraphic!=null&&addonNode.PrimaryGraphic.path!=SourceGraphic(result,false))result.SourceMismatch=true;}
+   var def=addonNode.props.addon;
+   if(ReferenceEquals(def,result.LeftDef)){if(result.Left!=null)result.SourceMismatch=true;else result.Left=path.ToArray();}
+   if(ReferenceEquals(def,result.RightDef)){if(result.Right!=null)result.SourceMismatch=true;else result.Right=path.ToArray();}
   }
   if(node.children!=null)foreach(var child in node.children)Walk(child,path,result);
   path.RemoveAt(path.Count-1);
@@ -87,10 +94,9 @@ static class EarSourceVisibility {
      // with a missing ear must work without first seeing its render node.
      var definitions=Utilities.UniversalBodyAddons.AsEnumerable();
      if(p.def is ThingDef_AlienRace race)definitions=race.alienRace.generalSettings.alienPartGenerator.bodyAddons.Concat(definitions);
-     foreach(var addon in definitions){
-      if(addon.path==SourceDef(n,true))n.LeftDef=addon;
-      if(addon.path==SourceDef(n,false))n.RightDef=addon;
-     }
+     var defs=definitions.ToArray();
+     n.LeftDef=Match(defs,n,true);
+     n.RightDef=Match(defs,n,false);
     }
     if(n.Root!=tree.rootNode){n.Root=tree.rootNode;n.Left=n.Right=null;Walk(n.Root,new List<PawnRenderNode>(),n);TreeBuilds++;}
     // HAR AlienComp.CompRenderNodes omits addons whose STATIC source condition

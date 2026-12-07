@@ -9,7 +9,7 @@ namespace RatkinFacePlaybackTest;
 // Tail-specific HAR source identity and live ancestor visibility. The body,
 // not the head, owns the attachment. No camera-facing or mech relocation.
 static class TailSourceVisibility {
- const string Source="Things/Ratkin/BodyAddon/RK_Texture_Tail";
+
  sealed class Nodes {public PawnRenderNode Root;public PawnRenderNode[] Path;public AlienPartGenerator.BodyAddon Def;public bool Mismatch;}
  static readonly ConditionalWeakTable<Pawn,Nodes> cache=new();
  static readonly string[] thin={"Thin"};
@@ -19,7 +19,7 @@ static class TailSourceVisibility {
  public static readonly Dictionary<int,State> Last=new();
  static void Walk(PawnRenderNode node,List<PawnRenderNode> path,Nodes n){
   if(node==null)return;path.Add(node);
-  if(node is AlienPawnRenderNode_BodyAddon a&&a.props.addon.path==Source){n.Path=path.ToArray();n.Def=a.props.addon;n.Mismatch=a.PrimaryGraphic!=null&&a.PrimaryGraphic.path!=Source;}
+  if(node is AlienPawnRenderNode_BodyAddon a&&ReferenceEquals(a.props.addon,n.Def)){if(n.Path!=null)n.Mismatch=true;else n.Path=path.ToArray();}
   if(node.children!=null)foreach(var child in node.children)Walk(child,path,n);path.RemoveAt(path.Count-1);
  }
  public static State Read(FigureFrame f){
@@ -33,9 +33,9 @@ static class TailSourceVisibility {
   if(n.Root!=tree.rootNode){
    n.Root=tree.rootNode;n.Path=null;n.Def=null;n.Mismatch=false;
    var defs=Utilities.UniversalBodyAddons.AsEnumerable();if(p.def is ThingDef_AlienRace race)defs=race.alienRace.generalSettings.alienPartGenerator.bodyAddons.Concat(defs);
-   n.Def=defs.FirstOrDefault(d=>d.path==Source);Walk(n.Root,new List<PawnRenderNode>(),n);
+   n.Def=HarAnatomicalAddon.FindUnique(defs,"RK_BodyPart_Tail","tail",null);Walk(n.Root,new List<PawnRenderNode>(),n);
   }
-  if(n.Def==null)return Finish(false,false,"unrecognized source graphic");
+  if(n.Def==null)return Finish(false,false,"missing or ambiguous HAR tail attachment");
   if(!n.Def.CanDrawAddonStatic(p))return Finish(true,false,"HAR static condition");
   if(n.Path==null)return Finish(false,false,"missing expected source node");
   var parms=PawnDrawParms.Default;parms.pawn=p;parms.dead=p.Dead;parms.posture=p.GetPosture();parms.bed=p.CurrentBed();parms.facing=p.Rotation;parms.flags=PawnRenderFlags.Clothes|PawnRenderFlags.Headgear;adjust(tree,ref parms);
