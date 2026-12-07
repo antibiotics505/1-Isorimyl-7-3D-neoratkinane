@@ -275,12 +275,13 @@ static class FaceLive47 {
   }
   var suffix=left?"_L":"_R";var fit=default(TerminalEyeAperture47.Fit);Part irisPart=null;
   if(s.valid&&s.lidStyle=="Normal"&&s.lidShape is ("normal" or "half" or "close")&&
+     (JellyEyes47.ExternalLidSurface||NormalBlinkLadder47.Transition(s))&&
      poses.TryGetValue(("Iris_Module"+suffix,"Base","normal"),out irisPart)&&
      poses.TryGetValue(("Lash_Upper"+suffix,"Normal","normal"),out var upperRest)&&
      poses.TryGetValue(("Lash_Upper"+suffix,"Normal","close"),out var upperClosed)&&
      poses.TryGetValue(("Lash_Upper"+suffix,"Normal",s.lidShape),out var upperCurrent)&&poses.TryGetValue(("Eye_Sclera"+suffix,"Normal","normal"),out var scleraRest)&&poses.TryGetValue(("Eye_Sclera"+suffix,"Normal","close"),out var scleraClosed)){
    if(JellyEyes47.ExternalLidSurface)fit=TerminalEyeAperture47.Resolve(upperRest,upperClosed,Resolve(upperCurrent,s),scleraRest,scleraClosed,left,-1f);
-   else if(NormalBlinkLadder47.Transition(s))fit=TerminalEyeAperture47.Resolve(upperRest,upperClosed,NormalBlinkLadder47.Surface("Lash_Upper"+suffix,s,upperCurrent),scleraRest,scleraClosed,left,s.lidStep/(float)NormalBlinkLadder47.Last);
+   else fit=TerminalEyeAperture47.Resolve(upperRest,upperClosed,NormalBlinkLadder47.Surface("Lash_Upper"+suffix,s,upperCurrent),scleraRest,scleraClosed,left,s.lidStep/(float)NormalBlinkLadder47.Last);
   }
   var priorPhase=left?s.aperturePhaseL:s.aperturePhaseR; if(left)s.aperturePhaseL=fit.Phase;else s.aperturePhaseR=fit.Phase;
   var irisBlock=left?s.left:s.right;
