@@ -116,10 +116,11 @@ public float SurfaceRadius(Vector3 p)=>CoveredRadius(surfaceRadius,p);
      values[(h+1)*A+a]<=.025f||values[(h+1)*A+b]<=.025f)return 0;
   return Sample(values,p);
  }
- static int AngleBin(Vector3 p){
+ static int AngleBin(Vector3 p)=>(int)AngleCoordinate(p)%A;
+ static float AngleCoordinate(Vector3 p){
   float angle=MathF.Atan2(p.x,p.z);
   if(angle<0)angle+=2*MathF.PI;
-  return (int)(angle*A/(2*MathF.PI))%A;
+  return angle*A/(2*MathF.PI);
  }
  internal bool TryTailExit(Vector3 root,out float exitY){
   exitY=UnderHemExit;
@@ -140,10 +141,23 @@ public float SurfaceRadius(Vector3 p)=>CoveredRadius(surfaceRadius,p);
   return true;
  }
 
- float Sample(float[] values,Vector3 p){
-  if(p.y<low-.008f||p.y>high+.008f)return 0;
-  float fy=Math.Clamp((p.y-low)/step,0,H-1.001f);int h=(int)fy;
-  float angle=MathF.Atan2(p.x,p.z);if(angle<0)angle+=2*MathF.PI;float fa=angle*A/(2*MathF.PI);int a=(int)fa%A,aa=(a+1)%A;
+ bool OutsideSampleHeight(float y)=>y<low-.008f||y>high+.008f;
+ float Sample(float[] values,Vector3 p)=>
+  OutsideSampleHeight(p.y)?0:SampleAtAngle(values,p.y,AngleCoordinate(p));
+ internal static float MaxRadius(GarmentEnvelope59[] layers,Vector3 p){
+  if(layers.Length==1)return Math.Max(0f,layers[0].Radius(p));
+  // Each layer has its own height range and radius table, but the ray is shared.
+  float angle=-1f,radius=0f;
+  foreach(var layer in layers){
+   if(layer.OutsideSampleHeight(p.y))continue;
+   if(angle<0)angle=AngleCoordinate(p);
+   radius=Math.Max(radius,layer.SampleAtAngle(layer.radius,p.y,angle));
+  }
+  return radius;
+ }
+ float SampleAtAngle(float[] values,float y,float fa){
+  float fy=Math.Clamp((y-low)/step,0,H-1.001f);int h=(int)fy;
+  int a=(int)fa%A,aa=(a+1)%A;
   float r0=Mathf.Lerp(values[h*A+a],values[h*A+aa],fa-a),r1=Mathf.Lerp(values[(h+1)*A+a],values[(h+1)*A+aa],fa-a);
   return Mathf.Lerp(r0,r1,fy-h);
  }
@@ -157,7 +171,6 @@ sealed class TailClearance59 {
  readonly Vector3[] desired=new Vector3[12],solved=new Vector3[12];readonly float[] length=new float[11];
  internal object ReviewPoints()=>new{desired=desired.Select(p=>new[]{p.x,p.y,p.z}).ToArray(),solved=solved.Select(p=>new[]{p.x,p.y,p.z}).ToArray(),length=(float[])length.Clone(),MaxPenetration,MaxLengthError,Contacts,Iterations};
  public float MaxPenetration,MaxLengthError;public int Contacts,Iterations;public static double Milliseconds;public static int Solves;public static long Allocated;
- static float Radius(GarmentEnvelope59[] envelopes,Vector3 p){float r=0;for(int i=0;i<envelopes.Length;i++)r=Math.Max(r,envelopes[i].Radius(p));return r;}
  public void Solve(GarmentEnvelope59[] envelopes,Matrix4x4[] world,Vector3 tip,float[] thickness,bool preserveLength=false){
   long started=System.Diagnostics.Stopwatch.GetTimestamp(),allocated=GC.GetAllocatedBytesForCurrentThread();
   for(int b=0;b<11;b++)desired[b]=world[b].MultiplyPoint3x4(Vector3.zero);
@@ -184,7 +197,7 @@ sealed class TailClearance59 {
   }
   RootCover=tightRoot?cover:null;
   if(tightRoot||rootBarrier!=null)fixedThrough=0;
-  bool hit=tightRoot||rootBarrier!=null;for(int b=firstFree;b<12;b++){float r=Radius(envelopes,desired[b]);if(r>0&&new Vector2(desired[b].x,desired[b].z).magnitude<r+.018f)hit=true;}if(!hit){Record(started,allocated);return;}
+  bool hit=tightRoot||rootBarrier!=null;for(int b=firstFree;b<12;b++){float r=GarmentEnvelope59.MaxRadius(envelopes,desired[b]);if(r>0&&new Vector2(desired[b].x,desired[b].z).magnitude<r+.018f)hit=true;}if(!hit){Record(started,allocated);return;}
   for(int iteration=0;iteration<18;iteration++){
    Iterations=iteration+1;
    for(int b=Math.Max(1,fixedThrough);b<11;b++)solved[b]=Vector3.Lerp(solved[b],(solved[b-1]+solved[b+1])*.5f,.16f);
@@ -216,11 +229,11 @@ sealed class TailClearance59 {
    if(a.sqrMagnitude>1e-10&&c.sqrMagnitude>1e-10){var q=Quaternion.FromToRotation(a,c);world[b]=Matrix4x4.Translate(solved[b])*Matrix4x4.Rotate(q)*Matrix4x4.Translate(-desired[b])*world[b];}
    MaxLengthError=Math.Max(MaxLengthError,Math.Abs(c.magnitude-length[b]));
   }
-  for(int b=firstFree;b<12;b++){float r=Radius(envelopes,solved[b]);if(r>0)MaxPenetration=Math.Max(MaxPenetration,r+.010f-new Vector2(solved[b].x,solved[b].z).magnitude);}
+  for(int b=firstFree;b<12;b++){float r=GarmentEnvelope59.MaxRadius(envelopes,solved[b]);if(r>0)MaxPenetration=Math.Max(MaxPenetration,r+.010f-new Vector2(solved[b].x,solved[b].z).magnitude);}
   Record(started,allocated);
  }
  static void Record(long started,long allocated){Solves++;Milliseconds+=(System.Diagnostics.Stopwatch.GetTimestamp()-started)*1000.0/System.Diagnostics.Stopwatch.Frequency;Allocated+=GC.GetAllocatedBytesForCurrentThread()-allocated;}
  void Distance(int b,bool forward){var delta=solved[b+1]-solved[b];float d=delta.magnitude;if(d<1e-7)return;if(forward)solved[b+1]=solved[b]+delta*(length[b]/d);else solved[b]=solved[b+1]-delta*(length[b]/d);}
  void ProjectInside(GarmentEnvelope59 cover,ref Vector3 point,float thickness){float r=cover.InsideRadius(point);if(r<=0)return;float d=new Vector2(point.x,point.z).magnitude,limit=r-thickness-.003f;if(d<=limit)return;float factor=limit/d;point.x*=factor;point.z*=factor;Contacts++;}
- void Project(GarmentEnvelope59[] envelopes,ref Vector3 point,float margin){float r=Radius(envelopes,point);if(r<=0)return;float d=MathF.Sqrt(point.x*point.x+point.z*point.z);if(d>=r+margin)return;float factor=(r+margin)/Math.Max(d,.0001f);point.x*=factor;point.z*=factor;Contacts++;}
+ void Project(GarmentEnvelope59[] envelopes,ref Vector3 point,float margin){float r=GarmentEnvelope59.MaxRadius(envelopes,point);if(r<=0)return;float d=MathF.Sqrt(point.x*point.x+point.z*point.z);if(d>=r+margin)return;float factor=(r+margin)/Math.Max(d,.0001f);point.x*=factor;point.z*=factor;Contacts++;}
 }
