@@ -17,7 +17,7 @@ public sealed partial class FitStore {
     }
     // Fixed-size entries. A partial last entry after interruption is never used.
     const int HintBytes=37;
-    IEnumerable<ContactAddress> Addresses(string names,long epoch){
+    IEnumerable<ContactAddress> Addresses(string names,long epoch,CancellationToken token=default){
         string path=HintPath(names);
         if(!File.Exists(path))yield break;
         using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
@@ -27,6 +27,7 @@ public sealed partial class FitStore {
         if(BinaryPrimitives.ReadInt64LittleEndian(header)!=epoch)yield break;
         byte[] row=new byte[HintBytes];
         while(file.Length-file.Position>=HintBytes){
+            token.ThrowIfCancellationRequested();
             file.ReadExactly(row);
             if(row[0]>1)continue;
             var address=new ContactAddress(Convert.ToHexString(row,5,32),BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(1,4)),row[0]==1);
@@ -40,7 +41,7 @@ public sealed partial class FitStore {
                 token.ThrowIfCancellationRequested();
                 if(CurrentEpoch()!=epoch)return false;
                 var wanted=new ContactAddress(key,count,lining);
-                if(Addresses(outfit.OrderedDefs,epoch).Contains(wanted))return true;
+                if(Addresses(outfit.OrderedDefs,epoch,token).Contains(wanted))return true;
                 string path=HintPath(outfit.OrderedDefs);
                 using var file=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.Read|FileShare.Delete);
                 Span<byte> header=stackalloc byte[8];
