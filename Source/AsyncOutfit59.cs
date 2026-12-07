@@ -15,6 +15,7 @@ namespace RatkinFacePlaybackTest;
 // - Throttles off-screen work whenever visible pawns are active
 static partial class Clothing59 {
     internal static long FinalDiskHits,SpaceSavingDiskHits,SpaceSavingSolves,WorkerMultiLayerSolves,ProvisionalBuilds,AsyncCommitsAccepted,StaleCommitsRejected,SharedOutfitHits,LiveFinalWrites,OrphanedJobsCancelled,OffscreenPreemptedForVisible,ProvisionalEnqueueDeferred;
+    internal static long FinalResidentHits;
 
     sealed record CompletedRow(
         string Def,string Variant,string FitBasisId,bool AutoFitSource,bool? CoveredTailRoot,
@@ -554,7 +555,7 @@ static partial class Clothing59 {
                 }
                 token.ThrowIfCancellationRequested();
                 if(saved!=null&&store.ContactGeneration==gen){
-                    return new DetachedOutfitOutcome(gen,saved,finalEpoch,null,null,null,true,false);
+                    return new DetachedOutfitOutcome(gen,saved,finalEpoch,null,null,null,AnyDiskHit:finalEpoch>=0,AnySolved:false);
                 }
 
                 // Offscreen cold miss under gameplay load: defer without burning CPU/GC allocations.
@@ -775,9 +776,10 @@ static partial class Clothing59 {
             job.FinalInstall=null;
             if(committed){
                 asyncKeyState.ClearKey(job.Key);
-                Interlocked.Increment(ref FinalDiskHits);
+                if(outcome.AnyDiskHit)Interlocked.Increment(ref FinalDiskHits);
+                else Interlocked.Increment(ref FinalResidentHits);
                 completed=CaptureCompletedOutfit(job.Key,job.Generation,job.Shape,bindSel.BodyAsset,
-                    tempItems,tempEnvelopes,restoredHands,"final-disk");
+                    tempItems,tempEnvelopes,restoredHands,outcome.AnyDiskHit?"final-disk":"final-resident");
                 RememberCompletedOutfit(completed);
             }else{
                 asyncKeyState.MarkTransientRetry(job.Key,Time.frameCount);
@@ -988,6 +990,7 @@ static partial class Clothing59 {
 
     internal static object ReviewSpaceSavingCounters()=>new{
         finalDiskHits=Interlocked.Read(ref FinalDiskHits),
+        finalResidentHits=Interlocked.Read(ref FinalResidentHits),
         finalWorkerReads=Interlocked.Read(ref FinalWorkerReads),
         finalDirectReads=Interlocked.Read(ref FinalDirectReads),
         liveFinalWrites=Interlocked.Read(ref LiveFinalWrites),
