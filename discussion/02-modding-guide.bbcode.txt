@@ -1,0 +1,70 @@
+[h1]Ratkin 3D 二次开发指南[/h1]
+
+本帖适合服装、头饰和武器兼容包作者。先用下面的纯数据例子核对加载顺序，再接入模型或代码。请在独立测试存档上复验。
+
+[h2]先跑通两个文件[/h2]
+
+在 RimWorld 的 Mods 目录创建一个独立 Mod。将下面两份文件放入对应子目录。这个示例不需要新模型、贴图或 DLL。
+
+[b]About/About.xml[/b]
+[code]
+<ModMetaData>
+  <name>Ratkin 3D 披肩显示示例</name>
+  <author>Example</author>
+  <packageId>example.ratkin3d.capedemo</packageId>
+  <supportedVersions><li>1.7</li></supportedVersions>
+  <modDependencies>
+    <li><packageId>rimmod.ratkinface.playbacktest</packageId><displayName>Ratkin 3D</displayName></li>
+  </modDependencies>
+  <loadAfter><li>rimmod.ratkinface.playbacktest</li></loadAfter>
+</ModMetaData>
+[/code]
+
+[b]ClothingAssets59/apparel-visual-rules.json[/b]
+[code]
+[
+  {
+    "defName": "RK_WorkerWear",
+    "hidesTags": ["cape"],
+    "priority": 100,
+    "reason": "工作服隐藏外搭披肩"
+  }
+]
+[/code]
+
+[olist]
+[*]不启用示例时，在 3D 视图让同一成年 Ratkin 同时穿工作服与披肩，确认披肩原本可见。
+[*]启用示例，放在 Ratkin 3D 之后并重启。载入同一测试存档，披肩应隐藏，装备栏仍保留两件衣物。
+[*]只脱工作服，披肩应重新出现。停用示例并重启，确认原显示恢复。若另一附属包也修改工作服，后加载的同 Def 显示规则会整条替换。
+[/olist]
+
+[h2]接入自己的内容[/h2]
+
+[list]
+[*][b]服装与头饰。[/b] 先核对游戏内真实 Def、原生穿戴条件、目标体型、模型坐标与尺度、材质槽和贴图路径，再在本包的 [b]ClothingAssets59/registry.json[/b] 登记。供普通衣物进入现有自动适配时，按指南填写 [b]baseModel[/b]、[b]type[/b]、[b]occupies[/b]；先复用已注册且区域、层级和互斥语义匹配的槽。只有现有槽不能表达可复验差异时才用 [b]slots.json[/b] 新建；不要一物一槽。多槽声明只证明占用登记，兜帽衫等仍要逐区域实机验收；没有证据不承诺自动适配。类型选择适配规则，槽位表达实际占用。显隐规则与互斥槽各自处理。
+[*][b]手持衣物与武器。[/b] 对已存在的 Def 和模型注册姿态、握点或装填回调。挂载时核已有槽 ID、挂载姿态、握点和对应动画阶段。先复用武器示例，再验证持握、收纳、装填和中断。已用未重编的旧插件实测持握回调；自己写的挂载规则、派发与绘制仍需单独验证。
+[*][b]设置与预览。[/b] 使用 [b]SettingsEntryRoute.TryOpen()[/b] 打开 Ratkin 3D 设置。附属 Mod 如需自己的预览，使用自有界面的 [b]BookView[/b] 与预览会话合同，分别核对显示、缩放、关闭与重开。示例已实测选中、绘制、隐藏与释放帧；你的预览仍需验证自己的缩放与重开。
+[*][b]实机复验。[/b] 对照启用前后的穿脱、读档、应保留的原版绘制和实际穿戴状态。声明支持哪个体型或动作，就在真实游戏里覆盖该范围。完整服装自动适配、第三方完整表情及完整双手动作的验收和开放状态见功能一览。
+[/list]
+
+[h2]构建、继续开发与兼容验证[/h2]
+
+[b]首发分包。[/b] Ratkin 依赖共用前置。引用以实际发行程序集为准，现有接口维持兼容；不要使用内部种族登记入口。
+
+[b]作者 DLL。[/b] 采用与目标游戏匹配的引用，从同一宿主取得游戏、Unity、IsoRim 和 Ratkin 3D 程序集。自己的包只交付自己的 DLL 与数据，并保持独立包 ID。可从仓库里的 WeaponPoseExample 工程改起。配置 [b]GameDir[/b]、[b]IsoRimDir[/b]、[b]RatkinAssemblyDir[/b] 后构建，引用使用 [b]Private=false[/b]，避免把依赖复制进附属包。
+
+[b]修改本体。[/b] 先定位负责该行为的模块，保留公开程序集身份、签名、默认值与回退。源码校验入口是 PolaroidRelease/PublicApi/Test-PublicApi.ps1。先检查目标包的 ABI，再用已经编译的旧作者示例复跑加载和回调。成员检查通过后仍须确认游戏内实际生效。
+
+[b]故障对照。[/b] 无 3D 时核实际 ThingDef、文件路径和槽位；错层时分开查原生穿戴许可、互斥与层级；持用和收纳双绘时核同一物件的实际阶段；预览回闪时核换页、关闭与重开。报告时附游戏构建、附属包版本与顺序、最小复现和实际画面。
+
+[h2]用 LLM 协助制作[/h2]
+
+把已对齐参考体的成品模型、目标版本和可读的作者工程交给 LLM。用同一份 Skill 接入装备器具、服装、饰品：先按模型的实际定位、覆盖、层级和共存需求查目标版已生效的槽位，再决定复用还是新建。作者无需预先选槽。如需调整既有装备的挂载、握持或装填，再提供要改的动作阶段和可复现的行为。
+
+[quote]用 Ratkin 3D 仓库的统一接入 Skill，为这件已对齐参考体的成品模型制作独立附属 Mod。先读取目标版实际槽位，根据模型定位和覆盖逐区说明复用或新建的依据，再写声明；保留既有回退，给出实机复验步骤。[/quote]
+
+[h2]完整资料[/h2]
+
+统一 Skill 位于 skills/ratkin-apparel-addon/SKILL.md，安装时复制整个目录（含 references），调用 $ratkin-apparel-addon。原有 $ratkin-equipment-addon 仍可使用。
+功能与 API 一览（发布时替换为一览帖链接）：{{FEATURE_OVERVIEW_DISCUSSION_URL}}
+[url=https://github.com/antibiotics505/1-Isorimyl-7-3D-neoratkinane]源码、设计、完整指南和可复用 Skills[/url]

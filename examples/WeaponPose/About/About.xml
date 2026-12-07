@@ -1,0 +1,14 @@
+<ModMetaData>
+  <name>Ratkin 3D Weapon Pose Example</name>
+  <author>Ratkin 3D examples</author>
+  <packageId>example.ratkin3d.weaponpose</packageId>
+  <supportedVersions><li>1.7</li></supportedVersions>
+  <modDependencies>
+    <li><packageId>peren.isorim17</packageId><displayName>IsoRim Waylith</displayName></li>
+    <li><packageId>rimmod.ratkinface.playbacktest</packageId><displayName>Ratkin 3D</displayName></li>
+  </modDependencies>
+  <loadAfter>
+    <li>peren.isorim17</li>
+    <li>rimmod.ratkinface.playbacktest</li>
+  </loadAfter>
+</ModMetaData>
