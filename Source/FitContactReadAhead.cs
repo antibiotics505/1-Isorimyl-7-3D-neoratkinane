@@ -157,7 +157,8 @@ public sealed partial class FitStore {
         }
     }
     ReadAhead? readAhead;
-    long residentReads;
+    long residentReads,contactGeneration;
+    internal long ContactGeneration=>Interlocked.Read(ref contactGeneration);
     internal long ResidentContactReads=>Interlocked.Read(ref residentReads);
     internal void StartContactReadAhead(long budget=96L*1024*1024,int maxRecords=8192,bool scan=true){
         var next=new ReadAhead(this,budget,maxRecords);
@@ -170,8 +171,12 @@ public sealed partial class FitStore {
         Volatile.Read(ref readAhead)?.Start(outfit.OrderedDefs);
     }
     internal void StopContactScan()=>Volatile.Read(ref readAhead)?.StopScan();
-    internal void StopContactReadAhead()=>Interlocked.Exchange(ref readAhead,null)?.Stop();
-    internal byte[]? ReadRuntimeContact(string key,int count,out long epoch,bool positionsOnly=false){
+    internal void StopContactReadAhead(){
+        Interlocked.Increment(ref contactGeneration);
+        Interlocked.Exchange(ref readAhead,null)?.Stop();
+        Interlocked.Exchange(ref recentBody,null);
+    }
+    internal byte[]? ReadResidentContact(string key,int count,out long epoch,bool positionsOnly=false){
         var active=Volatile.Read(ref readAhead);
         if(active!=null&&active.Ready.TryGetValue(new(key,count,positionsOnly),out var entry) &&
             ReferenceEquals(active,Volatile.Read(ref readAhead))){
@@ -179,6 +184,51 @@ public sealed partial class FitStore {
             Interlocked.Increment(ref residentReads);
             return entry.Bytes;
         }
-        return ReadContact(key,count,out epoch,positionsOnly);
+        epoch=-1;
+        return null;
     }
+    // Only last-chance drawing fills these eight slots (at most 16 MiB). Equal inputs on
+    // independent pawns can reuse the checked bytes without waiting on the background reader.
+    sealed record DrawBody(string Key,int Count,long Generation,byte[] Bytes);
+    DrawBody?[]? recentBody;
+    int drawSlot;
+    internal byte[]? RecentBodyAtDraw(string contact,string linedKey,int count,out bool lined){
+        lined=false;
+        var ring=Volatile.Read(ref recentBody);
+        if(ring==null)return null;
+        long generation=ContactGeneration;
+        for(int i=0;i<ring.Length;i++){
+            var hit=Volatile.Read(ref ring[i]);
+            if(hit==null||hit.Count!=count||hit.Generation!=generation)continue;
+            if(hit.Key!=contact&&hit.Key!=linedKey)continue;
+            if(ContactGeneration!=generation)return null;
+            lined=hit.Key==linedKey;
+            return hit.Bytes;
+        }
+        return null;
+    }
+    internal byte[]? ReadBodyAtDraw(string contact,string linedKey,int count,out bool lined){
+        lined=false;
+        long generation=ContactGeneration;
+        // A prior panel-only installation has no body file. Probe the owned paths first;
+        // only an actual file warrants the two epoch opens, decompression and digest check.
+        byte[]? ReadExisting(string key)=>File.Exists(ContactPath(key,false))?ReadContact(key,count,out _):null;
+        try{
+            var bytes=ReadExisting(contact);
+            if(bytes==null){lined=true;bytes=ReadExisting(linedKey);}
+            if(bytes==null||ContactGeneration!=generation)return null;
+            if(bytes.Length<=2*1024*1024){
+                var ring=Volatile.Read(ref recentBody);
+                if(ring==null){
+                    var initial=new DrawBody?[8];
+                    ring=Interlocked.CompareExchange(ref recentBody,initial,null)??initial;
+                }
+                int slot=Interlocked.Increment(ref drawSlot)&7;
+                Volatile.Write(ref ring[slot],new(lined?linedKey:contact,count,generation,bytes));
+            }
+            return bytes;
+        }catch(Exception e) when(StorageError(e)||e is InvalidDataException or OverflowException){return null;}
+    }
+    internal byte[]? ReadRuntimeContact(string key,int count,out long epoch,bool positionsOnly=false)=>
+        ReadResidentContact(key,count,out epoch,positionsOnly)??ReadContact(key,count,out epoch,positionsOnly);
 }

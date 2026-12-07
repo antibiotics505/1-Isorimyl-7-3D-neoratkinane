@@ -263,14 +263,14 @@ static partial class Clothing59 {
  static List<Apparel> SlotSurvivors(List<Apparel> inventory,IReadOnlyDictionary<Apparel,string> rejected)=>
   rejected.Count==0?inventory:inventory.Where(item=>!rejected.ContainsKey(item)).ToList();
  static void HintContactInventory(List<Apparel> survivors){
-  if(survivors.Count<2||!survivors.Any(IsWornAttachment))return;
+  if(!survivors.Any(a=>assets.ContainsKey(a.def.defName)))return;
   // The hint uses names across shapes. Actual geometry, mask and ordered supports still select the result.
   ClothingFitCache59.Store.HintContacts(ClothingCache.OutfitKey.Canonical("",survivors.Select(a=>a.def.defName)));
  }
  internal static void HintLoadedOutfit(Pawn pawn){
   if(!Enabled||!PlaybackMod.Enabled||pawn?.apparel==null||!BodyProfile53.IsRace(pawn.def))return;
   var worn=pawn.apparel.WornApparel;
-  if(worn.Count<2)return;
+  if(worn.Count==0)return;
   HintContactInventory(SlotSurvivors(worn,SharedApparel.ResolveSlots(pawn,worn)));
  }
  public static void PrepareChange(Pawn p,Apparel target,bool wear)=>PrepareChange(p,target,wear,null,false);
@@ -508,7 +508,21 @@ static partial class Clothing59 {
      var flexible=item.SurfaceDefinitions?.Select(surface=>OpaqueCloth(surface.material)&&surface.opacity==1).ToArray();
      if(flexible?.Any(canMove=>canMove)??(item.Asset.YieldingCloth||item.Asset.FitType=="cloth")){
       var source=item.Part;
-      var placed=CapeCollarCoverage59.FitBodySurface(source,body,flexible);
+      Part placed;
+      if(preparing!=null){
+       if(!CapeCollarCoverage59.TryReadyBodySurface(source,body,flexible,out placed)){
+        preparing.StageBody(source,body,flexible);
+        yield return null;
+        placed=preparing.InstallBody();
+       }
+      }else{
+       placed=CapeCollarCoverage59.FitWornBodySurface(source,body,flexible,lastChance:menu==null);
+       if(menu!=null&&CapeCollarCoverage59.BodySurfaceEligible(source,body,flexible)){
+        menu.StageBody(source,body,flexible,placed);
+        yield return null;
+        menu.FinishBody();
+       }
+      }
       if(!ReferenceEquals(source,placed)){
        item.Part=placed;
        envelopes[i]=TailEnvelope(placed,item.CoveredTailRoot,item.SurfaceDefinitions);

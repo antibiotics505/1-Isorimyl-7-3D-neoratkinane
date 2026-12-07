@@ -261,7 +261,11 @@ public sealed partial class FitStore {
             next=(BitConverter.ToInt64(nonce)&long.MaxValue) | (1L<<62);
         }while(next==previous);
         StopContactReadAhead();
-        Atomic(epochPath,f=>f.Write(Encoding.UTF8.GetBytes(next.ToString(CultureInfo.InvariantCulture))),token);
+        try {Atomic(epochPath,f=>f.Write(Encoding.UTF8.GetBytes(next.ToString(CultureInfo.InvariantCulture))),token);}
+        finally {
+            // A reader can start during marker replacement. Its completion cannot enter the next generation.
+            StopContactReadAhead();
+        }
         EpochCommits++;Interlocked.Exchange(ref pauseUntil,0);int count=0;
         int remaining=0;
         Exception? firstFailure=null;

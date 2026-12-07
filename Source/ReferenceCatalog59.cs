@@ -281,7 +281,7 @@ static partial class Clothing59 {
         internal void RejectAssembly(){HadRejectedAssembly=true;}
         internal WorkResult Previous {get;private set;}
         IEnumerator<FitInput> assembly;
-        Part outer,inner;
+        Part outer,inner,bodyOutput;
         bool[] mask;
         bool lining;
         public bool HasPendingContact=>outer!=null;
@@ -303,14 +303,23 @@ static partial class Clothing59 {
                 foreach(var request in Assemble(null,null,null,key.Shape,body,new Outfit(),this))yield return request;
             }
         }
+        internal void StageBody(Part garment,Part skin,bool[] slots,Part fitted){
+            outer=garment;inner=skin;mask=slots;bodyOutput=fitted;
+        }
+        internal void FinishBody(){
+            if(Previous.Install is not CapeCollarCoverage59.BodyRecordResult {Durable:true})
+                throw new IOException("No durable result for the requested body contact");
+            outer=inner=bodyOutput=null;mask=null;
+        }
         internal void Stage(Part strap,Part armor,bool[] slots){outer=strap;inner=armor;mask=slots;}
         internal void StageLining(Part source,Part fitted){outer=source;inner=fitted;mask=null;lining=true;}
         public WorkState SubscribeContact(Action<WorkResult> finish,out FitSubscription subscription){
-            var placed=outer;var support=inner;var flexible=mask;
+            var placed=outer;var support=inner;var flexible=mask;var bodyFit=bodyOutput;
             var disk=ClothingFitCache59.Store;
             bool settle=lining;
             var identity=StrapPreparation.InMemoryContactKey(placed,support,flexible);
-            return ClothingWarmMenu59.EnqueueWarmContact((settle?"lining/":"")+identity,()=>{
+            return ClothingWarmMenu59.EnqueueWarmContact((bodyFit!=null?"body/":settle?"lining/":"")+identity,()=>{
+                if(bodyFit!=null)return CapeCollarCoverage59.PrepareBodyRecord(placed,support,flexible,bodyFit,disk,key);
                 if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,disk,key);
                 var snapshot=CapeCollarCoverage59.CaptureStrapInput(placed,support,flexible);
                 return token=>CapeCollarCoverage59.ResolveStrap(snapshot,disk,token,key);
@@ -319,6 +328,8 @@ static partial class Clothing59 {
                     result=result with {State=ready.DiskHit?WorkState.Disk:WorkState.Solved};
                 if(result.Install is CapeCollarCoverage59.LiningResult {Durable:true} sheet)
                     result=result with {State=sheet.DiskHit?WorkState.Disk:WorkState.Solved};
+                if(result.Install is CapeCollarCoverage59.BodyRecordResult {Durable:true} body)
+                    result=result with {State=body.DiskHit?WorkState.Disk:WorkState.Solved};
                 finish(result);
             },out subscription);
         }

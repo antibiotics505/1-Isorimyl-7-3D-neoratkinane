@@ -24,9 +24,10 @@ static partial class Clothing59 {
   FitInput panel;
   Part outer,inner;
   bool[] mask;
-  bool lining,stopped;
+  bool lining,body,stopped;
   int eligibleFrame;
   FitSubscription subscription;
+  WorkResult missingBody;
   internal WorkResult Previous {get;private set;}
   bool CurrentWear=>!stopped&&!driver.ended&&ReferenceEquals(Current.Game,game)&&
    ReferenceEquals(driver.pawn.Map,map)&&ReferenceEquals(driver.pawn.jobs?.curDriver,driver)&&
@@ -43,7 +44,7 @@ static partial class Clothing59 {
    if(subscription!=default)ClothingWarmMenu59.CancelRuntime(subscription);
    subscription=default;
    assembly?.Dispose();assembly=null;
-   panel=null;outer=inner=null;mask=null;Previous=default;
+   panel=null;outer=inner=null;mask=null;missingBody=Previous=default;
   }
 
   // All Wear jobs share a round-robin allowance. A single native capture or
@@ -76,7 +77,14 @@ static partial class Clothing59 {
     Previous=default;
    }
    if(panel==null&&outer==null)return;
-   var placed=outer;var support=inner;var flexible=mask;bool settle=lining;
+   var placed=outer;var support=inner;var flexible=mask;bool settle=lining;bool readBody=body;
+   var store=ClothingFitCache59.Store;
+   bool solveBody=readBody&&missingBody.Install is CapeCollarCoverage59.BodyReadResult {NeedsSolve:true} miss&&
+    miss.Generation==store.ContactGeneration;
+   if(solveBody&&CapeCollarCoverage59.TryReadyBodySurface(placed,support,flexible,out _)){
+    // A different Wear or the actual first draw completed the same part between the read and capture.
+    Previous=missingBody;missingBody=default;return;
+   }
    var bounds=placed==null?default:BoundsKey(placed);
    void Complete(WorkResult result){
     subscription=default;
@@ -85,15 +93,21 @@ static partial class Clothing59 {
      eligibleFrame=Time.frameCount+2;return;
     }
     if(panel==null&&result.Install==null){Stop();return;}
+    if(readBody&&!solveBody&&result.Install is CapeCollarCoverage59.BodyReadResult {NeedsSolve:true}){
+     missingBody=result;eligibleFrame=Time.frameCount+1;return;
+    }
     Previous=result;
     panel=null;
    }
    WorkState status;
    if(panel!=null)status=ClothingWarmMenu59.EnqueueRuntime(panel,Complete,out subscription);
    else{
-    string key=InMemoryContactKey(placed,support,flexible);
-    var store=ClothingFitCache59.Store;
-    status=ClothingWarmMenu59.EnqueueContact((settle?"lining/":"")+key,()=>{
+    string key=(readBody?CapeCollarCoverage59.BodyWorkKey(placed,support,flexible):null)
+     ??InMemoryContactKey(placed,support,flexible);
+    string stage=solveBody?"body-solve/":readBody?"body-read/":settle?"lining/":"";
+    status=ClothingWarmMenu59.EnqueueContact(stage+key,()=>{
+     if(solveBody)return CapeCollarCoverage59.PrepareBodySolve(placed,support,flexible,store);
+     if(readBody)return CapeCollarCoverage59.PrepareBodyRead(placed,support,flexible,store);
      if(settle)return CapeCollarCoverage59.PrepareStrapLining(placed,support,store,useResident:true);
      var input=CapeCollarCoverage59.CaptureStrapInput(placed,support,flexible);
      return token=>CapeCollarCoverage59.ResolveWearStrap(input,store,token);
@@ -102,6 +116,12 @@ static partial class Clothing59 {
    if(status!=WorkState.Queued)eligibleFrame=Time.frameCount+2;
   }
 
+  internal void StageBody(Part garment,Part skin,bool[] slots){outer=garment;inner=skin;mask=slots;body=true;missingBody=default;}
+  internal Part InstallBody(){
+   var result=CapeCollarCoverage59.InstallBodyRead(outer,inner,mask,(CapeCollarCoverage59.BodyReadResult)Previous.Install);
+   outer=inner=null;mask=null;body=false;missingBody=default;
+   return result;
+  }
   internal void Stage(Part placed,Part armor,bool[] slots){outer=placed;inner=armor;mask=slots;lining=false;}
   internal void StageLining(Part source,Part fitted){outer=source;inner=fitted;mask=null;lining=true;}
   internal Part InstallContact(){
