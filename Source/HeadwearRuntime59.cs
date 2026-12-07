@@ -10,7 +10,7 @@ namespace RatkinFacePlaybackTest;
 // Bare source meshes remain immutable; removing/hiding the hat selects them.
 static partial class HeadwearRuntime59 {
  sealed class Drape {public string meshSHA256{get;set;}public float capHeight{get;set;}public float[][] positions{get;set;}public int[] edges{get;set;}public int[] triangles{get;set;}public int[] renderMap{get;set;}}
- sealed class Asset {public string RuleDigest;public HeadwearFit59 Fit;public Drape Drape;public N[] Rest;public Vector3? PinOffset;public Dictionary<string,Matrix4x4[]> Ears=new();}
+ sealed class Asset {public string RuleDigest;public HeadwearFit59 Fit;public Drape Drape;public N[] Rest;public Vector3? PinOffset;public float RimPinHeight;public Dictionary<string,Matrix4x4[]> Ears=new();}
  static readonly Dictionary<string,Asset> assets=new();
  static readonly Dictionary<(Asset,Mesh),Mesh> hairs=new();
  static readonly Dictionary<Mesh,float[]> bandOffsets=new();
@@ -78,6 +78,7 @@ static partial class HeadwearRuntime59 {
   var drape=fit.drapeFile==null?null:JsonSerializer.Deserialize<Drape>(File.ReadAllText(Path.Combine(root,fit.drapeFile)));
   if(!sha.Equals(fit.meshSHA256,StringComparison.OrdinalIgnoreCase)||drape!=null&&(!sha.Equals(drape.meshSHA256,StringComparison.OrdinalIgnoreCase)||drape.positions.Any(v=>v.Length!=3||v.Any(x=>!float.IsFinite(x)))||drape.renderMap.Any(i=>i<0||i>=drape.positions.Length)||drape.triangles.Length%3!=0||drape.edges.Length%2!=0))throw new Exception("Stale headwear mesh/drape "+def);
   var a=new Asset{RuleDigest=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {fit,drape}))),Fit=fit,Drape=drape,Rest=drape?.positions.Select(v=>new N(v[0],v[1],v[2])).ToArray()};
+  if(fit.hairRim!=null)a.RimPinHeight=fit.hairRim.Min(row=>row[0])*.46f-.013f;
   if(fit.scalpPin!=null){
    if(fit.adaptBand||fit.rigidHelmet||fit.hairRim!=null||fit.crownRadius>0||
       fit.maxHiddenMove!=0||drape!=null||fit.earPoses.Count!=0)
@@ -153,7 +154,7 @@ static partial class HeadwearRuntime59 {
   if(activePawn!=pawn||!KeepHair||active==null||active.PinOffset.HasValue)return float.PositiveInfinity;
   if(active.Drape!=null)return active.Drape.capHeight-.018f;
   var fit=active.Fit;
-  if(fit.hairRim!=null)return fit.hairRim.Min(row=>row[0])*.46f-.013f;
+  if(fit.hairRim!=null)return active.RimPinHeight;
   if(fit.adaptBand)return fit.bandHeight*.46f-.025f;
   return float.PositiveInfinity;
  }
