@@ -936,6 +936,8 @@ static partial class Clothing59 {
         if(!waiter.PawnRef.TryGetTarget(out pawn)||pawn==null||pawn.Destroyed||!pawn.Spawned||pawn.apparel==null)return false;
         if(!outfits.TryGetValue(pawn,out state))return false;
         if(state.CombinationRevision!=waiter.CombinationRevision||state.ProvisionalKey!=expectedKey)return false;
+        // A commit stamps the current hair. Let the next outfit refresh observe a pending hair change.
+        if(state.Hair!=pawn.story?.hairDef?.defName)return false;
         if(BodyProfile53.Read(pawn).Shape!=waiter.Shape||!ReferenceEquals(CurrentOutfitBody(pawn),waiter.BaseBody))return false;
         var vis=ApparelVisibility59.Get(pawn).Visible;
         if(vis.Count!=waiter.VisibleApparel.Length)return false;
