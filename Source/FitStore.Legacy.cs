@@ -116,18 +116,27 @@ public sealed partial class FitStore {
         FitCacheStorageV1.NoLink(path);
         return path;
     }
+    sealed class UnknownLegacyEpoch(Exception? cause=null):IOException("Cannot verify legacy fit generation",cause);
     long LegacyEpoch(){
         var path=Path.Combine(legacyRoot,"epoch");
-        if(Linked(path))return -1;
-        if(!File.Exists(path))return 0;
-        if(new FileInfo(path).Length<=32&&long.TryParse(File.ReadAllText(path),NumberStyles.Integer,
-            CultureInfo.InvariantCulture,out var value)&&value>=0)return value;
-        return -1; // An unreadable generation may never authorize a hit.
+        try{
+            FileAttributes attributes;
+            try{attributes=File.GetAttributes(path);}
+            catch(FileNotFoundException){return 0;} // V1 genesis has no epoch file.
+            if((attributes&(FileAttributes.ReparsePoint|FileAttributes.Directory|FileAttributes.Device))==0&&
+                new FileInfo(path).Length is >0 and <=32&&long.TryParse(File.ReadAllText(path),NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,out var value)&&value>=0)return value;
+        }catch(Exception e) when(StorageError(e)){throw new UnknownLegacyEpoch(e);}
+        // Only a durable V2 clear authorizes retiring all V1 generations.
+        throw new UnknownLegacyEpoch();
     }
 
     // Synchronous public receipt/history APIs finish the import. Startup uses the
     // same restartable work units and yields between them.
-    internal void MigrateLegacy()=>MigrateLegacy(CancellationToken.None);
+    internal void MigrateLegacy(){
+        try{MigrateLegacy(CancellationToken.None);}
+        catch(UnknownLegacyEpoch){Interlocked.Increment(ref Failures);} // Committed V2 receipts remain available.
+    }
     void MigrateLegacy(CancellationToken token){foreach(var _ in ImportGroups(token)){}}
 
     sealed class Errors {
@@ -168,9 +177,11 @@ public sealed partial class FitStore {
                 if(OwnLegacyName(Path.GetFileNameWithoutExtension(file))&&!Linked(file))
                     throw new IOException("Legacy fit migration requires another pass");
             }
+            bool importHints=database.Epoch==0;
+            if(importHints)LegacyEpoch(); // Also guard stores containing metadata only.
             string seen=Path.Combine(legacyRoot,"seen.json");
             if(!Linked(seen)&&File.Exists(seen)){
-                if(database.Epoch==0&&LegacyEpoch()>=0&&new FileInfo(seen).Length<=64*1024){
+                if(importHints&&new FileInfo(seen).Length<=64*1024){
                     var history=HistoryMerge(DecodeRecent(File.ReadAllBytes(seen)));
                     if(history!=null){
                         try{database.MergeRecent(history,0,token);}
@@ -296,7 +307,8 @@ public sealed partial class FitStore {
         if(legacyRetired||!LegacyExists()||database.Epoch!=0)return [];
         var hints=LegacyLock(()=>{
             var path=LegacyFile("seen.json");
-            if(LegacyEpoch()<0||!File.Exists(path)||new FileInfo(path).Length>64*1024)return Array.Empty<OutfitKey>();
+            LegacyEpoch();
+            if(!File.Exists(path)||new FileInfo(path).Length>64*1024)return Array.Empty<OutfitKey>();
             return DecodeRecent(File.ReadAllBytes(path)).Take(64).ToArray();
         });
         return database.Epoch==0?hints:[];
