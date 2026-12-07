@@ -39,7 +39,7 @@ static partial class Clothing59 {
             if(item.Part?.mesh==null||item.Part.anchor!="body"||item.Asset.Mount!=null)return false;
             var original=outfit.BaseBody;
             if(original?.mesh==null)return false;
-            WornBody=original.mesh.name.StartsWith("Body53_")?ResolvedBody(outfit,original,out _):original;
+            WornBody=original.mesh.name.StartsWith("Body53_")?ResolvedBody(outfit,original):original;
             return WornBody?.mesh!=null;
         }
         internal void Draw(float unitsPerPixel,Color? sample=null){

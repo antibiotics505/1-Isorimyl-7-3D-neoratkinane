@@ -42,6 +42,13 @@ sealed class Part {
   mesh.RecalculateBounds();anchor=info.anchor;
   Name=info.name;CachedBounds=mesh.bounds;CachedUv=uv;CachedDetailUv=ink;CachedNativeIndices=triangles;
  }
+ // The pose owns its mutable streams. Its authored rest geometry is shared with the loaded body.
+ internal Part(Part rest,string name){
+  module=rest.module;anchor=rest.anchor;Name=name;basis=rest.basis;normals=rest.normals;
+  points=new Vector3[basis.Length];currentNormals=new Vector3[normals.Length];
+  materialIds=rest.materialIds;triangles=rest.triangles;CachedNativeIndices=triangles;
+  CachedUv=rest.CachedUv;CachedDetailUv=rest.CachedDetailUv;CachedBounds=rest.CachedBounds;
+ }
  public Part(Part source,Vector3[] fitted,Vector3[] fittedNormals,string name)
   :this(source,fitted,fittedNormals,name,source.CachedUv??source.mesh.uv,source.CachedDetailUv??source.mesh.uv2,source.triangles){}
  internal Part(Part source,Vector3[] fitted,Vector3[] fittedNormals,string name,Vector2[] uv,Vector2[] detailUv,int[][] topology)
@@ -129,9 +136,18 @@ sealed class Part {
   int beforeRestore=mesh.subMeshCount;
   for(int s=1;s<triangles.Length;s++)mesh.SetTriangles(triangles[s],s,false);
   mesh.RecalculateBounds();
+  CheckPartitions(beforeRestore);
+ }
+ internal void CheckPartitions(int? beforeRestore=null){
   if(mesh.subMeshCount!=triangles.Length)throw new Exception("Material partitions lost: "+mesh.name);
   for(int s=0;s<triangles.Length;s++)if(mesh.GetIndexCount(s)!=triangles[s].Length)throw new Exception("Index range changed: "+mesh.name);
-  if(triangles.Length>1){PlaybackMod.PartitionChecks++;PlaybackMod.PartitionEvidence[mesh.name]=$"after vertex upload: {beforeRestore}; restored: {mesh.subMeshCount}; index counts: {string.Join(",",triangles.Select(t=>t.Length))}";}
+  if(triangles.Length>1){
+   PlaybackMod.PartitionChecks++;
+   var counts=string.Join(",",triangles.Select(t=>t.Length));
+   PlaybackMod.PartitionEvidence[mesh.name]=beforeRestore is int previousCount
+    ?$"after vertex upload: {previousCount}; restored: {mesh.subMeshCount}; index counts: {counts}"
+    :$"installed partitions: {mesh.subMeshCount}; index counts: {counts}";
+  }
  }
 }
 

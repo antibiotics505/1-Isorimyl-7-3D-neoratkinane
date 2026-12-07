@@ -20,7 +20,7 @@ static partial class Clothing59 {
  public sealed class FitBasisDefinition {internal bool ImportedLegacy; public string id{get;set;} public GarmentSurface59.Definition[] surfaces{get;set;} public string texture{get;set;} public bool? breastMotion{get;set;} public bool? coveredTailRoot{get;set;} public Dictionary<string,string> fits{get;set;} public Dictionary<string,string> downedFits{get;set;} public Dictionary<string,string> sourceHashes{get;set;}}
  public sealed class Definition {public string baseModel{get;set;} public string type{get;set;} public string[] occupies{get;set;} public string equipmentMount{get;set;} public bool foldedHands{get;set;} public string headwearFit{get;set;} public GarmentSurface59.Definition[] surfaces{get;set;} public string defName{get;set;} public string anchor{get;set;}="body"; public string material{get;set;} public string texture{get;set;} public Dictionary<string,string> textures{get;set;} public Dictionary<string,string> fits{get;set;} public Dictionary<string,string> downedFits{get;set;} public Dictionary<string,string> wornBodies{get;set;} public bool breastMotion{get;set;} public bool? coveredTailRoot{get;set;} public FitBasisDefinition[] fitBases{get;set;}}
  sealed class FitBasis {public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public string Id;public bool? CoveredTailRoot;public Material Surface;public Dictionary<string,Part> Fits=new();public Dictionary<string,GarmentEnvelope59> Envelopes=new();}
- sealed class Asset {public string FinalDefinition;public Part BaseModel;public string FitType;public string[] Occupies=Array.Empty<string>();public bool YieldingCloth;public HashSet<string> InvalidSurfaceShapes;public Dictionary<string,Asset> PriorFits;public EquipmentMount Mount;public bool FoldedHands;public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public bool? CoveredTailRoot;public Dictionary<string,Part> Fits=new(),WornBodies=new();public FitBasis[] FitBases=Array.Empty<FitBasis>();public Dictionary<string,GarmentEnvelope59> Envelopes=new();public Dictionary<string,Material> Surfaces=new(),BeforeSurfaces=new();public Dictionary<string,string> BodyFiles=new();public Material Surface,Outline;}
+ sealed class Asset {public string FinalDefinition;public Part BaseModel;public string FitType;public string[] Occupies=Array.Empty<string>();public bool YieldingCloth;public HashSet<string> InvalidSurfaceShapes;public Dictionary<string,Asset> PriorFits;public EquipmentMount Mount;public bool FoldedHands;public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public bool? CoveredTailRoot;public Dictionary<string,Part> Fits=new(),WornBodies=new();public FitBasis[] FitBases=Array.Empty<FitBasis>();public Dictionary<string,GarmentEnvelope59> Envelopes=new();public Dictionary<string,Material> Surfaces=new(),BeforeSurfaces=new();public Material Surface,Outline;}
  sealed class Item {public FinalSoftHair59 SoftHair;public Vector3[] MountPoints;public int AnimationFrame=-1;public HeldApparelPose AnimationPose;public VeilContact59.Motion VeilMotion;public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public Apparel Apparel;public ThingDef Definition;public double FitLayer;public Part Part,DrawnPart,CoveredDrawPart,PreContactPart,CrownRegion,ClosedStandingDrawPart,ClosedOtherPoseDrawPart;public Asset Asset;public Material Surface;public string Variant="base",FitBasisId="base";public bool AutoFitSource;public bool? CoveredTailRoot;public MaterialPropertyBlock Block=new(),Ink=new();public Color Colour;public bool Tinted;}
  sealed class Outfit {
   public Action PrivateFitChanged;
@@ -133,7 +133,7 @@ static partial class Clothing59 {
    if(d.wornBodies!=null)foreach(var (shape,fileName) in d.wornBodies){
     var body=ReadFit(root,fileName,"Body53_worn_"+d.defName+"_"+shape,"body",d.defName,shape);
     if(body==null){a.Fits.Remove(shape);continue;}
-    a.WornBodies.Add(shape,body);a.BodyFiles.Add(shape,Path.Combine(root,fileName));
+    a.WornBodies.Add(shape,body);
    }
    a.Surface=new Material(DefDatabase<ShaderDef>.GetNamed("RatkinPlaybackSolid").Shader){name=d.defName+" native cloth colour"};a.Surface.mainTexture=texture;a.Surface.SetFloat("_HasTexture",1);a.Surface.SetFloat("_Opacity",1);a.Surface.SetFloat("_RecolorKind",4);a.Surface.SetVector("_UvST",new Vector4(0,0,1,1));
    if(d.defName=="RK_WorkerWear")a.Surface.SetFloat("_RecolorKind",5);
@@ -1037,25 +1037,16 @@ static partial class Clothing59 {
  // performed per frame; removing the garment immediately returns the original.
  public static Part BodyFor(Pawn pawn,Part original){
   if(!Scoped(pawn)||pawn.apparel==null||!original.mesh.name.StartsWith("Body53_")||Fallback(pawn))return original;
-  var body=ResolvedBody(Get(pawn),original,out var assetFile);
-  if(assetFile!=null&&body.module==null){
+  var body=ResolvedBody(Get(pawn),original);
+  if(!ReferenceEquals(body,original)&&body.module==null){
    body.module=original.module;
-   NeckPose53.RegisterClothing(body,assetFile);
+   NeckPose53.RegisterClothing(body);
   }
   return body;
  }
- static Part ResolvedBody(Outfit outfit,Part original,out string assetFile){
-  assetFile=null;
-  if(outfit.Box!=null){
-   if(!compressed.TryGetValue(outfit.Shape,out var pressed))return original;
-   if(pressed.module==null)assetFile=Path.Combine(PlaybackMod.Pack.RootDir,"ClothingAssets59/Carton/carton-body-"+outfit.Shape+".bin");
-   return pressed;
-  }
-  if(outfit.WearingBodyAsset?.WornBodies.TryGetValue(outfit.Shape,out var body)==true){
-   if(body.module==null)assetFile=outfit.WearingBodyAsset.BodyFiles[outfit.Shape];
-   return body;
-  }
-  return original;
+ static Part ResolvedBody(Outfit outfit,Part original){
+  if(outfit.Box!=null)return compressed.GetValueOrDefault(outfit.Shape,original);
+  return outfit.WearingBodyAsset?.WornBodies.GetValueOrDefault(outfit.Shape)??original;
  }
  static Part DrawPosePart(Item item,bool lyingOrCrawling,bool tucked,bool authoredDownedBody){
   var selected=lyingOrCrawling?item.PreContactPart??item.Part:item.Part;
