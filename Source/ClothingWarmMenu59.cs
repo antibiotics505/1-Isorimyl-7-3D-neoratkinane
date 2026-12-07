@@ -35,7 +35,7 @@ internal static class ClothingWarmMenu59 {
     static readonly List<Garment> assets=new();
     static readonly Queue<OutfitKey> shortlist=new();
     static IClothingWarmPlan59? plan;
-    static string? waiting;
+    static FitSubscription? waiting;
     static WorkResult? previous;
     static bool warmActive;
     static float stopAt;
@@ -80,7 +80,6 @@ internal static class ClothingWarmMenu59 {
             stale.Observe(r,sig);
         }else check=null;
     }
-    static readonly Dictionary<string,List<Action<WorkResult>>> callbacks=new();
 
     static ClothingWarmMenu59() {
         var harmony=new Harmony("rimmod.ratkinface.clothingcache59");
@@ -123,7 +122,6 @@ internal static class ClothingWarmMenu59 {
         clearCancellation?.Cancel();
         StopWarm("");
         work?.SuspendAndCancel();
-        callbacks.Clear();
     }
     internal static void Bind(IClothingWarmCatalog59 liveCatalog,IFitKernel sharedKernel) {
         catalog=liveCatalog;
@@ -132,19 +130,15 @@ internal static class ClothingWarmMenu59 {
     }
     // Return a cheap status to the render owner. Do not use old temporary geometry
     // as a completed fit. Commit accepted geometry on the existing renderer path.
-    internal static WorkState EnqueueRuntime(FitInput input,Action<WorkResult> finish) {
+    internal static WorkState EnqueueRuntime(FitInput input,Action<WorkResult> finish)=>
+        EnqueueRuntime(input,finish,out _);
+    internal static WorkState EnqueueRuntime(FitInput input,Action<WorkResult> finish,out FitSubscription subscription) {
         SyncGame();
+        subscription=default;
         if(work==null||catalog?.Ready!=true||clearing!=null) return WorkState.Unready;
-        string key=input.Key;
-        if(callbacks.TryGetValue(key,out var listeners)) {
-            if(listeners.Count>=24)return WorkState.NoCapacity;
-            listeners.Add(finish);
-            return WorkState.Queued;
-        }
-        var status=work.Submit(input,false);
-        if(status==WorkState.Queued) callbacks.Add(key,new List<Action<WorkResult>>{finish});
-        return status;
+        return work.Subscribe(input,finish,out subscription);
     }
+    internal static bool CancelRuntime(FitSubscription subscription)=>work?.Unsubscribe(subscription)==true;
     internal static void RecordWorn(OutfitKey key) {
         store?.Remember(key);
     }
@@ -188,7 +182,6 @@ internal static class ClothingWarmMenu59 {
         StopWarm("Ratkin3D_FitCacheClearing".Translate());
         work?.SuspendAndCancel();
         AutomaticClothingFit59.ClearFittedParts();
-        callbacks.Clear();
         var local=store??=ClothingFitCache59.Store;
         clearCancellation=new CancellationTokenSource();
         var token=clearCancellation.Token;
@@ -253,11 +246,7 @@ internal static class ClothingWarmMenu59 {
         if(work==null||catalog?.Ready!=true) return;
         TickReceipts();
         if(warmActive && !AtMenu) EndMenuWork();
-        work.Pump((key,result)=>{
-            if(callbacks.Remove(key,out var listeners))
-                foreach(var callback in listeners)callback(result);
-            if(key==waiting){waiting=null;previous=result;}
-        });
+        work.Pump();
         if(!warmActive)return;
         if(!AtMenu||Time.realtimeSinceStartup>=stopAt){StopWarm("Ratkin3D_FitCacheCancelled".Translate());return;}
         if(scan!=null) {
@@ -301,7 +290,13 @@ internal static class ClothingWarmMenu59 {
         FitInput? input;
         try{input=plan.Next(previous);}catch(InvalidDataException){processed++;plan=null;previous=null;return;}
         if(input==null){processed++;if(previous!=null)succeeded++;plan=null;previous=null;return;}
-        if(work.Submit(input,true)==WorkState.Queued){waiting=input.Key;previous=null;}
+        FitSubscription subscription=default;
+        var status=work.Subscribe(input,true,result=>{
+            if(waiting!=subscription)return;
+            waiting=null;
+            previous=result;
+        },out subscription);
+        if(status==WorkState.Queued){waiting=subscription;previous=null;}
         else {processed++;plan=null;previous=null;}
     }
 }

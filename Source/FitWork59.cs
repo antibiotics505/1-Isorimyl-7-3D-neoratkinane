@@ -129,24 +129,38 @@ public interface IFitPrepareInstall {
     IFitInstallData PrepareInstall(FitInput input,FitOutput output,CancellationToken token);
 }
 public readonly record struct WorkResult(WorkState State, FitOutput? Output, IFitInstallData? Install=null);
+public readonly record struct FitSubscription(long ExecutionId,long SubscriptionId);
 public sealed class FitWork {
-    readonly int owner = Environment.CurrentManagedThreadId;
+    sealed record Listener(bool Warm,Action<WorkResult> Receive);
+    sealed class Execution(FitInput input,string key) {
+        // Handles must remain unique across Bind, even if a previous fit worker is still draining.
+        public readonly long Id=Interlocked.Increment(ref nextExecutionId);
+        public readonly FitInput Input=input;
+        public readonly string Key=key;
+        public readonly Dictionary<long,Listener> Listeners=new();
+        public long LastListenerId;
+        public bool LegacyWarm, LegacyRuntime, NotifyLegacy;
+        public bool HasRuntime => LegacyRuntime || Listeners.Values.Any(listener=>!listener.Warm);
+        public bool HasWarm => LegacyWarm || Listeners.Values.Any(listener=>listener.Warm);
+        public bool HasInterest => LegacyRuntime || LegacyWarm || Listeners.Count!=0;
+        public void DropWarm() {
+            LegacyWarm=false;
+            foreach(var id in Listeners.Where(row=>row.Value.Warm).Select(row=>row.Key).ToArray()) Listeners.Remove(id);
+        }
+    }
+    static long nextExecutionId;
+    readonly int owner=Environment.CurrentManagedThreadId;
     readonly FitStore store;
     readonly IFitKernel kernel;
-    readonly Queue<(FitInput Input,string Key)> runtime = new();
-    readonly Queue<(FitInput Input,string Key)> warm = new();
-    readonly HashSet<string> queued = new();
-    const int MaxQueued = 24;
+    readonly List<Execution> pending=new();
+    const int MaxQueued=24, MaxListeners=24;
     Task<(string Key,WorkResult Result)>? running;
+    Execution? active, delivering;
     CancellationTokenSource? activeCancellation;
-    long warmUntil;
-    long warmGeneration, activeWarmGeneration;
+    long warmUntil, warmGeneration, activeWarmGeneration;
     bool warming;
-    bool inWarmJob;
-    string? activeKey;
-    readonly HashSet<string> liveInterest=new();
-    internal bool DrainingPreviousWarm => running != null && inWarmJob && activeWarmGeneration != warmGeneration;
-    public int Remaining { get { OnOwner(); return warm.Count + (inWarmJob && !DrainingPreviousWarm ? 1:0); } }
+    internal bool DrainingPreviousWarm => active!=null && activeWarmGeneration!=0 && activeWarmGeneration!=warmGeneration;
+    public int Remaining { get { OnOwner(); return pending.Count(row=>row.HasWarm)+(active?.HasWarm==true?1:0); } }
     public int Completed { get; private set; }
     public int Successful { get; private set; }
     public bool Warming => warming;
@@ -159,68 +173,127 @@ public sealed class FitWork {
         Completed=Successful=0;
         warmUntil=Stopwatch.GetTimestamp()+(long)(Math.Clamp(time.TotalSeconds,0,30)*Stopwatch.Frequency);
     }
-    public WorkState Submit(FitInput input,bool warmingJob) {
+    public WorkState Submit(FitInput input,bool warmingJob) => Register(input,warmingJob,null,out _);
+    public WorkState Subscribe(FitInput input,Action<WorkResult> completed,out FitSubscription subscription) =>
+        Subscribe(input,false,completed,out subscription);
+    public WorkState Subscribe(FitInput input,bool warmingJob,Action<WorkResult> completed,out FitSubscription subscription) {
+        ArgumentNullException.ThrowIfNull(completed);
+        return Register(input,warmingJob,completed,out subscription);
+    }
+    WorkState Register(FitInput input,bool warmingJob,Action<WorkResult>? completed,out FitSubscription subscription) {
         OnOwner();
-        if (warmingJob && (!warming || Stopwatch.GetTimestamp() >= warmUntil)) return WorkState.Deadline;
-        if (warmingJob && DrainingPreviousWarm) return WorkState.NoCapacity;
+        subscription=default;
+        if(warmingJob && (!warming || Stopwatch.GetTimestamp()>=warmUntil)) return WorkState.Deadline;
+        if(warmingJob && DrainingPreviousWarm) return WorkState.NoCapacity;
         var key=input.Key;
-        if (queued.Contains(key)){if(!warmingJob)liveInterest.Add(key);return WorkState.Queued;}
-        if (queued.Count>=MaxQueued) return WorkState.NoCapacity;
-        queued.Add(key);
-        (warmingJob ? warm : runtime).Enqueue((input,key));
+        var execution=active?.Key==key && activeCancellation?.IsCancellationRequested==false
+            ? active : pending.Find(row=>row.Key==key);
+        if(execution==null){
+            // A cancelled but not yet collected task still uses the worker and one slot.
+            int used=pending.Count+(active==null?0:1);
+            if(used>=(warmingJob?MaxQueued-1:MaxQueued)) return WorkState.NoCapacity;
+            pending.Add(execution=new Execution(input,key));
+        }
+        // The existing per-key budget permits 24 runtime listeners independently of a menu wait.
+        if(completed!=null && execution.Listeners.Values.Count(listener=>listener.Warm==warmingJob)>=MaxListeners)
+            return WorkState.NoCapacity;
+        bool wasRuntime=execution.HasRuntime;
+        if(completed==null){
+            execution.NotifyLegacy=true;
+            if(warmingJob) execution.LegacyWarm=true; else execution.LegacyRuntime=true;
+        }else{
+            subscription=new(execution.Id,++execution.LastListenerId);
+            execution.Listeners.Add(subscription.SubscriptionId,new Listener(warmingJob,completed));
+        }
+        // Join the tail of the runtime FIFO at promotion, ahead of waiting menu-only work.
+        if(!warmingJob && !wasRuntime && pending.Remove(execution)) pending.Add(execution);
         return WorkState.Queued;
+    }
+    public bool Unsubscribe(FitSubscription subscription) {
+        OnOwner();
+        var execution=active?.Id==subscription.ExecutionId?active:
+            delivering?.Id==subscription.ExecutionId?delivering:pending.Find(row=>row.Id==subscription.ExecutionId);
+        if(execution==null || !execution.Listeners.Remove(subscription.SubscriptionId)) return false;
+        if(!execution.HasInterest){
+            if(execution==active) activeCancellation?.Cancel();
+            else pending.Remove(execution);
+        }
+        return true;
     }
     public void CancelWarm() {
         OnOwner();
         warming=false;
-        while (warm.TryDequeue(out var row)){
-            if(liveInterest.Contains(row.Key))runtime.Enqueue(row);else queued.Remove(row.Key);
+        foreach(var row in pending) row.DropWarm();
+        pending.RemoveAll(row=>!row.HasInterest);
+        delivering?.DropWarm();
+        if(active!=null){
+            active.DropWarm();
+            if(!active.HasInterest) activeCancellation?.Cancel();
         }
-        if (inWarmJob && activeKey!=null&&!liveInterest.Contains(activeKey)) activeCancellation?.Cancel();
     }
     public void SuspendAndCancel() {
         OnOwner();
-        CancelWarm();
-        while (runtime.TryDequeue(out var row)) queued.Remove(row.Key);
-        liveInterest.Clear();
-        activeCancellation?.Cancel();
+        warming=false;
+        pending.Clear();
+        delivering?.Listeners.Clear();
+        if(active!=null){
+            active.LegacyWarm=active.LegacyRuntime=false;
+            active.Listeners.Clear();
+            activeCancellation?.Cancel();
+        }
     }
     public int Clear() {
         SuspendAndCancel();
         return store.Clear();
     }
-    // Call once per UI/update frame. Never block waiting on worker; owner alone consumes results.
+    public void Pump() => Pump(static (_,_)=>{});
+    // One collection or one dispatch per owner frame. Typed subscriptions are delivered by instance.
     public void Pump(Action<string, WorkResult> completed) {
         OnOwner();
-        if (warming && Stopwatch.GetTimestamp()>=warmUntil) CancelWarm();
-        if (running != null) {
-            if (!running.IsCompleted) return;
-            var row=running.GetAwaiter().GetResult();
-            if (activeCancellation?.IsCancellationRequested==true) row=(row.Key,new(WorkState.Cancelled,null));
-            queued.Remove(row.Key);liveInterest.Remove(row.Key);activeKey=null;
-            if (inWarmJob && warming && !DrainingPreviousWarm) {
+        if(delivering!=null) return;
+        if(warming && Stopwatch.GetTimestamp()>=warmUntil) CancelWarm();
+        if(running!=null){
+            if(!running.IsCompleted) return;
+            var execution=active!;
+            var result=running.GetAwaiter().GetResult().Result;
+            if(activeCancellation!.IsCancellationRequested) result=new(WorkState.Cancelled,null);
+            if(warming && execution.HasWarm){
                 Completed++;
-                if (row.Result.State is WorkState.Disk or WorkState.Solved) Successful++;
+                if(result.State is WorkState.Disk or WorkState.Solved) Successful++;
             }
             running=null;
-            activeCancellation?.Dispose();
+            active=null;
+            activeCancellation.Dispose();
             activeCancellation=null;
-            inWarmJob=false;
-            completed(row.Key,row.Result);
-            return; // One collection or one dispatch per owner frame.
+            delivering=execution;
+            Exception? firstError=null;
+            try{
+                // The legacy callback has no execution id. Never send an obsolete key-only reply to a replacement.
+                if(execution.NotifyLegacy && !pending.Exists(next=>next.Key==execution.Key)){
+                    try{completed(execution.Key,result);}catch(Exception error){firstError=error;}
+                }
+                foreach(var id in execution.Listeners.Keys.ToArray()){
+                    if(!execution.Listeners.Remove(id,out var listener)) continue;
+                    try{listener.Receive(result);}catch(Exception error){firstError??=error;}
+                }
+            }finally{delivering=null;}
+            if(firstError!=null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstError).Throw();
+            return;
         }
-        inWarmJob=false;
-        if (!runtime.TryDequeue(out var next)) {
-            if (!warm.TryDequeue(out next)) return; // Menu may still be scanning or preparing its next layer.
-            inWarmJob=true;
-        }
-        activeWarmGeneration = inWarmJob ? warmGeneration : 0;
-        activeCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        if(pending.Count==0) return;
+        int nextIndex=pending.FindIndex(row=>row.HasRuntime);
+        if(nextIndex<0) nextIndex=0;
+        var next=pending[nextIndex];
+        pending.RemoveAt(nextIndex);
+        active=next;
+        activeWarmGeneration=next.HasWarm?warmGeneration:0;
+        activeCancellation=new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var token=activeCancellation.Token;
-        activeKey=next.Key;
         var workStore=store;
         var solver=kernel;
-        running=Task.Run(() => Execute(solver,workStore,next.Input,next.Key,token));
+        var input=next.Input;
+        var key=next.Key;
+        running=Task.Run(()=>Execute(solver,workStore,input,key,token));
     }
     static (string,WorkResult) Execute(IFitKernel solver, FitStore store,FitInput input,string key,CancellationToken token) {
         try {
