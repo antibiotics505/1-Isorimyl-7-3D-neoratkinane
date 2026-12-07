@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputPath>../Assemblies/</OutputPath><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp" HintPath="$(GameDir)/Assembly-CSharp.dll" Private="false"/>
+    <Reference Include="UnityStubs" HintPath="$(GameDir)/UnityStubs.dll" Private="false"/>
+    <Reference Include="IsoRim" HintPath="$(IsoRimDir)/IsoRim.dll" Private="false"/>
+    <Reference Include="RatkinFacePlaybackTest" HintPath="$(RatkinAssemblyDir)/RatkinFacePlaybackTest.dll" Private="false"/>
+  </ItemGroup>
+</Project>
