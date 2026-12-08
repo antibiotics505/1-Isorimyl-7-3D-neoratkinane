@@ -93,13 +93,34 @@ static class HeadwearRuntime59 {
  public static bool SupportsStyle(Pawn p,string def)=>!assets.TryGetValue(def,out var a)||
   ((a.Fit.rigidHelmet&&a.Fit.hairRim==null)||HairAssetCatalog.Selected(p)!=null)&&EarAssetCatalog.Requested&&(a.Ears.Count==0||a.Ears.ContainsKey(EarSourceVisibility.ExpectedVariant(p)));
  public static bool Supported(Pawn p,List<RimWorld.Apparel> worn)=>worn.All(a=>SupportsItem(p,a));
+ record struct HeadwearRank(int Layer,int Id,int Index):IComparable<HeadwearRank>{
+  public readonly int CompareTo(HeadwearRank other){
+   int layer=other.Layer.CompareTo(Layer);
+   if(layer!=0)return layer;
+   int id=Id.CompareTo(other.Id);
+   return id!=0?id:Index.CompareTo(other.Index);
+  }
+ }
  public static void Begin(FigureFrame f){
   activePawn=f.Pawn;active=null;activeShell=null;activeHead=null;activeShellSlots=0;activePlacement=Matrix4x4.identity;
   if(f.HeadHidden)return;
-  foreach(var item in Clothing59.RenderedApparel(f.Pawn)
+  var candidates=Clothing59.RenderedApparel(f.Pawn)
    .Where(item=>item.def.apparel.layers.Contains(RimWorld.ApparelLayerDefOf.Overhead)||
     item.def.apparel.bodyPartGroups.Any(group=>group==RimWorld.BodyPartGroupDefOf.UpperHead||group==RimWorld.BodyPartGroupDefOf.FullHead))
-   .OrderByDescending(item=>item.def.apparel.layers.Max(layer=>layer.drawOrder)).ThenBy(item=>item.thingIDNumber)){
+   .ToArray();
+  // Finish ranking before style or shell resolution can reenter or replace the outfit.
+  var keys=candidates.Length>1?new HeadwearRank[candidates.Length]:null;
+  for(int i=0;i<candidates.Length;i++){
+   var item=candidates[i];
+   int outermost=item.def.apparel.layers.Max(layer=>layer.drawOrder);
+   if(keys!=null)keys[i]=new(outermost,0,i);
+  }
+  if(keys!=null){
+   // As in ThenBy, read IDs after every layer key has been evaluated.
+   for(int i=0;i<candidates.Length;i++)keys[i].Id=candidates[i].thingIDNumber;
+   Array.Sort(keys,candidates);
+  }
+  foreach(var item in candidates){
    assets.TryGetValue(Clothing59.RenderedStyle(f.Pawn,item),out var profile);
    var shell=Clothing59.WornHeadwearPart(f.Pawn,item,profile?.Fit.rigidHelmet==true,out ulong slots);
    if(!f.HeadgearShown&&(shell?.anchor!="body"||!f.BodyShown||!BedRest.BodyUnderCover(f)))continue;
