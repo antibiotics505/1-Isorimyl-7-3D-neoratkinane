@@ -157,10 +157,21 @@ public static partial class EquipmentMountSlots59 {
   foreach(var offset in offsets){
    if(!Finite(offset)||Mathf.Abs(offset.x)>input.Travel.x||Mathf.Abs(offset.y)>input.Travel.y||
     Mathf.Abs(offset.z)>input.Travel.z)continue;
-   if(input.Item.Shape.Any(part=>input.Neighbours.Any(other=>Intersects(part,offset,other)))||!order(offset))continue;
+   if(input.Item.Shape.Any(part=>IntersectsAny(part,offset,input.Neighbours))||!order(offset))continue;
    placement=new(input.Item.Anchor with {Position=input.Item.Anchor.Position+offset},
     input.Item.Shape.Select(part=>new Bounds(part.center+offset,part.size)).ToArray());
    return true;
+  }
+  return false;
+ }
+
+ static bool IntersectsAny(Bounds part,Vector3 shift,IReadOnlyList<Bounds> neighbours){
+  // PlaceCompletedOutfit owns this list. Extensions may change it between parts or offsets.
+  if(neighbours.GetType()==typeof(List<Bounds>)){
+   foreach(var other in System.Runtime.InteropServices.CollectionsMarshal.AsSpan((List<Bounds>)neighbours))
+    if(Intersects(part,shift,other))return true;
+  }else{
+   foreach(var other in neighbours)if(Intersects(part,shift,other))return true;
   }
   return false;
  }
