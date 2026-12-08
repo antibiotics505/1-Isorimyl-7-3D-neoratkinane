@@ -98,7 +98,6 @@ static partial class Clothing59 {
   state.DrawItems=state.RejectedOriginals.Count==0?state.Items:state.Items.Concat(state.RejectedOriginals).ToArray();
   state.SkippedHead=selection.Worn.Any(a=>HeadCover(a)&&!state.Shown.Contains(a))&&!state.HasHeadgear;
   state.Style=state.Box?.StyleDef;state.PrintPath=state.Box?.WornGraphicPath;state.NativeBody=p.story?.bodyType;
-  state.Ear=EarSourceVisibility.Variant(p)??EarSourceVisibility.ExpectedVariant(p);
   state.Sway=new CartonSway();
   // The native map renderer owns the whole pawn until all visible replacements
   // are ready. The host does not compose its native card per garment.

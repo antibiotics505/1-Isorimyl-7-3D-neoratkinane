@@ -24,12 +24,13 @@ static partial class Clothing59 {
  sealed class Item {public int AnimationFrame=-1;public HeldApparelPose AnimationPose;public VeilContact59.Motion VeilMotion;public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public Apparel Apparel;public double FitLayer;public Part Part,DrawnPart,CoveredDrawPart,PreContactPart,CrownRegion,ClosedStandingDrawPart,ClosedOtherPoseDrawPart;public Asset Asset;public Material Surface;public string Variant="base",FitBasisId="base";public bool AutoFitSource;public bool? CoveredTailRoot;public MaterialPropertyBlock Block=new(),Ink=new();public Color Colour;public bool Tinted;}
  sealed class Outfit {
   public Action PrivateFitChanged;
+  public EarAdmission EarFit;
   public readonly Dictionary<Apparel,string> Replacements=new();
   public List<Apparel> Source,Shown=new();public Dictionary<Apparel,string> Omitted=new();public volatile NativeOutfit Native;
   public bool UseCartonForMissing,ShowOriginalOnFitRejection;public Apparel Box,FailedItem;public PrintArt Print;public CartonSway Sway;
   public readonly List<Item> RejectedOriginals=new();
   public Item[] DrawItems=Array.Empty<Item>();
-  public bool WaitingForFit;public int RetryAfter,OccupancyRevision;public long SlotWearRevision;public bool Fault,SkippedHead;public BodyTypeDef NativeBody;public Part BaseBody;public ThingStyleDef Style;public string PrintPath,Ear;public Item[] MountedItems=Array.Empty<Item>();public WornMount[] StowedMounts=Array.Empty<WornMount>();public Asset WearingBodyAsset;public HandPlacement.Result Hands;public string Shape,Hair;public int AgeYears;public Gender Gender;public bool HasHeadgear,AutoFailure;public Item[] Items=Array.Empty<Item>();public GarmentEnvelope59[] Envelopes=Array.Empty<GarmentEnvelope59>();}
+  public bool WaitingForFit;public int RetryAfter,OccupancyRevision;public long SlotWearRevision;public bool Fault,SkippedHead;public BodyTypeDef NativeBody;public Part BaseBody;public ThingStyleDef Style;public string PrintPath;public Item[] MountedItems=Array.Empty<Item>();public WornMount[] StowedMounts=Array.Empty<WornMount>();public Asset WearingBodyAsset;public HandPlacement.Result Hands;public string Shape,Hair;public int AgeYears;public Gender Gender;public bool HasHeadgear,AutoFailure;public Item[] Items=Array.Empty<Item>();public GarmentEnvelope59[] Envelopes=Array.Empty<GarmentEnvelope59>();}
  static readonly Dictionary<string,Asset> assets=new();
  internal static bool HasNativeDyeAsset(ThingDef def)=>def!=null&&(assets.ContainsKey(def.defName)||unavailableRegistrations.Contains(def.defName));
  static readonly HashSet<string> unavailableRegistrations=new();
@@ -65,6 +66,7 @@ static partial class Clothing59 {
  }
  public static void Init(Harmony h){
   if(!Enabled)return;
+  h.Patch(AccessTools.Method(typeof(Gene),nameof(Gene.OverrideBy)),postfix:new HarmonyMethod(typeof(Clothing59),nameof(GeneOverrideChanged)));
   LoadApparelSlots();
   // Asset-only addons use the same documented files in their own mod folder.
   // Active mod order determines overrides; the last valid entry wins.
@@ -243,18 +245,53 @@ static partial class Clothing59 {
   }
   return state;
  }
+ // Map and book outfits observe the same pawn events, but each owns its last admission.
+ sealed class EarChanges {public long Revision;}
+ sealed record EarAdmission(EarChanges Changes,long Revision,Pawn_GeneTracker Genes,string Model,string Variant){
+  public bool Current(Pawn p)=>Revision==Volatile.Read(ref Changes.Revision)&&ReferenceEquals(Genes,p.genes)&&Model==EarSourceVisibility.Variant(p);
+ }
+ static readonly ConditionalWeakTable<Pawn,EarChanges> earChanges=new();
+ internal static void EarInputsChanged(Pawn p){
+  if(p!=null&&earChanges.TryGetValue(p,out var changes))Interlocked.Increment(ref changes.Revision);
+ }
+ static void GeneOverrideChanged(Gene __instance)=>EarInputsChanged(__instance?.pawn);
+ static EarAdmission ObserveEarAdmission(Pawn p,Apparel[] worn,EarAdmission prior,bool rebuild,out bool changed){
+  changed=false;
+  if(!rebuild&&(prior==null||prior.Current(p)))return prior;
+  if(rebuild&&!worn.Any(a=>HeadwearRuntime59.UsesEarPoses(a.def.defName)))return null;
+  var changes=prior?.Changes??earChanges.GetOrCreateValue(p);
+  long revision=Volatile.Read(ref changes.Revision);
+  var genes=p.genes;
+  string model=EarSourceVisibility.Variant(p),variant=EarSourceVisibility.ExpectedVariant(p);
+  changed=!rebuild&&prior.Variant!=variant&&worn.Any(a=>HeadwearRuntime59.EarSupportChanged(a.def.defName,prior.Variant,variant));
+  return new(changes,revision,genes,model,variant);
+ }
  static bool RefreshOutfit(Pawn p,Outfit state,ApparelVisibility59.Selection selection){
   string shape=BodyProfile53.Read(p).Shape;
   var baseBody=CurrentOutfitBody(p);
-  if(state.WaitingForFit&&Time.frameCount>=state.RetryAfter||state.Source!=selection.Visible||shape!=state.Shape||state.Hair!=p.story?.hairDef?.defName||
+  var visible=selection.Visible;
+  bool rebuild=state.WaitingForFit&&Time.frameCount>=state.RetryAfter||state.Source!=visible||shape!=state.Shape||state.Hair!=p.story?.hairDef?.defName||
       state.AgeYears!=(p.ageTracker?.AgeBiologicalYears??0)||state.Gender!=p.gender||
      state.NativeBody!=p.story?.bodyType||state.OccupancyRevision!=EquipmentMountSlots59.OccupancyRevision||state.SlotWearRevision!=SharedApparel.WearRevision(p)||!ReferenceEquals(state.BaseBody,baseBody)||state.Fault!=MissingFixture||state.UseCartonForMissing!=UseCartonForMissing||
      state.ShowOriginalOnFitRejection!=ShowOriginalOnFitRejection||
-     state.Style!=state.Box?.StyleDef||state.PrintPath!=state.Box?.WornGraphicPath||
-     (state.HasHeadgear||state.SkippedHead)&&EarSourceVisibility.Variant(p) is { } ear&&state.Ear!=ear){
-   ResolveAppearance(p,selection,shape,baseBody,state);state.BaseBody=baseBody;state.OccupancyRevision=EquipmentMountSlots59.OccupancyRevision;state.SlotWearRevision=SharedApparel.WearRevision(p);
+     state.Style!=state.Box?.StyleDef||state.PrintPath!=state.Box?.WornGraphicPath;
+  var prior=state.EarFit;
+  var ear=ObserveEarAdmission(p,selection.Worn,prior,rebuild,out bool admissionChanged);
+  if(!rebuild&&ReferenceEquals(prior,ear))return false;
+  // A virtual gene getter can re-enter and publish a different selection.
+  if(ReferenceEquals(state.Source,selection.Visible)&&(!ReferenceEquals(visible,selection.Visible)||!ReferenceEquals(prior,state.EarFit)))return false;
+  if(rebuild||admissionChanged||state.Source!=selection.Visible){
+   try{
+    ResolveAppearance(p,selection,shape,baseBody,state);state.BaseBody=baseBody;state.OccupancyRevision=EquipmentMountSlots59.OccupancyRevision;state.SlotWearRevision=SharedApparel.WearRevision(p);
+   }catch when(ear!=null){state.Source=null;throw;}
+   if(ReferenceEquals(state.Source,selection.Visible)){
+    // A provider can change the selection or its inputs during resolution.
+    if(!ReferenceEquals(visible,state.Source)||ear!=null&&!ear.Current(p))state.Source=null;
+    else state.EarFit=ear;
+   }
    return true;
   }
+  state.EarFit=ear;
   return false;
  }
  // Prepare immutable fit results only; do not mutate the pawn's worn list or its

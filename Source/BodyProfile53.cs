@@ -23,7 +23,10 @@ static class BodyProfile53 {
  public static long Reads,Rebuilds,GeneVisits,Invalidations;
  public static int Generation;
  public static void Init(Harmony harmony){
-  if(!Requested)return;
+  if(!Requested){
+   if(Clothing59.Enabled)WatchAppearanceChanges(harmony);
+   return;
+  }
   // API64 retains age/HAR scale in FigureFrame.Body; gene/display scale remains ours.
   // Source and installed DLL audit: art/clothing-59/work/finish-existing/engine-api64/audit.json.
   SynchronizeNativeScaleCache(harmony);
@@ -41,6 +44,9 @@ static class BodyProfile53 {
   AddXeno("Ratkin_OA","oark.ratkinfaction.oberoniaaurea");
   var normal=DefDatabase<GeneDef>.GetNamed("RK_Gene_SmallBody");
   if(!scaleDefs.TryGetValue(normal,out float value)||Math.Abs(value-BaselineGeneScale)>1e-6)throw new InvalidDataException("Current Thin scale baseline changed");
+  WatchAppearanceChanges(harmony);
+ }
+ static void WatchAppearanceChanges(Harmony harmony){
   harmony.Patch(AccessTools.Method(typeof(Pawn_GeneTracker),"Notify_GenesChanged"),postfix:new HarmonyMethod(typeof(BodyProfile53),nameof(GenesChanged)));
   harmony.Patch(AccessTools.Method(typeof(PawnRenderTree),"SetDirty"),postfix:new HarmonyMethod(typeof(BodyProfile53),nameof(TreeDirty)));
   harmony.Patch(AccessTools.Method(typeof(PawnRenderer),"SetAllGraphicsDirty"),
@@ -78,8 +84,9 @@ static class BodyProfile53 {
   __state=graphicsDirtyCall=new GraphicsDirtyCall(___pawn,graphicsDirtyCall);
  }
  static void TreeDirty(PawnRenderTree __instance)=>InvalidateGraphics(__instance?.pawn);
- static void GraphicsDirty(GraphicsDirtyCall __state){
+ static void GraphicsDirty(GraphicsDirtyCall __state,Pawn ___pawn){
   if(__state!=null)InvalidateGraphics(__state.Pawn);
+  else Clothing59.EarInputsChanged(___pawn);
  }
  static Exception LeaveGraphicsDirty(GraphicsDirtyCall __state,Exception __exception){
   if(__state!=null)graphicsDirtyCall=__state.Parent;
@@ -96,6 +103,7 @@ static class BodyProfile53 {
   if(!invalidated)Invalidate(pawn);
  }
  public static void Invalidate(Pawn p){
+  Clothing59.EarInputsChanged(p);
   if(!Requested||p==null||!ReferenceEquals(p.def,race))return;
   if(cache.TryGetValue(p,out var e))e.Dirty=true;
   Invalidations++;Api.RefreshApparelDecals(p);

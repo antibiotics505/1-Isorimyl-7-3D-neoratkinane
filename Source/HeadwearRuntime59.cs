@@ -89,6 +89,9 @@ static class HeadwearRuntime59 {
   }
   assets[def]=a;
  }
+ internal static bool UsesEarPoses(string def)=>assets.TryGetValue(def,out var a)&&a.Ears.Count!=0&&EarAssetCatalog.Requested;
+ internal static bool EarSupportChanged(string def,string before,string after)=>
+  assets.TryGetValue(def,out var a)&&a.Ears.ContainsKey(before)!=a.Ears.ContainsKey(after);
  public static bool SupportsItem(Pawn p,RimWorld.Apparel item)=>SupportsStyle(p,item.def.defName);
  public static bool SupportsStyle(Pawn p,string def)=>!assets.TryGetValue(def,out var a)||
   ((a.Fit.rigidHelmet&&a.Fit.hairRim==null)||HairAssetCatalog.Selected(p)!=null)&&EarAssetCatalog.Requested&&(a.Ears.Count==0||a.Ears.ContainsKey(EarSourceVisibility.ExpectedVariant(p)));
