@@ -53,6 +53,7 @@ static partial class Clothing59 {
         completedOrder.Clear();
         foreach(var job in activeAsyncJobs.Values)job.Cancel();
         activeAsyncJobs.Clear();
+        mayHaveOffscreenWorkers=false;
         readyAsyncJobs.Clear();
         preparedKeysByPawn.Clear();
         asyncKeyState.Reset();
@@ -273,6 +274,7 @@ static partial class Clothing59 {
     }
 
     static readonly Dictionary<string,AsyncOutfitJob> activeAsyncJobs=new(StringComparer.Ordinal);
+    static bool mayHaveOffscreenWorkers;
     static readonly List<AsyncOutfitJob> readyAsyncJobs=new();
     internal static readonly AsyncKeyStateTracker asyncKeyState=new();
     static readonly FrameBurstBudget provisionalEnqueueBudget=new(maxPerFrame:2);
@@ -316,12 +318,17 @@ static partial class Clothing59 {
     // Prevent single-worker priority-inversion deadlock: if an offscreen job is occupying FitWork
     // and would pause under hasVisibleWork, cancel and defer it cleanly so the visible job runs immediately.
     static void PreemptOffscreenJobsForVisible(string excludeKey){
-        if(activeAsyncJobs.Count==0)return;
+        if(!mayHaveOffscreenWorkers)return;
         List<AsyncOutfitJob> toPreempt=null;
+        bool foundOffscreenWorker=false;
         foreach(var job in activeAsyncJobs.Values){
-            if(job.Key==excludeKey||job.Completed||job.Cancelled||job.WorkerVisible)continue;
-            (toPreempt??=new()).Add(job);
+            if(job.Completed||job.Cancelled||job.WorkerVisible)continue;
+            foundOffscreenWorker=true;
+            if(job.Key!=excludeKey)(toPreempt??=new()).Add(job);
         }
+        // Only a newly admitted offscreen job can make an empty search worth repeating.
+        // Keep the hint set during cancellation, including any synchronous reentry.
+        mayHaveOffscreenWorkers=foundOffscreenWorker;
         if(toPreempt==null)return;
         for(int i=0;i<toPreempt.Count;i++){
             var job=toPreempt[i];
@@ -532,6 +539,7 @@ static partial class Clothing59 {
         else job.Waiters.Add(new AsyncWaiter(p,state.CombinationRevision,worn.ToArray(),shape,baseBody,visible));
         if(visible)job.MarkWorkerVisible();
         activeAsyncJobs[finalKey]=job;
+        if(!visible)mayHaveOffscreenWorkers=true;
 
         var selectionBody=selection.Body;
         var bodyBounds=selectionBody.CachedBounds;
