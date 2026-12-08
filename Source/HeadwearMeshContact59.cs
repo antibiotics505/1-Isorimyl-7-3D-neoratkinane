@@ -218,12 +218,21 @@ sealed class HeadwearMeshContact59 {
     field[cell]=(entry.Sum+offset*w,entry.Weight+w);
    });
   }
-  var masters=field.ToDictionary(x=>x.Key,x=>x.Value.Sum/x.Value.Weight);
+  // Cell coordinates are fixed for the whole relaxation. Resolve them once,
+  // then update the same shared endpoints in the original edge order.
+  var ids=new Dictionary<(int,int,int),int>(field.Count);
+  var masters=new Vector3[field.Count];
+  foreach(var entry in field){
+   int id=ids.Count;
+   ids.Add(entry.Key,id);
+   masters[id]=entry.Value.Sum/entry.Value.Weight;
+  }
   var axes=new (int X,int Y,int Z)[]{(1,0,0),(0,1,0),(0,0,1)};
-  var pairs=new List<((int X,int Y,int Z) A,(int X,int Y,int Z) B)>();
-  foreach(var at in masters.Keys)foreach(var axis in axes){
+  var pairs=new List<(int A,int B)>();
+  foreach(var entry in ids)foreach(var axis in axes){
+   var at=entry.Key;
    var peer=(at.Item1+axis.X,at.Item2+axis.Y,at.Item3+axis.Z);
-   if(masters.ContainsKey(peer))pairs.Add((at,peer));
+   if(ids.TryGetValue(peer,out int neighbor))pairs.Add((entry.Value,neighbor));
   }
   // Bound local gradients of the displacement, preserving hair cross-section
   // order and avoiding folds even when neighboring contact probes disagree.
@@ -237,7 +246,7 @@ sealed class HeadwearMeshContact59 {
   var smooth=new Vector3[rest.Count];
   for(int i=0;i<rest.Count;i++){
    var move=Vector3.Zero;
-   Lattice(rest[i],(cell,w)=>move+=masters.GetValueOrDefault(cell)*w);
+   Lattice(rest[i],(cell,w)=>move+=masters[ids[cell]]*w);
    smooth[i]=move;
   }
   // Refine only shallow protrusions through actual continuous shell faces.
