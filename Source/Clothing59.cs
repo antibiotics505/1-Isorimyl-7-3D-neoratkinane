@@ -22,8 +22,10 @@ static partial class Clothing59 {
  sealed class FitBasis {public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public string Id;public bool? CoveredTailRoot;public Material Surface;public Dictionary<string,Part> Fits=new();public Dictionary<string,GarmentEnvelope59> Envelopes=new();}
  sealed class Asset {public Part BaseModel;public string FitType;public string[] Occupies=Array.Empty<string>();public bool YieldingCloth;public HashSet<string> InvalidSurfaceShapes;public Dictionary<string,Asset> PriorFits;public EquipmentMount Mount;public bool FoldedHands;public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public bool? CoveredTailRoot;public Dictionary<string,Part> Fits=new(),WornBodies=new();public FitBasis[] FitBases=Array.Empty<FitBasis>();public Dictionary<string,GarmentEnvelope59> Envelopes=new();public Dictionary<string,Material> Surfaces=new(),BeforeSurfaces=new();public Dictionary<string,string> BodyFiles=new();public Material Surface,Outline;}
  sealed class Item {public int AnimationFrame=-1;public HeldApparelPose AnimationPose;public VeilContact59.Motion VeilMotion;public Material[] MaterialSlots;public GarmentSurface59.Definition[] SurfaceDefinitions;public Apparel Apparel;public double FitLayer;public Part Part,DrawnPart,CoveredDrawPart,PreContactPart,CrownRegion,ClosedStandingDrawPart,ClosedOtherPoseDrawPart;public Asset Asset;public Material Surface;public string Variant="base",FitBasisId="base";public bool AutoFitSource;public bool? CoveredTailRoot;public MaterialPropertyBlock Block=new(),Ink=new();public Color Colour;public bool Tinted;}
+ enum AppearanceResolution { Incomplete, Building, Ready }
  sealed class Outfit {
   public Action PrivateFitChanged;
+  public AppearanceResolution Resolution;
   public readonly Dictionary<Apparel,string> Replacements=new();
   public List<Apparel> Source,Shown=new();public Dictionary<Apparel,string> Omitted=new();public volatile NativeOutfit Native;
   public bool UseCartonForMissing,ShowOriginalOnFitRejection;public Apparel Box,FailedItem;public PrintArt Print;public CartonSway Sway;
@@ -252,10 +254,33 @@ static partial class Clothing59 {
      state.ShowOriginalOnFitRejection!=ShowOriginalOnFitRejection||
      state.Style!=state.Box?.StyleDef||state.PrintPath!=state.Box?.WornGraphicPath||
      (state.HasHeadgear||state.SkippedHead)&&EarSourceVisibility.Variant(p) is { } ear&&state.Ear!=ear){
-   ResolveAppearance(p,selection,shape,baseBody,state);state.BaseBody=baseBody;state.OccupancyRevision=EquipmentMountSlots59.OccupancyRevision;state.SlotWearRevision=SharedApparel.WearRevision(p);
+   bool nested=state.Resolution==AppearanceResolution.Building;
+   state.Resolution=AppearanceResolution.Building;
+   try{
+    ResolveAppearance(p,selection,shape,baseBody,state);state.BaseBody=baseBody;state.OccupancyRevision=EquipmentMountSlots59.OccupancyRevision;state.SlotWearRevision=SharedApparel.WearRevision(p);
+   }catch{
+    if(!nested)state.Resolution=AppearanceResolution.Incomplete;
+    throw;
+   }
+   if(!nested)state.Resolution=AppearanceResolution.Ready;
    return true;
   }
   return false;
+ }
+ static void PanelFitChanged(Pawn p,string target){
+  if(!outfits.TryGetValue(p,out var displayed)||displayed.Source==null)return;
+  // A late receipt can only be ignored when both the displayed outfit and the native
+  // inventory exclude its target. Pending and fallback looks still need the wakeup.
+  if(displayed.Resolution==AppearanceResolution.Ready&&!displayed.WaitingForFit&&displayed.Native==null&&displayed.Box==null&&
+     displayed.Omitted.Count==0&&displayed.Replacements.Count==0&&displayed.MountedItems.Length==0&&
+     p.apparel?.WornApparel is {} worn&&Unrelated(displayed.Items,worn,target))return;
+  displayed.Source=null;
+  static bool Unrelated(Item[] shown,List<Apparel> worn,string target){
+   // Rebuilding a moving veil releases its physics state.
+   foreach(var item in shown)if(item?.Apparel?.def?.defName is not {} name||name==target||item.VeilMotion!=null)return false;
+   foreach(var item in worn)if(item?.def?.defName is not {} name||name==target)return false;
+   return true;
+  }
  }
  // Prepare immutable fit results only; do not mutate the pawn's worn list or its
  // displayed Outfit. Native jobs still own equipment, cancellation and timing.
@@ -421,7 +446,7 @@ static partial class Clothing59 {
      // Its explicit tail-exit semantics survive fitting as well.
      bool followsBreast=item.AutoFitSource?FollowsBreast(item.Part):AutomaticClothingFit59.Constraints(def).breastMotion;
      var fit=AutomaticClothingFit59.Fit(def,shape,body,solverSupports,item.AutoFitSource?item.Part:null,item.CoveredTailRoot,
-       fitOutfit,item.FitBasisId,state.PrivateFitChanged??(()=>{if(outfits.TryGetValue(p,out var displayed))displayed.Source=null;}),track?()=>selection.Receipt(fitOutfit,row):null);
+       fitOutfit,item.FitBasisId,state.PrivateFitChanged??(()=>PanelFitChanged(p,def)),track?()=>selection.Receipt(fitOutfit,row):null);
      if(fit.Pending){
       state.WaitingForFit=true;
       if(fit.Retry)state.RetryAfter=Time.frameCount+30;
