@@ -58,15 +58,16 @@ sealed class HeadwearFit59 {
   // At the sides/back follow the first scalp-hair layer, inside loose tails.
   // Plane intersections avoid treating the outer ponytail as head circumference.
   var inner=new float[angleCount];
+  Span<Vector2> cut=stackalloc Vector2[3];
   foreach(float height in new[]{bandHeight-.025f,bandHeight,bandHeight+.025f}){
    var segments=new List<(Vector2,Vector2)>();
    for(int k=0;k<triangles.Length;k+=3){
-    var cut=new List<Vector2>(2);
+    int count=0;
     for(int edge=0;edge<3;edge++){
      var a=hair[triangles[k+edge]]/.46f;var b=hair[triangles[k+(edge+1)%3]]/.46f;
-     if((a.Y<=height&&b.Y>height)||(b.Y<=height&&a.Y>height)){float t=(height-a.Y)/(b.Y-a.Y);var q=a+(b-a)*t;cut.Add(new(q.X,-q.Z-centerY));}
+     if((a.Y<=height&&b.Y>height)||(b.Y<=height&&a.Y>height)){float t=(height-a.Y)/(b.Y-a.Y);var q=a+(b-a)*t;cut[count++]=new(q.X,-q.Z-centerY);}
     }
-    if(cut.Count==2)segments.Add((cut[0],cut[1]));
+    if(count==2)segments.Add((cut[0],cut[1]));
    }
    for(int i=0;i<angleCount;i++){
     float angle=i*2*MathF.PI/angleCount;var d=new Vector2(MathF.Sin(angle),MathF.Cos(angle));float nearest=float.PositiveInfinity;
